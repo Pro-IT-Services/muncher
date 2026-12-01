@@ -1,0 +1,809 @@
+openapi: 3.1.0
+info:
+  title: Muncher API
+  version: "1"
+  description: |
+    The Muncher server API. Browsers authenticate with the HttpOnly session
+    cookie set by `POST /auth/login` with `useCookie: true`; other clients send
+    `Authorization: Bearer <token>`. Errors always have the shape of `Error`.
+servers:
+  - url: /
+security:
+  - bearer: []
+  - cookie: []
+
+paths:
+  /api/v1/system/info:
+    get:
+      summary: Server name, version and mode
+      security: []
+      responses:
+        "200":
+          description: Server information. `setup` is present only in setup mode.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemInfo" }
+
+  /api/v1/openapi.yaml:
+    get:
+      summary: This document
+      security: []
+      responses:
+        "200": { description: The OpenAPI document }
+
+  /api/v1/setup/token:
+    post:
+      summary: Check the setup token (setup mode only)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties: { token: { type: string } }
+      responses:
+        "204": { description: Token is valid }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v1/setup/database/test:
+    post:
+      summary: Test a database connection without changing it (setup mode only)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, database]
+              properties:
+                token: { type: string }
+                database: { $ref: "#/components/schemas/DatabaseConfig" }
+      responses:
+        "200":
+          description: Result of the test
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DatabaseTestResult" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/setup/complete:
+    post:
+      summary: Finish setup, creating the owner (setup mode only)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, owner]
+              properties:
+                token: { type: string }
+                database: { $ref: "#/components/schemas/DatabaseConfig" }
+                owner:
+                  type: object
+                  required: [username, password]
+                  properties:
+                    username: { type: string }
+                    password: { type: string, minLength: 8 }
+      responses:
+        "200": { description: Setup finished; the server is now in normal mode }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/login:
+    post:
+      summary: Sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+                useCookie:
+                  type: boolean
+                  description: Set the session cookie instead of returning the token.
+                device: { $ref: "#/components/schemas/DeviceInfo" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  deviceId: { type: string }
+                  token: { type: string, description: Only when useCookie is false }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/logout:
+    post:
+      summary: Sign out this device
+      responses:
+        "204": { description: Signed out }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/me:
+    get:
+      summary: The signed-in user
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/devices:
+    get:
+      summary: Devices signed in as the current user
+      responses:
+        "200":
+          description: Devices, most recently seen first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Device" }
+
+  /api/v1/me/devices/{id}:
+    delete:
+      summary: Sign a device out and forget it
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/events:
+    get:
+      summary: Live events (Server-Sent Events)
+      description: |
+        A `text/event-stream`. Event names: `hello`, `job.updated` (admins),
+        `activity.added` (admins), `resync` (events were lost; reload state),
+        `signed_out` (the session ended). A comment line is sent every 25 s.
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /api/v1/admin/activity:
+    get:
+      summary: Recent activity (admins)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+      responses:
+        "200":
+          description: Entries, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Activity" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/jobs:
+    get:
+      summary: Recent background tasks (admins)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses:
+        "200":
+          description: Jobs, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Job" }
+
+  /api/v1/admin/jobs/{id}/cancel:
+    post:
+      summary: Cancel a queued or running task (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Cancellation requested }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/tasks:
+    get:
+      summary: Scheduled tasks (admins)
+      responses:
+        "200":
+          description: Tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ScheduledTask" }
+
+  /api/v1/admin/tasks/{key}:
+    patch:
+      summary: Change a task's schedule (admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                intervalMinutes: { type: integer, minimum: 1 }
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: The updated task
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScheduledTask" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/tasks/{key}/run:
+    post:
+      summary: Run a scheduled task now (admins)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: The queued job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/backups:
+    get:
+      summary: Backups in the server's backup folder (admins)
+      responses:
+        "200":
+          description: Backups, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/BackupFile" }
+    post:
+      summary: Start a backup now (admins)
+      responses:
+        "202":
+          description: The queued backup job (an existing one if a backup is already queued)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+
+  /api/v1/admin/backups/{name}:
+    get:
+      summary: Download a backup (owner only; contains password hashes)
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The zip file
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/libraries:
+    get:
+      summary: Libraries with item counts (folder paths only for admins)
+      responses:
+        "200":
+          description: Libraries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Library" }
+
+  /api/v1/libraries/{id}/items:
+    get:
+      summary: Movies or shows in a library, with the caller's watch state
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, enum: [title, added, year], default: title } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: A page of items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items: { type: array, items: { $ref: "#/components/schemas/Card" } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/home:
+    get:
+      summary: Continue watching and recently added (episodes grouped by show)
+      responses:
+        "200":
+          description: Home rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  continueWatching: { type: array, items: { $ref: "#/components/schemas/Card" } }
+                  recentlyAdded: { type: array, items: { $ref: "#/components/schemas/Card" } }
+
+  /api/v1/items/{id}:
+    get:
+      summary: An item with its versions, files, streams and chapters (movies, episodes) or children (shows, seasons)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The item. `versions` for playable items; `children` and `nextUp` for shows and seasons.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemDetail" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/children:
+    get:
+      summary: Seasons of a show or episodes of a season
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Children in order
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Card" } }
+
+  /api/v1/items/{id}/progress:
+    post:
+      summary: Report the playback position (every ~10 s, on pause and on stop)
+      description: |
+        Positions under 30 s are not kept for resuming. At 90 % of the runtime the
+        item is marked watched and the resume position is cleared.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [positionMs]
+              properties:
+                positionMs: { type: integer, minimum: 0 }
+                durationMs: { type: integer, description: Used when the server does not know the runtime }
+      responses:
+        "200":
+          description: The resulting watch state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserData" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/played:
+    post:
+      summary: Mark watched or unwatched (shows and seasons apply to every episode)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [played]
+              properties: { played: { type: boolean } }
+      responses:
+        "204": { description: Updated }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/files/{id}/stream:
+    get:
+      summary: The media file itself, for direct play (supports HTTP Range)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: Range, in: header, schema: { type: string } }
+      responses:
+        "200": { description: Whole file }
+        "206": { description: Requested byte range }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/streams/{id}/subtitle.vtt:
+    get:
+      summary: An external SRT or WebVTT subtitle as WebVTT (UTF-8)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: WebVTT
+          content:
+            text/vtt:
+              schema: { type: string }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/libraries:
+    post:
+      summary: Add a library (admins); its first scan starts at once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind, paths]
+              properties:
+                name: { type: string }
+                kind: { type: string, enum: [movie, show] }
+                paths: { type: array, items: { type: string }, minItems: 1 }
+      responses:
+        "201":
+          description: The library
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Library" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/libraries/{id}:
+    patch:
+      summary: Rename a library or replace its folders (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                paths: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: The library
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Library" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove a library from the catalogue (admins). Files on disk are not touched; watch history in it is lost.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/libraries/{id}/scan:
+    post:
+      summary: Scan a library now (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: The queued scan (an existing one if already queued)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+
+  /api/v1/admin/libraries/{id}/remove-missing:
+    post:
+      summary: Forget missing files and items left without files (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: How many items were removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { removedItems: { type: integer } }
+
+  /api/v1/admin/folders:
+    get:
+      summary: Sub-folders of a folder, for choosing library folders (admins)
+      parameters:
+        - { name: path, in: query, schema: { type: string, default: / } }
+      responses:
+        "200":
+          description: Folders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  path: { type: string }
+                  parent: { type: string }
+                  dirs:
+                    type: array
+                    items:
+                      type: object
+                      properties: { name: { type: string }, path: { type: string } }
+        "422": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+    cookie: { type: apiKey, in: cookie, name: muncher_session }
+
+  responses:
+    Error:
+      description: An error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+
+    SystemInfo:
+      type: object
+      required: [name, version, mode]
+      properties:
+        name: { type: string }
+        version: { type: string }
+        mode: { type: string, enum: [setup, normal] }
+        setup:
+          type: object
+          properties:
+            needsDatabase: { type: boolean }
+            needsOwner: { type: boolean }
+
+    DatabaseConfig:
+      type: object
+      required: [driver]
+      properties:
+        driver: { type: string, enum: [sqlite, postgres] }
+        sqlite:
+          type: object
+          properties: { path: { type: string } }
+        postgres:
+          type: object
+          required: [host, database, user]
+          properties:
+            host: { type: string }
+            port: { type: integer }
+            database: { type: string }
+            user: { type: string }
+            password: { type: string }
+            sslmode: { type: string, enum: [disable, allow, prefer, require, verify-ca, verify-full] }
+
+    DatabaseTestResult:
+      type: object
+      required: [ok, message]
+      properties:
+        ok: { type: boolean }
+        version: { type: string }
+        schema: { type: string, enum: [empty, ours, foreign] }
+        message: { type: string }
+
+    DeviceInfo:
+      type: object
+      properties:
+        id: { type: string, description: Stable per installation, chosen by the client }
+        name: { type: string }
+        client: { type: string }
+        version: { type: string }
+        platform: { type: string }
+
+    User:
+      type: object
+      required: [id, username, displayName, role]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        displayName: { type: string }
+        role: { type: string, enum: [owner, admin, user, child] }
+        lastLoginAt: { type: string, format: date-time }
+
+    Device:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        client: { type: string }
+        clientVersion: { type: string }
+        platform: { type: string }
+        lastSeenAt: { type: string, format: date-time }
+        lastIp: { type: string }
+        current: { type: boolean }
+
+    Activity:
+      type: object
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        userId: { type: string }
+        severity: { type: string, enum: [debug, info, warn, error] }
+        kind: { type: string }
+        message: { type: string }
+
+    Job:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        state: { type: string, enum: [queued, running, succeeded, failed, cancelled] }
+        progress: { type: number, minimum: 0, maximum: 1 }
+        attempts: { type: integer }
+        maxAttempts: { type: integer }
+        lastError: { type: string }
+        createdAt: { type: string, format: date-time }
+        runAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+
+    ScheduledTask:
+      type: object
+      properties:
+        key: { type: string }
+        description: { type: string }
+        kind: { type: string }
+        intervalMinutes: { type: integer }
+        enabled: { type: boolean }
+        nextRunAt: { type: string, format: date-time }
+        lastRunAt: { type: string, format: date-time }
+
+    BackupFile:
+      type: object
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [scheduled, manual, pre-migrate] }
+        size: { type: integer }
+        createdAt: { type: string, format: date-time }
+
+    Library:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [movie, show] }
+        paths: { type: array, items: { type: string }, description: Admins only }
+        lastScanAt: { type: string, format: date-time }
+        counts:
+          type: object
+          properties:
+            movies: { type: integer }
+            shows: { type: integer }
+            episodes: { type: integer }
+            files: { type: integer }
+            missingFiles: { type: integer }
+
+    Card:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [movie, show, season, episode] }
+        title: { type: string }
+        year: { type: integer }
+        indexNumber: { type: integer }
+        parentIndexNumber: { type: integer }
+        runtimeMs: { type: integer }
+        addedAt: { type: string, format: date-time }
+        showId: { type: string }
+        showTitle: { type: string }
+        played: { type: boolean }
+        positionMs: { type: integer }
+        episodeCount: { type: integer }
+        unplayedCount: { type: integer }
+        lastPlayedAt: { type: string, format: date-time }
+        newEpisodes: { type: integer }
+
+    UserData:
+      type: object
+      properties:
+        played: { type: boolean }
+        playCount: { type: integer }
+        positionMs: { type: integer }
+        lastPlayedAt: { type: string, format: date-time }
+
+    Stream:
+      type: object
+      properties:
+        id: { type: string }
+        index: { type: integer }
+        kind: { type: string, enum: [video, audio, subtitle, attachment, data] }
+        codec: { type: string }
+        profile: { type: string }
+        language: { type: string }
+        title: { type: string }
+        default: { type: boolean }
+        forced: { type: boolean }
+        external: { type: boolean }
+        width: { type: integer }
+        height: { type: integer }
+        frameRate: { type: number }
+        bitDepth: { type: integer }
+        hdrFormat: { type: string }
+        channels: { type: integer }
+        channelLayout: { type: string }
+        bitrate: { type: integer }
+        webVtt: { type: boolean, description: "Loadable from /streams/{id}/subtitle.vtt" }
+
+    ItemDetail:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        libraryId: { type: string }
+        title: { type: string }
+        year: { type: integer }
+        indexNumber: { type: integer }
+        indexNumberEnd: { type: integer }
+        parentIndexNumber: { type: integer }
+        premiereDate: { type: string }
+        runtimeMs: { type: integer }
+        overview: { type: string }
+        available: { type: boolean }
+        addedAt: { type: string, format: date-time }
+        show: { type: object }
+        season: { type: object }
+        userData: { $ref: "#/components/schemas/UserData" }
+        children: { type: array, items: { $ref: "#/components/schemas/Card" } }
+        nextUp: { $ref: "#/components/schemas/Card" }
+        versions:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+              edition: { type: string }
+              container: { type: string }
+              durationMs: { type: integer }
+              width: { type: integer }
+              height: { type: integer }
+              videoCodec: { type: string }
+              audioCodec: { type: string }
+              hdrFormat: { type: string }
+              files:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    part: { type: integer }
+                    path: { type: string, description: Admins only }
+                    size: { type: integer }
+                    container: { type: string }
+                    durationMs: { type: integer }
+                    missing: { type: boolean }
+                    probeError: { type: string }
+                    streams: { type: array, items: { $ref: "#/components/schemas/Stream" } }
+                    chapters:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          startMs: { type: integer }
+                          endMs: { type: integer }
+                          title: { type: string }

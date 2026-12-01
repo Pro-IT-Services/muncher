@@ -1,0 +1,294 @@
+// Package app wires the modules together and runs the server. It starts in
+// setup mode when the server has no configuration or no owner account, and
+// switches to normal mode in place when the wizard finishes.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"muncher/internal/activity"
+	"muncher/internal/api"
+	"muncher/internal/auth"
+	"muncher/internal/backup"
+	"muncher/internal/buildinfo"
+	"muncher/internal/config"
+	"muncher/internal/db"
+	"muncher/internal/db/sqlite"
+	"muncher/internal/domain"
+	"muncher/internal/events"
+	"muncher/internal/jobs"
+	"muncher/internal/library"
+	"muncher/internal/probe"
+	"muncher/internal/setup"
+	"muncher/internal/webui"
+)
+
+// Options are the command-line settings.
+type Options struct {
+	DataDir string // empty: MUNCHER_DATA_DIR or the OS default
+	Listen  string // empty: from config, then the default
+	Log     *slog.Logger
+	// Ready, if set, receives the bound address once the server listens.
+	Ready chan<- string
+	// SetupToken, if set, replaces the random setup token (tests only).
+	SetupToken string
+}
+
+// App is a running server.
+type App struct {
+	log     *slog.Logger
+	paths   config.Paths
+	boot    *config.Bootstrap
+	handler atomic.Pointer[http.Handler]
+	ctx     context.Context // lives until shutdown starts
+	closing chan struct{}   // closed when shutdown starts
+
+	mu     sync.Mutex
+	store  db.Store
+	runner *jobs.Runner
+}
+
+// ServeHTTP delegates to the handler for the current mode.
+func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	(*a.handler.Load()).ServeHTTP(w, r)
+}
+
+func (a *App) setHandler(h http.Handler) { a.handler.Store(&h) }
+
+// BackupDir is where backups are written.
+func BackupDir(dataDir string) string { return filepath.Join(dataDir, "backups") }
+
+// Run starts the server and blocks until ctx is cancelled.
+func Run(ctx context.Context, opts Options) error {
+	log := opts.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	dataDir, err := config.ResolveDataDir(opts.DataDir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return fmt.Errorf("create data directory: %w", err)
+	}
+	boot, paths, found, err := config.Load(dataDir)
+	if err != nil {
+		return err
+	}
+	if opts.Listen != "" {
+		boot.Listen = opts.Listen
+	}
+	for _, d := range []string{paths.CacheDir, paths.TranscodeDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return fmt.Errorf("create %s: %w", d, err)
+		}
+	}
+	appCtx, cancelApp := context.WithCancel(ctx)
+	defer cancelApp()
+	a := &App{log: log, paths: paths, boot: boot, ctx: appCtx, closing: make(chan struct{})}
+	log.Info("starting Muncher", "version", buildinfo.Version, "data_dir", dataDir)
+
+	var store db.Store
+	if found {
+		store, err = a.openAndMigrate(ctx)
+		if err != nil {
+			return err
+		}
+	}
+
+	needsOwner := true
+	if store != nil {
+		n, err := store.Users().CountByRole(ctx, domain.RoleOwner)
+		if err != nil {
+			store.Close()
+			return err
+		}
+		needsOwner = n == 0
+	}
+
+	if store != nil && !needsOwner {
+		a.enterNormal(store)
+	} else {
+		token := opts.SetupToken
+		if token == "" {
+			token = auth.NewSetupToken()
+		}
+		a.enterSetup(token, store)
+	}
+
+	ln, err := net.Listen("tcp", boot.Listen)
+	if err != nil {
+		a.shutdown()
+		return fmt.Errorf("listen on %s: %w", boot.Listen, err)
+	}
+	srv := &http.Server{
+		Handler:           a,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	// Long-lived streams (live events) end when shutdown starts.
+	srv.RegisterOnShutdown(func() { close(a.closing) })
+	log.Info("listening", "addr", ln.Addr().String())
+	if opts.Ready != nil {
+		opts.Ready <- ln.Addr().String()
+	}
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	select {
+	case err := <-errc:
+		a.shutdown()
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err = srv.Shutdown(shutCtx)
+	cancelApp()
+	a.shutdown()
+	if errors.Is(err, http.ErrServerClosed) {
+		err = nil
+	}
+	return err
+}
+
+// openAndMigrate opens the configured database and applies migrations,
+// backing it up first.
+func (a *App) openAndMigrate(ctx context.Context) (db.Store, error) {
+	store, err := setup.OpenStore(ctx, a.paths.DataDir, &a.boot.Database)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := a.migrate(ctx, store); err != nil {
+		store.Close()
+		return nil, err
+	}
+	ver, _ := store.ServerVersion(ctx)
+	a.log.Info("database ready", "driver", store.Dialect(), "version", ver)
+	return store, nil
+}
+
+func (a *App) migrate(ctx context.Context, store db.Store) error {
+	st, err := store.SchemaState(ctx)
+	if err != nil {
+		return err
+	}
+	if st == db.SchemaForeign {
+		return setup.ErrForeignSchema
+	}
+	pending, err := store.PendingMigrations(ctx)
+	if err != nil || pending == 0 {
+		return err
+	}
+	if st == db.SchemaOurs {
+		dir := BackupDir(a.paths.DataDir)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		var dst string
+		if s, ok := store.(*sqlite.Store); ok {
+			// An exact copy of the file: the safest way back for SQLite.
+			dst = filepath.Join(dir, "pre-migrate-"+time.Now().UTC().Format("20060102-150405")+".db")
+			err = s.BackupTo(ctx, dst)
+		} else {
+			dst = filepath.Join(dir, backup.FileName(backup.KindPreMigrate, time.Now()))
+			_, err = backup.WriteFile(ctx, store, dst, buildinfo.Version)
+			if err == nil {
+				_, _ = backup.Prune(dir, backup.KindPreMigrate, keepPreMigrateBackups)
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("backup before migration: %w", err)
+		}
+		a.log.Info("database backed up before migration", "path", dst)
+	}
+	a.log.Info("applying database migrations", "count", pending)
+	return store.Migrate(ctx)
+}
+
+func (a *App) enterSetup(token string, store db.Store) {
+	a.mu.Lock()
+	a.store = store
+	a.mu.Unlock()
+	w := setup.New(token, a.paths.DataDir, a.boot, store, a.log, a.enterNormal)
+	a.setHandler(api.NewSetupHandler(api.SetupDeps{
+		Wizard: w, DataDir: a.paths.DataDir, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
+	}))
+	a.log.Warn("Muncher needs to be set up. Open the web interface and enter this setup token: " + token)
+	line := "  Muncher setup token: " + token + "  "
+	bar := strings.Repeat("─", utf8.RuneCountInString(line))
+	fmt.Fprintf(os.Stderr, "\n  ┌%s┐\n  │%s│\n  └%s┘\n\n", bar, line, bar)
+}
+
+func (a *App) enterNormal(store db.Store) {
+	bus := events.New()
+	act := activity.New(store, bus, a.log)
+	authSvc := auth.NewService(store, a.log)
+	authSvc.OnActivity = act.Published
+
+	runner := jobs.NewRunner(store, bus, a.log)
+	sched := jobs.NewScheduler(store, runner, a.log)
+	backupDir := BackupDir(a.paths.DataDir)
+	registerJobs(runner, sched, store, act, backupDir)
+
+	scanner := &library.Scanner{Store: store, Log: a.log}
+	if path, err := probe.Find(""); err != nil {
+		a.log.Warn("ffprobe not found: files are catalogued without technical details until FFmpeg is installed", "err", err)
+	} else {
+		p := probe.New(path)
+		if v, err := p.Version(a.ctx); err == nil {
+			a.log.Info("using ffprobe", "path", path, "version", v)
+		}
+		scanner.Prober = p
+	}
+	libs := &library.Service{Store: store, Runner: runner, Activity: act, Bus: bus, Log: a.log, Scanner: scanner}
+	libs.Register(runner, sched)
+	watcher := &library.Watcher{Store: store, Service: libs, Log: a.log}
+	libs.PathsChanged = watcher.Reload
+	watcher.Start(a.ctx)
+	if err := runner.Start(a.ctx); err != nil {
+		a.log.Error("could not start background tasks", "err", err)
+	}
+	if err := sched.Start(a.ctx); err != nil {
+		a.log.Error("could not start the scheduler", "err", err)
+	}
+
+	a.mu.Lock()
+	a.store, a.runner = store, runner
+	a.mu.Unlock()
+	a.setHandler(api.NewHandler(api.Deps{
+		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
+		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
+		Closing: a.closing, BackupKind: KindBackup, Library: libs,
+	}))
+	a.log.Info("server is ready")
+}
+
+// shutdown stops background work and closes the database.
+func (a *App) shutdown() {
+	a.mu.Lock()
+	runner, store := a.runner, a.store
+	a.runner, a.store = nil, nil
+	a.mu.Unlock()
+	if runner != nil {
+		runner.Stop(15 * time.Second)
+	}
+	if store != nil {
+		store.Close()
+	}
+}

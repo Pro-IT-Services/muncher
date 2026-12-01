@@ -1,0 +1,121 @@
+# Developing Muncher
+
+## Environment
+
+Development happens in a dedicated WSL distro called `muncher` (Debian 13), separate from the
+other `Debian` distro. The repository stays on the Windows side and is reached from WSL at
+`/mnt/c/Users/Alice/Documents/deve/MovieSrv`.
+
+| Tool | Version | Installed from |
+|---|---|---|
+| Go | 1.27.4 | go.dev tarball, SHA-256 checked, in `/usr/local/go` |
+| Node.js | 26.13.1 LTS | nodejs.org tarball, SHA-256 checked, in `/usr/local/node` |
+| sqlc | 1.31.1 | `go install` |
+| govulncheck | 1.10.0 | `go install` |
+| PostgreSQL | 17 | Debian package, runs under systemd |
+| FFmpeg | 7.1 | Debian package (NVENC/NVDEC work; see below) |
+
+Open a shell in it:
+
+```powershell
+wsl -d muncher --cd /mnt/c/Users/Alice/Documents/deve/MovieSrv
+```
+
+The Linux user is `alice` with no password set. Run `sudo passwd alice` from a root shell
+(`wsl -d muncher -u root`) if you want `sudo`.
+
+### GPU
+
+An NVIDIA GPU is visible through WSL's GPU passthrough. Verified on 2026-12-01:
+
+- `h264_nvenc` and `hevc_nvenc` encode.
+- CUDA decode → `scale_cuda` → NVENC works end to end.
+- `av1_nvenc` fails: an Ampere GPU decodes AV1 but has no AV1 encoder. Hardware
+  detection must report this per GPU, not per FFmpeg build.
+- OpenCL tone mapping is not available in WSL (no OpenCL ICD); `libplacebo` and
+  `tonemap_cuda`-style paths are the candidates for later work.
+
+## Everyday commands
+
+| Command | What it does |
+|---|---|
+| `make check` | Everything CI runs: generated code up to date, vet, tests on SQLite **and** PostgreSQL, `govulncheck`, `npm audit` |
+| `make build` | Build the web interface and `bin/muncher` |
+| `make run` | Build, then run with data in `./.data` |
+| `make dev-api` + `make dev-web` | API server plus the Vite dev server with hot reload on port 5173 |
+| `make generate` | Regenerate Go code after editing SQL in `internal/db/queries` or migrations |
+| `make cross` | Linux amd64/arm64, Windows, macOS binaries |
+
+PostgreSQL tests use `MUNCHER_TEST_PG_DSN` (the Makefile sets it to the local socket). Each test
+creates and drops its own database. The `alice` database role may create databases but is not a
+superuser.
+
+## Running the server
+
+```
+./bin/muncher --data-dir /home/alice/muncher-dev-data
+```
+
+On a fresh data directory the server starts in setup mode and prints a setup token. Open
+<http://localhost:8585>, enter the token, pick the database and create the owner. The local test
+account for the dev data directory is in `.dev/test-account.txt` (gitignored).
+
+Headless setup: set `MUNCHER_DB_DRIVER` (`sqlite` or `postgres`) and the `MUNCHER_DB_*`
+variables; the wizard then only asks for the owner account.
+
+Logs go to stdout and `<data dir>/logs/muncher.log` (rotated at 10 MiB, 5 kept).
+
+## Test media
+
+`scripts/make-test-media.sh` builds a ~100 MB library of short generated clips with realistic names
+(scene names, split files, two versions of one film, an HDR HEVC file, Slovak subtitles, two shows
+with seasons):
+
+```
+scripts/make-test-media.sh                 # into ~/muncher-test-media (deleted and recreated)
+```
+
+Add `~/muncher-test-media/Movies` as a Movies library and `~/muncher-test-media/TV` as a TV library.
+Keep test media on the Linux file system: inotify sees changes there, and scanning is faster than
+on `/mnt/c`.
+
+Tests that need real media (`internal/probe`, `internal/library`, `internal/app`) generate tiny clips
+with FFmpeg through `internal/testmedia`. They skip without FFmpeg locally and fail in CI.
+
+## Backups and moving between databases
+
+```
+./bin/muncher backup  --data-dir /home/alice/muncher-dev-data            # into <data dir>/backups
+./bin/muncher restore --data-dir /path/to/new-data --from backup.zip     # target must be empty
+```
+
+`restore` uses the target data directory's `config.yaml` or `MUNCHER_DB_*` variables; with neither it
+creates a SQLite database and writes `config.yaml`. To move from SQLite to PostgreSQL: stop the server,
+`backup`, then `restore` with `MUNCHER_DB_DRIVER=postgres` and the `MUNCHER_DB_PG_*` variables pointing
+at an empty database, and start the server with the same variables (or put them in `config.yaml`).
+
+Backups contain password hashes and session token hashes. Files are owner-only (0600), and only the
+owner role may download them from the web interface.
+
+## Dependency rules
+
+- New Go modules: check the version is at least 7 days old on proxy.golang.org, then
+  `go get module@version`. Run `govulncheck ./...` and `go mod verify` afterwards.
+- New npm packages: `npm install --before=<date 7 days ago> <pkg>` inside `web/`.
+  `web/.npmrc` disables install scripts and saves exact versions.
+- GitHub Actions are pinned to commit hashes in `.github/workflows/ci.yml`.
+
+## Layout notes
+
+- SQL lives only in `internal/db/queries` (shared by both dialects), `internal/db/migrations/*`,
+  and the generated `internal/db/*/gen` packages.
+- `internal/db/storetest` is the conformance suite. Every new repository method needs a test
+  there; it runs against both backends.
+- A new table or column needs an entry in `db.BackupTables` (or `db.NotBackedUp`); the conformance
+  suite fails until it has one.
+- A new API route needs an entry in `internal/api/openapi.yaml`; `TestSpecMatchesRoutes` fails until
+  it has one.
+- Background work: register a job kind with `jobs.Runner.Register`, recurring work with
+  `jobs.Scheduler.Register` (see `internal/app/tasks.go`). Publish state changes on the event bus so
+  the web interface updates live.
+- The web build is copied into `internal/webui/dist` by `make web` and embedded in the binary.
