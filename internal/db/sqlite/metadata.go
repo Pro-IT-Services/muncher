@@ -26,6 +26,7 @@ func (x metadataRepo) UpdateItem(ctx context.Context, it *domain.Item) error {
 	return mapErr(x.w.UpdateItemMetadata(ctx, gen.UpdateItemMetadataParams{
 		Title: it.Title, SortTitle: it.SortTitle, OriginalTitle: it.OriginalTitle, Year: nint(it.Year),
 		PremiereDate: it.PremiereDate, Overview: it.Overview, Tagline: it.Tagline, ContentRating: it.ContentRating,
+		ContentAge:      nint(db.ContentAge(it.ContentRating)),
 		CommunityRating: nfloat(it.CommunityRating), Status: it.Status, OriginalLanguage: it.OriginalLanguage,
 		RuntimeMs: nint64(it.RuntimeMs), LockedFields: it.LockedFields, MatchState: it.MatchState,
 		SearchText: it.SearchText, MetadataRefreshedAt: nms(it.MetadataRefreshedAt),
@@ -207,12 +208,12 @@ func (x metadataRepo) DeleteOrphanPeople(ctx context.Context) (int64, error) {
 	return n, mapErr(err)
 }
 
-func (x metadataRepo) SearchPeople(ctx context.Context, query string, limit int) ([]domain.PersonHit, error) {
+func (x metadataRepo) SearchPeople(ctx context.Context, userID, query string, limit int) ([]domain.PersonHit, error) {
 	q := naming.Fold(query)
 	if q == "" {
 		return []domain.PersonHit{}, nil
 	}
-	rows, err := x.r.SearchPeople(ctx, gen.SearchPeopleParams{Pattern: "%" + likeEscape(q) + "%", RowLimit: int64(limit)})
+	rows, err := x.r.SearchPeople(ctx, gen.SearchPeopleParams{Pattern: "%" + likeEscape(q) + "%", RowLimit: int64(limit), UserID: userID})
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -281,8 +282,8 @@ func (x metadataRepo) ItemTags(ctx context.Context, itemID string) ([]domain.Tag
 	return out, nil
 }
 
-func (x metadataRepo) LibraryGenres(ctx context.Context, libraryID string) ([]domain.GenreCount, error) {
-	rows, err := x.r.ListLibraryGenres(ctx, libraryID)
+func (x metadataRepo) LibraryGenres(ctx context.Context, userID, libraryID string) ([]domain.GenreCount, error) {
+	rows, err := x.r.ListLibraryGenres(ctx, gen.ListLibraryGenresParams{LibraryID: libraryID, UserID: userID})
 	if err != nil {
 		return nil, mapErr(err)
 	}

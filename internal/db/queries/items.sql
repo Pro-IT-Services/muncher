@@ -88,6 +88,13 @@ WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show') AND i.
   AND (CAST(sqlc.arg(genre) AS TEXT) = '' OR EXISTS (
         SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
         WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = sqlc.arg(genre)))
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY sort_key DESC, i.sort_title, i.id
 LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 
@@ -96,7 +103,14 @@ SELECT COUNT(*) FROM items i
 WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show') AND i.available = TRUE
   AND (CAST(sqlc.arg(genre) AS TEXT) = '' OR EXISTS (
         SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
-        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = sqlc.arg(genre)));
+        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = sqlc.arg(genre)))
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))));
 
 -- name: ListChildCards :many
 SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number, i.parent_index_number,
@@ -122,6 +136,13 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
 FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = sqlc.arg(user_id)
 WHERE i.parent_id = sqlc.arg(parent_id) AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY COALESCE(i.index_number, 1000000), i.sort_title, i.id;
 
 -- name: ListContinueWatching :many
@@ -143,6 +164,13 @@ JOIN items i ON i.id = u.item_id
 LEFT JOIN items s ON s.id = i.show_id
 WHERE u.user_id = sqlc.arg(user_id) AND u.position_ms > 0 AND u.played = FALSE
   AND i.available = TRUE AND i.kind IN ('movie', 'episode')
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY u.last_played_at DESC, i.id
 LIMIT sqlc.arg(row_limit);
 
@@ -162,6 +190,13 @@ SELECT i.id, i.kind, i.title, i.year, i.runtime_ms, i.index_number, i.parent_ind
 FROM items i
 LEFT JOIN items s ON s.id = i.show_id
 WHERE i.kind IN ('movie', 'episode') AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY i.added_at DESC, i.id DESC
 LIMIT sqlc.arg(row_limit);
 
@@ -190,6 +225,13 @@ FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = sqlc.arg(user_id)
 WHERE i.available = TRUE AND i.kind IN ('movie', 'show')
   AND EXISTS (SELECT 1 FROM item_people ip WHERE ip.item_id = i.id AND ip.person_id = sqlc.arg(person_id))
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY COALESCE(i.year, 0) DESC, i.sort_title, i.id;
 
 -- name: ListCollectionCards :many
@@ -217,4 +259,11 @@ FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = sqlc.arg(user_id)
 JOIN collection_items ci ON ci.item_id = i.id
 WHERE ci.collection_id = sqlc.arg(collection_id) AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY COALESCE(i.premiere_date, ''), COALESCE(i.year, 0), i.sort_title, i.id;

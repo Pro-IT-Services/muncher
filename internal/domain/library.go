@@ -88,6 +88,7 @@ type Item struct {
 	OriginalLanguage    string
 	MetadataRefreshedAt *time.Time
 	SearchText          string // maintained by the server
+	ContentAge          *int   // minimum age from ContentRating; nil when unrated
 }
 
 // ItemCard is an item as shown in lists, with the viewer's watch state.

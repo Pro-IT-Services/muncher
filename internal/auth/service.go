@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -78,6 +79,9 @@ type Service struct {
 
 	// OnActivity, if set, is called with each activity entry after it is stored.
 	OnActivity func(*domain.Activity)
+
+	codesOnce sync.Once
+	dc        *deviceCodes
 }
 
 func (s *Service) announce(a *domain.Activity) {
@@ -122,7 +126,16 @@ func (s *Service) Login(ctx context.Context, username, password string, dev Devi
 		return "", nil, ErrAccountDisabled
 	}
 	s.limiter.Succeed(ip, acct)
+	return s.Issue(ctx, u, dev, ip, "signed in")
+}
 
+// Issue creates a session token for a user's device (after a password
+// check, or a device code the user approved). Signing in again from the same
+// device replaces its previous token.
+func (s *Service) Issue(ctx context.Context, u *domain.User, dev DeviceInfo, ip, how string) (string, *Principal, error) {
+	if u.Disabled {
+		return "", nil, ErrAccountDisabled
+	}
 	dev.sanitize()
 	if dev.ID == "" {
 		dev.ID = db.NewID()
@@ -136,7 +149,7 @@ func (s *Service) Login(ctx context.Context, username, password string, dev Devi
 	}
 
 	var entry *domain.Activity
-	err = s.store.InTx(ctx, func(r db.Repos) error {
+	err := s.store.InTx(ctx, func(r db.Repos) error {
 		d, err := r.Devices().GetByClientID(ctx, u.ID, dev.ID)
 		switch {
 		case errors.Is(err, db.ErrNotFound):
@@ -168,7 +181,7 @@ func (s *Service) Login(ctx context.Context, username, password string, dev Devi
 		u.LastLoginAt = &now
 		entry = &domain.Activity{
 			ID: db.NewID(), At: now, UserID: u.ID, Severity: "info", Kind: "auth.login",
-			Message: fmt.Sprintf("%s signed in on %s (%s)", u.Username, d.Name, d.Client),
+			Message: fmt.Sprintf("%s %s on %s (%s)", u.Username, how, d.Name, d.Client),
 			Data:    jsonObj("ip", ip, "device", d.ID),
 		}
 		return r.Activity().Add(ctx, entry)

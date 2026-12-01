@@ -61,6 +61,30 @@ function methodLabel(s: Started): string {
   }
 }
 
+type Prefs = { audioLanguage: string; subtitleLanguage: string; subtitleMode: "off" | "forced" | "always" };
+
+const sameLang = (a?: string, b?: string) => !!a && !!b && (a === b || a.slice(0, 2) === b.slice(0, 2));
+
+/** Audio in the preferred language (else the file's default); subtitles
+ *  off, forced only, or always, preferring the subtitle language. */
+function defaultTracks(streams: MediaStream[], p: Prefs | null): { audio: string; subtitle: string } {
+  const audios = streams.filter((s) => s.kind === "audio");
+  const subs = streams.filter((s) => s.kind === "subtitle");
+  const audio = p?.audioLanguage ? (audios.find((a) => sameLang(a.language, p.audioLanguage))?.id ?? "") : "";
+  const mode = p?.subtitleMode ?? "forced";
+  let subtitle = "";
+  if (mode === "always") {
+    const pick = subs.filter((s) => !s.forced);
+    subtitle = (p?.subtitleLanguage ? pick.find((s) => sameLang(s.language, p.subtitleLanguage)) : pick[0])?.id ?? "";
+  }
+  if (!subtitle && mode !== "off") {
+    const forced = subs.filter((s) => s.forced);
+    const audioLang = audios.find((a) => a.id === audio)?.language ?? (audios.find((a) => a.default) ?? audios[0])?.language;
+    subtitle = (forced.find((s) => sameLang(s.language, audioLang)) ?? forced[0])?.id ?? "";
+  }
+  return { audio, subtitle };
+}
+
 function back(item: ItemDetail | null) {
   if (history.length > 1) history.back();
   else navigate(item ? `/item/${item.id}` : "/");
@@ -105,10 +129,14 @@ export function Player({ itemId }: { itemId: string }) {
   const retried = useRef(false);
   const current = useRef<Started | null>(null);
 
+  const prefs = useRef<Prefs | null>(null);
   useEffect(() => {
-    api
-      .get<ItemDetail>(`/api/v1/items/${itemId}`)
-      .then(setItem)
+    // Preferences first, so the first stream already has the right tracks.
+    Promise.all([api.get<ItemDetail>(`/api/v1/items/${itemId}`), api.get<Prefs>("/api/v1/me/prefs").catch(() => null)])
+      .then(([it, p]) => {
+        prefs.current = p;
+        setItem(it);
+      })
       .catch((e) => setError(String(e.message ?? e)));
   }, [itemId]);
 
@@ -137,10 +165,10 @@ export function Player({ itemId }: { itemId: string }) {
     for (let i = 0; i < parts.length; i++) if (start >= offsets[i]) p = i;
     setPart(p);
     startAt.current = (start - offsets[p]) / 1000;
-    // Default tracks: the default audio, forced subtitles.
-    const streams = parts[p].streams;
-    const forced = streams.find((s) => s.kind === "subtitle" && s.forced);
-    setSubId(forced?.id ?? "");
+    // Default tracks from the viewer's preferences.
+    const { audio, subtitle } = defaultTracks(parts[p].streams, prefs.current);
+    setAudioId(audio);
+    setSubId(subtitle);
   }, [item, parts, offsets, params]);
 
   const position = useCallback(() => {

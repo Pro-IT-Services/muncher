@@ -167,7 +167,7 @@ func TestRefreshMovies(t *testing.T) {
 	if len(hits) != 1 {
 		t.Fatalf("search: %+v", hits)
 	}
-	people, _ := g.store.Metadata().SearchPeople(bg, "weaver", 5)
+	people, _ := g.store.Metadata().SearchPeople(bg, g.user.ID, "weaver", 5)
 	if len(people) != 1 {
 		t.Fatalf("people search: %+v", people)
 	}

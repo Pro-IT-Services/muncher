@@ -572,7 +572,7 @@ func (q *Queries) ListExternalIDs(ctx context.Context, itemID uuid.UUID) ([]List
 }
 
 const listItemChildrenByKind = `-- name: ListItemChildrenByKind :many
-SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text FROM items WHERE parent_id = $1 ORDER BY COALESCE(index_number, 1000000), id
+SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text, content_age FROM items WHERE parent_id = $1 ORDER BY COALESCE(index_number, 1000000), id
 `
 
 func (q *Queries) ListItemChildrenByKind(ctx context.Context, parentID *uuid.UUID) ([]Item, error) {
@@ -614,6 +614,7 @@ func (q *Queries) ListItemChildrenByKind(ctx context.Context, parentID *uuid.UUI
 			&i.OriginalLanguage,
 			&i.MetadataRefreshedAt,
 			&i.SearchText,
+			&i.ContentAge,
 		); err != nil {
 			return nil, err
 		}
@@ -849,16 +850,28 @@ SELECT t.name, COUNT(*) AS items FROM tags t
 JOIN item_tags it ON it.tag_id = t.id
 JOIN items i ON i.id = it.item_id
 WHERE t.kind = 'genre' AND i.library_id = $1 AND i.kind IN ('movie', 'show') AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = $2
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 GROUP BY t.name ORDER BY t.name
 `
+
+type ListLibraryGenresParams struct {
+	LibraryID uuid.UUID
+	UserID    uuid.UUID
+}
 
 type ListLibraryGenresRow struct {
 	Name  string
 	Items int64
 }
 
-func (q *Queries) ListLibraryGenres(ctx context.Context, libraryID uuid.UUID) ([]ListLibraryGenresRow, error) {
-	rows, err := q.db.Query(ctx, listLibraryGenres, libraryID)
+func (q *Queries) ListLibraryGenres(ctx context.Context, arg ListLibraryGenresParams) ([]ListLibraryGenresRow, error) {
+	rows, err := q.db.Query(ctx, listLibraryGenres, arg.LibraryID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -918,7 +931,7 @@ func (q *Queries) ListPersonImages(ctx context.Context, personID *uuid.UUID) ([]
 }
 
 const listShowEpisodes = `-- name: ListShowEpisodes :many
-SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text FROM items WHERE show_id = $1 AND kind = 'episode'
+SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text, content_age FROM items WHERE show_id = $1 AND kind = 'episode'
 ORDER BY COALESCE(parent_index_number, 0), COALESCE(index_number, 0), id
 `
 
@@ -961,6 +974,7 @@ func (q *Queries) ListShowEpisodes(ctx context.Context, showID *uuid.UUID) ([]It
 			&i.OriginalLanguage,
 			&i.MetadataRefreshedAt,
 			&i.SearchText,
+			&i.ContentAge,
 		); err != nil {
 			return nil, err
 		}
@@ -993,12 +1007,23 @@ SELECT p.id, p.name,
        (SELECT COUNT(*) FROM item_people ip WHERE ip.person_id = p.id) AS credits
 FROM people p
 WHERE p.name_norm LIKE $1
+  -- Only people in something the viewer may see.
+  AND EXISTS (SELECT 1 FROM item_people ip JOIN items i ON i.id = ip.item_id
+              WHERE ip.person_id = p.id AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+      AND EXISTS (SELECT 1 FROM users v WHERE v.id = $2
+            AND (v.role IN ('owner', 'admin') OR (
+                 (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                    WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+                 AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                        CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age)))))
 ORDER BY credits DESC, p.name
-LIMIT $2
+LIMIT $3
 `
 
 type SearchPeopleParams struct {
 	Pattern  string
+	UserID   uuid.UUID
 	RowLimit int32
 }
 
@@ -1010,7 +1035,7 @@ type SearchPeopleRow struct {
 }
 
 func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]SearchPeopleRow, error) {
-	rows, err := q.db.Query(ctx, searchPeople, arg.Pattern, arg.RowLimit)
+	rows, err := q.db.Query(ctx, searchPeople, arg.Pattern, arg.UserID, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -1100,13 +1125,13 @@ const updateItemMetadata = `-- name: UpdateItemMetadata :exec
 UPDATE items
 SET title = $1, sort_title = $2, original_title = $3,
     year = $4, premiere_date = $5, overview = $6,
-    tagline = $7, content_rating = $8,
-    community_rating = $9, status = $10,
-    original_language = $11, runtime_ms = $12,
-    locked_fields = $13, match_state = $14,
-    search_text = $15, metadata_refreshed_at = $16,
-    updated_at = $17
-WHERE id = $18
+    tagline = $7, content_rating = $8, content_age = $9,
+    community_rating = $10, status = $11,
+    original_language = $12, runtime_ms = $13,
+    locked_fields = $14, match_state = $15,
+    search_text = $16, metadata_refreshed_at = $17,
+    updated_at = $18
+WHERE id = $19
 `
 
 type UpdateItemMetadataParams struct {
@@ -1118,6 +1143,7 @@ type UpdateItemMetadataParams struct {
 	Overview            string
 	Tagline             string
 	ContentRating       string
+	ContentAge          *int32
 	CommunityRating     *float64
 	Status              string
 	OriginalLanguage    string
@@ -1140,6 +1166,7 @@ func (q *Queries) UpdateItemMetadata(ctx context.Context, arg UpdateItemMetadata
 		arg.Overview,
 		arg.Tagline,
 		arg.ContentRating,
+		arg.ContentAge,
 		arg.CommunityRating,
 		arg.Status,
 		arg.OriginalLanguage,

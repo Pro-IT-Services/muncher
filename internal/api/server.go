@@ -83,14 +83,14 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/admin/backups/{name}", s.owner(s.downloadBackup)},
 
 		{"GET", "/api/v1/libraries", s.authed(s.listLibraries)},
-		{"GET", "/api/v1/libraries/{id}/items", s.authed(s.libraryItems)},
+		{"GET", "/api/v1/libraries/{id}/items", s.authed(s.libraryScoped(s.libraryItems))},
 		{"GET", "/api/v1/home", s.authed(s.home)},
-		{"GET", "/api/v1/items/{id}", s.authed(s.itemDetail)},
-		{"GET", "/api/v1/items/{id}/children", s.authed(s.itemChildren)},
-		{"POST", "/api/v1/items/{id}/progress", s.authed(s.reportProgress)},
-		{"POST", "/api/v1/items/{id}/played", s.authed(s.setPlayed)},
-		{"GET", "/api/v1/files/{id}/stream", s.authed(s.streamFile)},
-		{"GET", "/api/v1/streams/{id}/subtitle.vtt", s.authed(s.subtitleVTT)},
+		{"GET", "/api/v1/items/{id}", s.authed(s.itemScoped(s.itemDetail))},
+		{"GET", "/api/v1/items/{id}/children", s.authed(s.itemScoped(s.itemChildren))},
+		{"POST", "/api/v1/items/{id}/progress", s.authed(s.itemScoped(s.reportProgress))},
+		{"POST", "/api/v1/items/{id}/played", s.authed(s.itemScoped(s.setPlayed))},
+		{"GET", "/api/v1/files/{id}/stream", s.authed(s.fileScoped(s.streamFile))},
+		{"GET", "/api/v1/streams/{id}/subtitle.vtt", s.authed(s.streamScoped(s.subtitleVTT))},
 		{"POST", "/api/v1/admin/libraries", s.admin(s.createLibrary)},
 		{"PATCH", "/api/v1/admin/libraries/{id}", s.admin(s.updateLibrary)},
 		{"DELETE", "/api/v1/admin/libraries/{id}", s.admin(s.deleteLibrary)},
@@ -98,11 +98,29 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/admin/libraries/{id}/remove-missing", s.admin(s.removeMissing)},
 		{"GET", "/api/v1/admin/folders", s.admin(s.browseFolders)},
 
-		{"GET", "/api/v1/images/{id}", s.authed(s.image)},
+		{"GET", "/api/v1/admin/users", s.admin(s.listUsers)},
+		{"POST", "/api/v1/admin/users", s.admin(s.createUser)},
+		{"PATCH", "/api/v1/admin/users/{id}", s.admin(s.updateUser)},
+		{"DELETE", "/api/v1/admin/users/{id}", s.admin(s.deleteUser)},
+		{"GET", "/api/v1/admin/users/{id}/devices", s.admin(s.userDevices)},
+		{"DELETE", "/api/v1/admin/users/{id}/devices/{device}", s.admin(s.deleteUserDevice)},
+		{"GET", "/api/v1/admin/stats", s.admin(s.stats)},
+		{"PATCH", "/api/v1/me", s.authed(s.updateMe)},
+		{"POST", "/api/v1/me/password", s.authed(s.changePassword)},
+		{"GET", "/api/v1/me/prefs", s.authed(s.getPrefs)},
+		{"PUT", "/api/v1/me/prefs", s.authed(s.putPrefs)},
+		{"GET", "/api/v1/me/history", s.authed(s.myHistory)},
+		{"GET", "/api/v1/me/notifications", s.authed(s.myNotifications)},
+		{"POST", "/api/v1/me/notifications/read", s.authed(s.readNotifications)},
+		{"POST", "/api/v1/auth/device/start", http.HandlerFunc(s.deviceCodeStart)},
+		{"POST", "/api/v1/auth/device/poll", http.HandlerFunc(s.deviceCodePoll)},
+		{"POST", "/api/v1/auth/device/decide", s.authed(s.deviceCodeDecide)},
+
+		{"GET", "/api/v1/images/{id}", s.authed(s.imageScoped(s.image))},
 		{"GET", "/api/v1/search", s.authed(s.search)},
 		{"GET", "/api/v1/people/{id}", s.authed(s.person)},
-		{"GET", "/api/v1/collections/{id}", s.authed(s.collection)},
-		{"GET", "/api/v1/libraries/{id}/genres", s.authed(s.libraryGenres)},
+		{"GET", "/api/v1/collections/{id}", s.authed(s.collectionScoped(s.collection))},
+		{"GET", "/api/v1/libraries/{id}/genres", s.authed(s.libraryScoped(s.libraryGenres))},
 		{"GET", "/api/v1/admin/settings/metadata", s.admin(s.getMetadataSettings)},
 		{"PUT", "/api/v1/admin/settings/metadata", s.admin(s.putMetadataSettings)},
 		{"PATCH", "/api/v1/admin/items/{id}", s.admin(s.editItem)},
@@ -114,10 +132,10 @@ func (s *server) routes() []route {
 		{"PUT", "/api/v1/admin/items/{id}/images/{kind}", s.admin(s.selectImage)},
 		{"POST", "/api/v1/admin/libraries/{id}/refresh-metadata", s.admin(s.refreshLibraryMetadata)},
 
-		{"POST", "/api/v1/items/{id}/playback", s.authed(s.startPlayback)},
+		{"POST", "/api/v1/items/{id}/playback", s.authed(s.itemScoped(s.startPlayback))},
 		{"POST", "/api/v1/playback/stop", s.authed(s.stopPlayback)},
 		{"GET", "/api/v1/playback/{id}/{name}", s.authed(s.hlsFile)},
-		{"GET", "/api/v1/versions/{id}/trickplay/{width}/{sheet}", s.authed(s.trickplaySheet)},
+		{"GET", "/api/v1/versions/{id}/trickplay/{width}/{sheet}", s.authed(s.versionScoped(s.trickplaySheet))},
 		{"GET", "/api/v1/admin/playback/sessions", s.admin(s.listPlaybackSessions)},
 		{"DELETE", "/api/v1/admin/playback/sessions/{id}", s.admin(s.stopPlaybackSession)},
 		{"GET", "/api/v1/admin/playback/history", s.admin(s.playbackHistory)},
@@ -301,7 +319,11 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "logout failed", err)
 		return
 	}
-	clearSessionCookie(w, r)
+	// Only a cookie session ends the cookie: a client signing out its
+	// bearer token must not sign out the browser it happens to run in.
+	if _, fromCookie := tokenFrom(r); fromCookie {
+		clearSessionCookie(w, r)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

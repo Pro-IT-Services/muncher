@@ -44,6 +44,7 @@ var BackupTables = []Table{
 		{"id", ColID}, {"username", ColText}, {"username_norm", ColText}, {"display_name", ColText},
 		{"password_hash", ColText}, {"role", ColText}, {"is_disabled", ColBool},
 		{"max_content_rating", ColText}, {"prefs", ColJSON}, {"created_at", ColInt}, {"last_login_at", ColInt},
+		{"all_libraries", ColBool}, {"max_age", ColInt}, {"block_unrated", ColBool},
 	}},
 	{Name: "devices", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"user_id", ColID}, {"client_device_id", ColText}, {"name", ColText},
@@ -80,7 +81,7 @@ var BackupTables = []Table{
 		{"locked_fields", ColJSON}, {"match_state", ColText}, {"available", ColBool}, {"added_at", ColInt},
 		{"updated_at", ColInt}, {"tagline", ColText}, {"content_rating", ColText}, {"community_rating", ColFloat},
 		{"status", ColText}, {"original_language", ColText}, {"metadata_refreshed_at", ColInt},
-		{"search_text", ColText},
+		{"search_text", ColText}, {"content_age", ColInt},
 	}},
 	{Name: "media_versions", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"item_id", ColID}, {"version_key", ColText}, {"edition", ColText}, {"label", ColText},
@@ -138,6 +139,13 @@ var BackupTables = []Table{
 		{"id", ColID}, {"item_id", ColID}, {"person_id", ColID}, {"collection_id", ColID}, {"kind", ColText},
 		{"source", ColText}, {"url", ColText}, {"path", ColText}, {"provider", ColText}, {"language", ColText},
 		{"width", ColInt}, {"height", ColInt}, {"is_selected", ColBool}, {"sort_order", ColInt}, {"created_at", ColInt},
+	}},
+	{Name: "user_libraries", OrderBy: "user_id,library_id", Columns: []Column{
+		{"user_id", ColID}, {"library_id", ColID},
+	}},
+	{Name: "notifications", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"user_id", ColID}, {"kind", ColText}, {"title", ColText}, {"body", ColText},
+		{"link", ColText}, {"created_at", ColInt}, {"read_at", ColInt},
 	}},
 	{Name: "markers", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"version_id", ColID}, {"kind", ColText}, {"start_ms", ColInt}, {"end_ms", ColInt},

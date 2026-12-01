@@ -39,10 +39,15 @@ type User struct {
 	PasswordHash     string
 	Role             Role
 	Disabled         bool
-	MaxContentRating string // empty means no limit
+	MaxContentRating string // label of the age limit, for display
 	Prefs            string // JSON object
-	CreatedAt        time.Time
-	LastLoginAt      *time.Time
+	// AllLibraries: sees every library, including ones added later;
+	// otherwise only those granted. Admins always see everything.
+	AllLibraries bool
+	MaxAge       *int // oldest minimum age the user may watch; nil is no limit
+	BlockUnrated bool // with an age limit, also hide titles without a rating
+	CreatedAt    time.Time
+	LastLoginAt  *time.Time
 }
 
 // ErrInvalidUsername is returned by ValidateUsername.

@@ -38,6 +38,9 @@ type LibraryPayload struct {
 	LibraryID string `json:"libraryId"`
 	All       bool   `json:"all,omitempty"`
 	NewOnly   bool   `json:"newOnly,omitempty"` // only titles never refreshed
+	// NotifySince, after a scan: titles added from then on are announced
+	// once their metadata (and so their age rating) is known.
+	NotifySince *time.Time `json:"notifySince,omitempty"`
 }
 
 // Register adds the metadata job kinds and the periodic refresh.
@@ -93,7 +96,11 @@ func (r *Refresher) Register(run *jobs.Runner, sch *jobs.Scheduler) {
 
 // QueueLibrary queues a library refresh (an existing queued one is reused).
 func QueueLibrary(ctx context.Context, run *jobs.Runner, p LibraryPayload) (*domain.Job, error) {
-	j, _, err := run.Enqueue(ctx, KindRefreshLibrary, p, jobs.Options{DedupeKey: "meta-lib:" + p.LibraryID, MaxAttempts: 2})
+	key := "meta-lib:" + p.LibraryID
+	if p.NotifySince != nil {
+		key += ":notify" // not folded into a queued refresh that would not announce
+	}
+	j, _, err := run.Enqueue(ctx, KindRefreshLibrary, p, jobs.Options{DedupeKey: key, MaxAttempts: 2})
 	return j, err
 }
 
@@ -157,6 +164,9 @@ func (r *Refresher) RefreshLibrary(ctx context.Context, p LibraryPayload, progre
 	}
 	if r.Bus != nil {
 		r.Bus.Publish(events.Event{Type: "library.updated", Data: map[string]any{"libraryId": p.LibraryID}})
+	}
+	if p.NotifySince != nil && r.Announce != nil {
+		r.Announce(ctx, p.LibraryID, *p.NotifySince)
 	}
 	r.Log.Info("library metadata refreshed", "library", p.LibraryID, "titles", done, "failed", failed)
 	return nil

@@ -23,4 +23,11 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
                       ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
 FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = sqlc.arg(user_id)
-WHERE i.id = ANY(sqlc.arg(ids)::uuid[]) AND i.available = TRUE;
+WHERE i.id = ANY(sqlc.arg(ids)::uuid[]) AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))));

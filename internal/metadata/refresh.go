@@ -25,6 +25,9 @@ type Refresher struct {
 	Box   *secrets.Box
 	Log   *slog.Logger
 	Bus   *events.Bus
+	// Announce, if set, is called after a refresh that followed a scan, with
+	// the time the scan started (new-title notifications).
+	Announce func(ctx context.Context, libraryID string, since time.Time)
 
 	mu        sync.Mutex
 	client    *TMDb

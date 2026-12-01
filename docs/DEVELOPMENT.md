@@ -79,6 +79,16 @@ On a fresh data directory the server starts in setup mode and prints a setup tok
 <http://localhost:8585>, enter the token, pick the database and create the owner. The local test
 account for the dev data directory is in `.dev/test-account.txt` (gitignored).
 
+To try device-code sign-in without a TV, start a code from a terminal and approve it at
+<http://localhost:8585/link>:
+
+```
+curl -s -X POST localhost:8585/api/v1/auth/device/start -H 'Content-Type: application/json' \
+  -d '{"device":{"id":"test-tv","name":"Test TV","client":"curl"}}'
+curl -s -X POST localhost:8585/api/v1/auth/device/poll -H 'Content-Type: application/json' \
+  -d '{"deviceCode":"<deviceCode from the first answer>"}'
+```
+
 Headless setup: set `MUNCHER_DB_DRIVER` (`sqlite` or `postgres`) and the `MUNCHER_DB_*`
 variables; the wizard then only asks for the owner account.
 

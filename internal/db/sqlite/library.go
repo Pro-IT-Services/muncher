@@ -195,7 +195,7 @@ func toItem(i gen.Item) *domain.Item {
 		MatchState: i.MatchState, Available: i.Available != 0, AddedAt: db.FromMillis(i.AddedAt),
 		UpdatedAt: db.FromMillis(i.UpdatedAt), Tagline: i.Tagline, ContentRating: i.ContentRating,
 		CommunityRating: floatp(i.CommunityRating), Status: i.Status, OriginalLanguage: i.OriginalLanguage,
-		MetadataRefreshedAt: tptr(i.MetadataRefreshedAt), SearchText: i.SearchText,
+		MetadataRefreshedAt: tptr(i.MetadataRefreshedAt), SearchText: i.SearchText, ContentAge: intp(i.ContentAge),
 	}
 }
 
@@ -310,8 +310,8 @@ func (x itemRepo) TopCards(ctx context.Context, userID, libraryID, sort, genre s
 	return out, nil
 }
 
-func (x itemRepo) CountTop(ctx context.Context, libraryID, genre string) (int64, error) {
-	n, err := x.r.CountTopCards(ctx, gen.CountTopCardsParams{LibraryID: libraryID, Genre: genre})
+func (x itemRepo) CountTop(ctx context.Context, userID, libraryID, genre string) (int64, error) {
+	n, err := x.r.CountTopCards(ctx, gen.CountTopCardsParams{LibraryID: libraryID, Genre: genre, UserID: userID})
 	return n, mapErr(err)
 }
 
@@ -346,8 +346,8 @@ func (x itemRepo) ContinueWatching(ctx context.Context, userID string, limit int
 	return out, nil
 }
 
-func (x itemRepo) RecentlyAdded(ctx context.Context, limit int) ([]*domain.ItemCard, error) {
-	rows, err := x.r.ListRecentlyAdded(ctx, int64(limit))
+func (x itemRepo) RecentlyAdded(ctx context.Context, userID string, limit int) ([]*domain.ItemCard, error) {
+	rows, err := x.r.ListRecentlyAdded(ctx, gen.ListRecentlyAddedParams{UserID: userID, RowLimit: int64(limit)})
 	if err != nil {
 		return nil, mapErr(err)
 	}

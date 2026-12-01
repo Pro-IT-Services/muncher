@@ -58,6 +58,8 @@ type Result struct {
 	ProbeErrors int      `json:"probeErrors"`
 	Unparsed    []string `json:"unparsed,omitempty"`     // files whose names could not be understood
 	SkippedRoot []string `json:"skippedRoots,omitempty"` // roots treated as offline
+	// Started is when the scan began: items added since then are new.
+	Started time.Time `json:"-"`
 }
 
 // Changes reports whether the scan changed anything.

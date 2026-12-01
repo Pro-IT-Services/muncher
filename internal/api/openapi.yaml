@@ -1010,6 +1010,248 @@ paths:
       responses:
         "204": { description: Removed }
 
+  /api/v1/admin/users:
+    get:
+      summary: Accounts with their roles, libraries and age limits (admins)
+      responses:
+        "200":
+          description: Users and the age limits on offer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
+                  ageLimits: { type: array, items: { type: object, properties: { age: { type: integer }, label: { type: string } } } }
+    post:
+      summary: Create an account (admins; only the owner can create admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserChange" }
+      responses:
+        "201":
+          description: The new account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUser" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/users/{id}:
+    patch:
+      summary: Change an account (admins). Disabling it or setting a password signs it out everywhere.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserChange" }
+      responses:
+        "200":
+          description: The account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUser" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete an account with its history (admins; never the owner or yourself)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/users/{id}/devices:
+    get:
+      summary: An account's devices (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Devices
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+
+  /api/v1/admin/users/{id}/devices/{device}:
+    delete:
+      summary: Sign a device of an account out (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: device, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Signed out }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/stats:
+    get:
+      summary: Play statistics over the last days (admins)
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 365, default: 30 } }
+      responses:
+        "200":
+          description: Totals, delivery methods, transcode reasons, plays per day, top titles and users
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/me:
+    patch:
+      summary: Change your display name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { displayName: { type: string } } }
+      responses:
+        "200":
+          description: You
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+
+  /api/v1/me/password:
+    post:
+      summary: Change your password; your other devices are signed out
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties: { currentPassword: { type: string }, newPassword: { type: string } }
+      responses:
+        "204": { description: Changed }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/prefs:
+    get:
+      summary: Your playback preferences
+      responses:
+        "200":
+          description: Preferences
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Prefs" }
+    put:
+      summary: Change your playback preferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Prefs" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Prefs" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/history:
+    get:
+      summary: What you watched, newest first
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses:
+        "200":
+          description: Plays
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+
+  /api/v1/me/notifications:
+    get:
+      summary: Your notifications, newest first, with how many are unread
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 30 } }
+      responses:
+        "200":
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unread: { type: integer }
+                  items: { type: array, items: { $ref: "#/components/schemas/Notification" } }
+
+  /api/v1/me/notifications/read:
+    post:
+      summary: Mark all your notifications read
+      responses:
+        "204": { description: Done }
+
+  /api/v1/auth/device/start:
+    post:
+      summary: Start a device-code sign-in (TVs). Show userCode; someone signed in approves it at verificationPath.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { device: { $ref: "#/components/schemas/DeviceInfo" } } }
+      responses:
+        "200":
+          description: Codes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deviceCode: { type: string, description: Secret; used to poll }
+                  userCode: { type: string, example: BDFG-HJKL }
+                  verificationPath: { type: string }
+                  expiresIn: { type: integer }
+                  interval: { type: integer, description: Seconds between polls }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/device/poll:
+    post:
+      summary: "Poll a device-code sign-in: authorization_pending, slow_down, access_denied or expired_token until approved"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [deviceCode], properties: { deviceCode: { type: string } } }
+      responses:
+        "200":
+          description: Approved; the device's token (once)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  user: { $ref: "#/components/schemas/User" }
+                  deviceId: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/device/decide:
+    post:
+      summary: Look up (approve absent) or approve or decline a device's code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [userCode], properties: { userCode: { type: string }, approve: { type: boolean } } }
+      responses:
+        "200":
+          description: The device asking to sign in
+          content:
+            application/json:
+              schema: { type: object, properties: { device: { type: object } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -1023,6 +1265,55 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    AdminUser:
+      type: object
+      properties:
+        id: { type: string }
+        username: { type: string }
+        displayName: { type: string }
+        role: { type: string, enum: [owner, admin, user, child] }
+        disabled: { type: boolean }
+        allLibraries: { type: boolean }
+        libraryIds: { type: array, items: { type: string } }
+        maxAge: { type: integer, nullable: true }
+        maxContentRating: { type: string }
+        blockUnrated: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        lastLoginAt: { type: string, format: date-time }
+        devices: { type: integer }
+
+    UserChange:
+      type: object
+      description: Absent fields are left alone. Admins always see everything, so limits are ignored for them.
+      properties:
+        username: { type: string, description: Creation only }
+        password: { type: string }
+        displayName: { type: string }
+        role: { type: string, enum: [admin, user, child] }
+        disabled: { type: boolean }
+        allLibraries: { type: boolean }
+        libraryIds: { type: array, items: { type: string } }
+        maxAge: { type: integer, nullable: true, minimum: 0, maximum: 21, description: null removes the limit }
+        blockUnrated: { type: boolean }
+
+    Prefs:
+      type: object
+      properties:
+        audioLanguage: { type: string }
+        subtitleLanguage: { type: string }
+        subtitleMode: { type: string, enum: [off, forced, always] }
+
+    Notification:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        title: { type: string }
+        body: { type: string }
+        link: { type: string }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: string, format: date-time }
+
     DeviceProfile:
       type: object
       description: What a client plays. Codec names are ffprobe's (h264, hevc, av1, aac, ac3 …).

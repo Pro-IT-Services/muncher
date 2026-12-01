@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, type Activity, type Library, type MetadataSettings } from "../api";
+import { api, type Activity, type Library, type MetadataSettings, type User } from "../api";
 import { Alert, Field } from "../components";
 import { useLiveEvent } from "../events";
 import { relative, when } from "../format";
 import { AdminPanels } from "./Admin";
 import { PlaybackPanels } from "./AdminPlayback";
+import { PeoplePanel, StatsPanel } from "./AdminUsers";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function AdminPage({ isOwner, libraries }: { isOwner: boolean; libraries: Library[] }) {
+export function AdminPage({ me, libraries }: { me: User; libraries: Library[] }) {
+  const isOwner = me.role === "owner";
   return (
     <>
       <h1>Server</h1>
+      <div className="columns">
+        <PeoplePanel libraries={libraries} me={me} />
+        <StatsPanel />
+      </div>
       <Libraries libraries={libraries} />
       <MetadataPanel />
       <PlaybackPanels />

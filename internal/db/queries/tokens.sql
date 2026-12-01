@@ -19,3 +19,6 @@ WHERE device_id = sqlc.arg(device_id) AND revoked_at IS NULL;
 
 -- name: ListTokensByUser :many
 SELECT * FROM auth_tokens WHERE user_id = sqlc.arg(user_id) ORDER BY created_at DESC, id;
+
+-- name: RevokeTokensForUser :exec
+UPDATE auth_tokens SET revoked_at = sqlc.arg(revoked_at) WHERE user_id = sqlc.arg(user_id) AND revoked_at IS NULL;

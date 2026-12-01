@@ -27,15 +27,23 @@ WHERE i.library_id = ?1 AND i.kind IN ('movie', 'show') AND i.available = TRUE
   AND (CAST(?2 AS TEXT) = '' OR EXISTS (
         SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
         WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = ?2))
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = ?3
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 `
 
 type CountTopCardsParams struct {
 	LibraryID string
 	Genre     string
+	UserID    string
 }
 
 func (q *Queries) CountTopCards(ctx context.Context, arg CountTopCardsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countTopCards, arg.LibraryID, arg.Genre)
+	row := q.db.QueryRowContext(ctx, countTopCards, arg.LibraryID, arg.Genre, arg.UserID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -83,7 +91,7 @@ func (q *Queries) DeleteUnavailableLeaves(ctx context.Context, libraryID string)
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text FROM items WHERE id = ?1
+SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text, content_age FROM items WHERE id = ?1
 `
 
 func (q *Queries) GetItem(ctx context.Context, id string) (Item, error) {
@@ -119,12 +127,13 @@ func (q *Queries) GetItem(ctx context.Context, id string) (Item, error) {
 		&i.OriginalLanguage,
 		&i.MetadataRefreshedAt,
 		&i.SearchText,
+		&i.ContentAge,
 	)
 	return i, err
 }
 
 const getItemByGroupKey = `-- name: GetItemByGroupKey :one
-SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text FROM items WHERE library_id = ?1 AND group_key = ?2
+SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text, content_age FROM items WHERE library_id = ?1 AND group_key = ?2
 `
 
 type GetItemByGroupKeyParams struct {
@@ -165,6 +174,7 @@ func (q *Queries) GetItemByGroupKey(ctx context.Context, arg GetItemByGroupKeyPa
 		&i.OriginalLanguage,
 		&i.MetadataRefreshedAt,
 		&i.SearchText,
+		&i.ContentAge,
 	)
 	return i, err
 }
@@ -250,6 +260,13 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
 FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = ?1
 WHERE i.parent_id = ?2 AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = ?1
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY COALESCE(i.index_number, 1000000), i.sort_title, i.id
 `
 
@@ -342,6 +359,13 @@ FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = ?1
 JOIN collection_items ci ON ci.item_id = i.id
 WHERE ci.collection_id = ?2 AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = ?1
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY COALESCE(i.premiere_date, ''), COALESCE(i.year, 0), i.sort_title, i.id
 `
 
@@ -428,6 +452,13 @@ JOIN items i ON i.id = u.item_id
 LEFT JOIN items s ON s.id = i.show_id
 WHERE u.user_id = ?1 AND u.position_ms > 0 AND u.played = FALSE
   AND i.available = TRUE AND i.kind IN ('movie', 'episode')
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = ?1
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY u.last_played_at DESC, i.id
 LIMIT ?2
 `
@@ -515,6 +546,13 @@ FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = ?1
 WHERE i.available = TRUE AND i.kind IN ('movie', 'show')
   AND EXISTS (SELECT 1 FROM item_people ip WHERE ip.item_id = i.id AND ip.person_id = ?2)
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = ?1
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY COALESCE(i.year, 0) DESC, i.sort_title, i.id
 `
 
@@ -598,9 +636,21 @@ SELECT i.id, i.kind, i.title, i.year, i.runtime_ms, i.index_number, i.parent_ind
 FROM items i
 LEFT JOIN items s ON s.id = i.show_id
 WHERE i.kind IN ('movie', 'episode') AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = ?1
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY i.added_at DESC, i.id DESC
-LIMIT ?1
+LIMIT ?2
 `
+
+type ListRecentlyAddedParams struct {
+	UserID   string
+	RowLimit int64
+}
 
 type ListRecentlyAddedRow struct {
 	ID                string
@@ -617,8 +667,8 @@ type ListRecentlyAddedRow struct {
 	BackdropID        string
 }
 
-func (q *Queries) ListRecentlyAdded(ctx context.Context, rowLimit int64) ([]ListRecentlyAddedRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentlyAdded, rowLimit)
+func (q *Queries) ListRecentlyAdded(ctx context.Context, arg ListRecentlyAddedParams) ([]ListRecentlyAddedRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentlyAdded, arg.UserID, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -687,6 +737,13 @@ WHERE i.library_id = ?3 AND i.kind IN ('movie', 'show') AND i.available = TRUE
   AND (CAST(?4 AS TEXT) = '' OR EXISTS (
         SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
         WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = ?4))
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = ?1
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY sort_key DESC, i.sort_title, i.id
 LIMIT ?6 OFFSET ?5
 `

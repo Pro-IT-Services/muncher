@@ -56,3 +56,25 @@ type Play struct {
 	Client           string
 	IP               string
 }
+
+// Notification is a message for one user.
+type Notification struct {
+	ID        string
+	UserID    string
+	Kind      string
+	Title     string
+	Body      string
+	Link      string
+	CreatedAt time.Time
+	ReadAt    *time.Time
+}
+
+// NewItem is a title found by a scan, for notifications.
+type NewItem struct {
+	ID                string
+	Kind              ItemKind
+	Title             string
+	ShowID            string
+	IndexNumber       *int
+	ParentIndexNumber *int
+}

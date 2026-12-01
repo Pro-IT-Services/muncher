@@ -202,6 +202,42 @@ Implementation notes (Phase 3):
   integrated GPU, and VA-API through WSL's D3D12 bridge does not start. They need an Intel (or AMD)
   machine; `MUNCHER_EXPECT_HW=qsv,vaapi make test` there runs the same tests on that hardware.
 
+Implementation notes (Phase 4):
+
+- Roles: owner (one), admin, user ("Adult" in the interface), child. Admins and the owner see
+  everything. Only the owner makes or removes admins; nobody changes their own role, and the owner
+  can be neither disabled nor deleted. Disabling an account or setting its password signs it out
+  on every device; changing your own password signs out your other devices.
+- Library access and age limits are enforced in SQL, by one predicate shared by every card query,
+  count, search, people search, genre list and item check, so paging and totals stay right.
+  Users see all libraries (including ones added later) or a chosen set. The age limit compares
+  the title's minimum age (from its content rating; episodes and seasons use their show's) with
+  the user's; titles without a rating are shown unless "hide unrated" is set. Ratings from many
+  countries are understood ("PG-13", "TV-MA", "FSK 12", "12A", "-16"); `internal/ratings` maps them.
+- Every route that serves something from a library names what its {id} is (library, item,
+  file, stream, version, image, collection) and answers 404 to someone who may not see it, so
+  hidden titles cannot be found by guessing ids either. A conformance test checks the rules on
+  both databases.
+- Device-code sign-in (RFC 8628 style): a TV asks for a code, shows `BDFG-HJKL`, someone signed in
+  approves it at `/link`, and the TV's polling then gets its own token for that person. Codes
+  last 10 minutes, are used once, avoid vowels (no words), and are rate-limited per address
+  (waiting codes) and per person (wrong guesses). Pending codes are in memory: a restart cancels
+  them, which only means starting again on the TV.
+- Notifications are stored per person and pushed live. New titles are announced after the
+  metadata refresh that follows a scan (so the age rating is known), one notification per person
+  per scan, only to people allowed to see the titles. Admins hear about background tasks that
+  failed for good and library folders that could not be reached (at most once an hour for the
+  same message). Notifications are kept 60 days.
+- History is per person (`/me/history`); admin statistics cover plays, hours watched, delivery
+  methods, transcode reasons, plays per day, top titles (episodes count towards their show) and
+  people. Playback preferences (audio language, subtitles off/forced/always and their language)
+  choose the player's default tracks.
+- Scheduled backups were done in Phase 0 (daily, seven kept).
+- Exit criterion: `internal/app/household_test.go` runs a family end to end against the real
+  server: accounts and roles, what each person sees and cannot reach, a TV signing in with a code
+  and being signed out, per-person history and statistics, notifications only for visible titles,
+  limits changed and lifted, disabling an account, preferences and passwords.
+
 ### 4.2 Dependency policy
 
 - Before every build: `govulncheck ./...` and `npm audit`. CI fails on known vulnerabilities.
@@ -536,7 +572,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 | 1. Library core | Libraries, scanner, watcher, filename parser, ffprobe, four-layer model, browse UI, direct play in the browser, resume | A movie and a TV library scan correctly; moves and unreachable drives lose nothing; direct play and resume work. **Status 2026-12-01: done.** All three criteria covered by automated tests and checked in the browser (see notes below) |
 | 2. Metadata | TMDb, OMDb, fanart, local NFO and artwork reading, people, genres, collections, images, search | Corpus libraries match at an agreed rate; manual match and locked fields work; search works on both backends. **Status 2026-12-01: done** for TMDb, NFO and local artwork; all three criteria covered by automated tests on both backends and checked in the browser against a stand-in TMDb. OMDb and fanart.tv moved to Phase 5 (see notes) |
 | 3. Playback engine | Decision function, device profiles, HLS transcoding, hardware acceleration, subtitles, trickplay, markers | Fixture matrix passes; software and at least Quick Sync, NVENC and VA-API transcodes verified on real hardware. **Status 2026-12-01: built; fixture matrix, software and NVENC verified. Quick Sync and VA-API still need verification on Intel/AMD hardware** (see notes) |
-| 4. Household | Roles, library access, parental limits, device management, device-code sign-in, play history and stats, notifications, scheduled backups | Multi-user household scenario passes end to end |
+| 4. Household | Roles, library access, parental limits, device management, device-code sign-in, play history and stats, notifications, scheduled backups | Multi-user household scenario passes end to end. **Status 2026-12-02: done.** The scenario test passes on SQLite and PostgreSQL, the access rules have their own conformance test, and the pages were checked in the browser |
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly |
 | 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues | Request to available loop verified against real Radarr and Sonarr instances |
 | 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play |

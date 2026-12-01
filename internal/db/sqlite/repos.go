@@ -97,6 +97,9 @@ func toUser(u gen.User) *domain.User {
 		Prefs:            u.Prefs,
 		CreatedAt:        db.FromMillis(u.CreatedAt),
 		LastLoginAt:      tptr(u.LastLoginAt),
+		AllLibraries:     u.AllLibraries != 0,
+		MaxAge:           intp(u.MaxAge),
+		BlockUnrated:     u.BlockUnrated != 0,
 	}
 }
 
@@ -115,6 +118,9 @@ func (x userRepo) Create(ctx context.Context, u *domain.User) error {
 		MaxContentRating: nstr(u.MaxContentRating),
 		Prefs:            u.Prefs,
 		CreatedAt:        db.Millis(u.CreatedAt),
+		AllLibraries:     b2i(u.AllLibraries),
+		MaxAge:           nint(u.MaxAge),
+		BlockUnrated:     b2i(u.BlockUnrated),
 	}))
 }
 

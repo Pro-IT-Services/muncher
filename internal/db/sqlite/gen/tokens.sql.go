@@ -138,6 +138,20 @@ func (q *Queries) RevokeTokensForDevice(ctx context.Context, arg RevokeTokensFor
 	return err
 }
 
+const revokeTokensForUser = `-- name: RevokeTokensForUser :exec
+UPDATE auth_tokens SET revoked_at = ?1 WHERE user_id = ?2 AND revoked_at IS NULL
+`
+
+type RevokeTokensForUserParams struct {
+	RevokedAt sql.NullInt64
+	UserID    string
+}
+
+func (q *Queries) RevokeTokensForUser(ctx context.Context, arg RevokeTokensForUserParams) error {
+	_, err := q.db.ExecContext(ctx, revokeTokensForUser, arg.RevokedAt, arg.UserID)
+	return err
+}
+
 const touchToken = `-- name: TouchToken :exec
 UPDATE auth_tokens SET last_used_at = ?1 WHERE id = ?2
 `
