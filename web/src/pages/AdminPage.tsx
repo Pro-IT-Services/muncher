@@ -4,6 +4,7 @@ import { Alert, Field } from "../components";
 import { useLiveEvent } from "../events";
 import { relative, when } from "../format";
 import { AdminPanels } from "./Admin";
+import { PlaybackPanels } from "./AdminPlayback";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -13,6 +14,7 @@ export function AdminPage({ isOwner, libraries }: { isOwner: boolean; libraries:
       <h1>Server</h1>
       <Libraries libraries={libraries} />
       <MetadataPanel />
+      <PlaybackPanels />
       <AdminPanels isOwner={isOwner} />
       <h2 className="section-title">Activity</h2>
       <ActivityLog />

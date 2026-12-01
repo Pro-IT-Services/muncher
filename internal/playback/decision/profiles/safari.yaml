@@ -1,0 +1,17 @@
+# Safari on macOS, iPhone and iPad (native HLS).
+name: Safari
+containers: [mp4, mov]
+video:
+  h264: {profiles: [Constrained Baseline, Baseline, Main, High], maxLevel: 52}
+  hevc: {profiles: [Main, Main 10], maxLevel: 153, maxBitDepth: 10, hdr: [HDR10, HLG, Dolby Vision]}
+audio:
+  aac: {maxChannels: 6}
+  mp3: {}
+  ac3: {maxChannels: 6}
+  eac3: {maxChannels: 8}
+  flac: {maxChannels: 8}
+  alac: {maxChannels: 8}
+hlsVideo: [h264, hevc]
+hlsAudio: [aac, ac3, eac3, flac]
+audioTrackSwitch: true
+textSubtitles: true

@@ -1,0 +1,10 @@
+# Lowest common denominator: anything that plays HLS with H.264 and AAC.
+name: Generic
+containers: [mp4]
+video:
+  h264: {profiles: [Constrained Baseline, Baseline, Main, High], maxLevel: 41}
+audio:
+  aac: {maxChannels: 2}
+hlsVideo: [h264]
+hlsAudio: [aac]
+textSubtitles: true

@@ -1,6 +1,11 @@
 package subtitle
 
 import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -32,5 +37,46 @@ func TestLegacyEncodings(t *testing.T) {
 	}
 	if !strings.HasPrefix(string(VTT([]byte("00:00.000 --> 00:01.000\nx"), "")), "WEBVTT") {
 		t.Fatal("VTT header")
+	}
+}
+
+func TestExtractEmbeddedAndASS(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("ffmpeg is required in CI")
+		}
+		t.Skip("no ffmpeg")
+	}
+	dir := t.TempDir()
+	ass := filepath.Join(dir, "s.ass")
+	os.WriteFile(ass, []byte("[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,{\\i1}Ahoj{\\i0} sv\xc4\x9bte\n"), 0o644)
+	mkv := filepath.Join(dir, "v.mkv")
+	out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=160x90:d=3",
+		"-i", ass, "-map", "0", "-map", "1", "-c:v", "libx264", "-c:s", "copy", mkv).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	x := &Extractor{FFmpeg: ffmpeg, CacheDir: dir}
+	for _, tc := range []struct {
+		file  string
+		index int
+	}{{mkv, 1}, {ass, -1}} {
+		vtt, err := x.WebVTT(context.Background(), "k"+strconv.Itoa(tc.index+1), tc.file, tc.index, "ces")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(vtt)
+		if !strings.HasPrefix(s, "WEBVTT") || !strings.Contains(s, "00:01.000 --> 00:02.500") || !strings.Contains(s, "světe") {
+			t.Fatalf("%s:\n%s", tc.file, s)
+		}
+	}
+	// Cached: works without FFmpeg.
+	x.FFmpeg = "/nonexistent"
+	if _, err := x.WebVTT(context.Background(), "k2", mkv, 1, ""); err != nil {
+		t.Fatalf("cache: %v", err)
+	}
+	if _, err := x.WebVTT(context.Background(), "../x", mkv, 1, ""); err == nil {
+		t.Fatal("path in cache key accepted")
 	}
 }

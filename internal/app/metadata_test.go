@@ -117,15 +117,15 @@ func TestMetadataAPI(t *testing.T) {
 	c.do("GET", "/api/v1/images/nope", nil, 404)
 
 	var detail struct {
-		Title       string              `json:"title"`
-		Tagline     string              `json:"tagline"`
-		MatchState  string              `json:"matchState"`
-		Genres      []string            `json:"genres"`
-		Cast        []map[string]any    `json:"cast"`
-		Crew        []map[string]any    `json:"crew"`
-		Collections []map[string]any    `json:"collections"`
-		ExternalIDs map[string]string   `json:"externalIds"`
-		Locked      []string            `json:"lockedFields"`
+		Title       string            `json:"title"`
+		Tagline     string            `json:"tagline"`
+		MatchState  string            `json:"matchState"`
+		Genres      []string          `json:"genres"`
+		Cast        []map[string]any  `json:"cast"`
+		Crew        []map[string]any  `json:"crew"`
+		Collections []map[string]any  `json:"collections"`
+		ExternalIDs map[string]string `json:"externalIds"`
+		Locked      []string          `json:"lockedFields"`
 	}
 	getJSON(t, c, "/api/v1/items/"+ids["Alien"], &detail)
 	if detail.MatchState != "matched" || detail.Tagline == "" || len(detail.Genres) != 2 || len(detail.Cast) != 2 ||

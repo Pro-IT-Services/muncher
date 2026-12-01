@@ -652,13 +652,18 @@ func (s *server) subtitleVTT(w http.ResponseWriter, r *http.Request) {
 		s.libraryError(w, "get subtitle", err)
 		return
 	}
-	if !st.External || !subtitle.BrowserReady(st.Codec) {
-		writeError(w, http.StatusUnprocessableEntity, "not_text", "this subtitle needs conversion (coming with transcoding)")
+	if st.Kind != "subtitle" || !subtitle.IsText(st.Codec) {
+		writeError(w, http.StatusUnprocessableEntity, "not_text", "picture subtitles are burned into the video instead")
 		return
 	}
-	_, f, err := s.safeFile(r, st.FileID)
+	videoPath, f, err := s.safeFile(r, st.FileID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
+		return
+	}
+	if !st.External {
+		// Embedded in the video: extracted by FFmpeg and cached.
+		s.convertedSubtitle(w, r, st, videoPath, st.Index)
 		return
 	}
 	// The subtitle must sit next to its video, and its real path (symlinks
@@ -675,6 +680,11 @@ func (s *server) subtitleVTT(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.Log.Warn("refused subtitle outside library", "stream", st.ID, "err", err)
 		writeError(w, http.StatusForbidden, "forbidden", "subtitle not allowed")
+		return
+	}
+	if !subtitle.BrowserReady(st.Codec) {
+		// ASS, SSA and other text formats: converted by FFmpeg.
+		s.convertedSubtitle(w, r, st, real, -1)
 		return
 	}
 	// Open once and check the opened file, so it cannot be swapped in between.
@@ -702,4 +712,20 @@ func (s *server) subtitleVTT(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	_, _ = w.Write(data)
+}
+
+func (s *server) convertedSubtitle(w http.ResponseWriter, r *http.Request, st *domain.Stream, file string, index int) {
+	if s.Playback == nil || s.Playback.Subs == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "subtitle conversion needs FFmpeg")
+		return
+	}
+	data, err := s.Playback.Subs.WebVTT(r.Context(), st.ID, file, index, st.Language)
+	if err != nil {
+		s.Log.Warn("subtitle conversion failed", "stream", st.ID, "err", err)
+		writeError(w, http.StatusUnprocessableEntity, "conversion_failed", "this subtitle could not be converted")
+		return
+	}
+	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	_, _ = w.Write(subtitle.VTT(data, st.Language))
 }

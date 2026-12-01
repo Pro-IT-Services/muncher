@@ -1,37 +1,109 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Card, type ItemDetail, type MediaFile, type MediaStream } from "../api";
-import { episodeCode } from "../media";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import type HlsType from "hls.js";
+import { api, ApiError, type Card, type ItemDetail, type MediaFile, type MediaStream } from "../api";
+import { browserProfile, preferNativeHLS } from "../capabilities";
+import { clock, episodeCode } from "../media";
 import { navigate, useLocation } from "../router";
 
 const REPORT_EVERY_MS = 10_000;
 
-// Audio formats browsers commonly cannot decode. Video still plays, silently,
-// so we warn instead of failing. Transcoding removes this limit.
-const AUDIO_PROBES: Record<string, string> = {
-  ac3: 'audio/mp4; codecs="ac-3"',
-  eac3: 'audio/mp4; codecs="ec-3"',
-  dts: 'audio/mp4; codecs="dtsc"',
-  truehd: 'audio/mp4; codecs="mlpa"',
+type Marker = { kind: "intro" | "credits" | "recap" | "preview"; startMs: number; endMs: number; source: string };
+type Trickplay = { width: number; height: number; intervalMs: number; cols: number; rows: number; count: number; url: string };
+type Started = {
+  playId: string;
+  sessionId?: string;
+  method: "direct" | "remux" | "transcode";
+  reasons: string[];
+  backend: string;
+  url: string;
+  hls: boolean;
+  durationMs: number;
+  video?: { width: number; height: number; bitrate: number; toneMap: boolean };
+  subtitle?: { id: string; mode: "vtt" | "embedded" | "burn"; url?: string };
+  markers: Marker[];
+  trickplay?: Trickplay;
 };
+
+const QUALITIES = [
+  { label: "Original", maxBitrate: 0, maxWidth: 0 },
+  { label: "1080p · 8 Mbit/s", maxBitrate: 9_000_000, maxWidth: 1920 },
+  { label: "720p · 4 Mbit/s", maxBitrate: 4_500_000, maxWidth: 1280 },
+  { label: "720p · 2 Mbit/s", maxBitrate: 2_200_000, maxWidth: 1280 },
+  { label: "480p · 1 Mbit/s", maxBitrate: 1_100_000, maxWidth: 854 },
+];
+
+const REASONS: Record<string, string> = {
+  container: "file format",
+  video_codec: "video format",
+  video_profile: "video profile",
+  video_level: "video level",
+  video_bit_depth: "10-bit video",
+  video_hdr: "HDR",
+  video_resolution: "resolution",
+  bitrate: "quality limit",
+  audio_codec: "audio format",
+  audio_channels: "audio channels",
+  audio_track: "audio track",
+  subtitle_burn: "picture subtitles",
+  forced: "requested",
+  keyframes_unavailable: "file index",
+};
+
+function methodLabel(s: Started): string {
+  const why = s.reasons.map((r) => REASONS[r] ?? r).join(", ");
+  switch (s.method) {
+    case "direct":
+      return "Direct play";
+    case "remux":
+      return `Direct stream (${why})`;
+    default:
+      return `Converting${s.backend && s.backend !== "software" ? ` on ${s.backend.toUpperCase()}` : ""} (${why})`;
+  }
+}
 
 function back(item: ItemDetail | null) {
   if (history.length > 1) history.back();
   else navigate(item ? `/item/${item.id}` : "/");
 }
 
+function streamLabel(s: MediaStream): string {
+  const lang = s.language ? s.language.toUpperCase() : "";
+  if (s.kind === "audio") {
+    const ch = s.channelLayout || (s.channels ? `${s.channels} ch` : "");
+    return [lang || "Audio", s.codec.toUpperCase(), ch, s.title].filter(Boolean).join(" · ");
+  }
+  const pic = !s.webVtt && /pgs|dvd|dvb|xsub/.test(s.codec) ? "burned in" : "";
+  return [lang || "Subtitles", s.title, s.forced ? "forced" : "", s.external ? "external" : "", pic].filter(Boolean).join(" · ");
+}
+
 export function Player({ itemId }: { itemId: string }) {
   const { search } = useLocation();
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<HlsType | null>(null);
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [error, setError] = useState("");
   const [part, setPart] = useState(0);
-  const [warning, setWarning] = useState("");
+  const [started, setStarted] = useState<Started | null>(null);
+  const [audioId, setAudioId] = useState("");
+  const [subId, setSubId] = useState("");
+  const [quality, setQuality] = useState(0);
   const [upNext, setUpNext] = useState<Card | null>(null);
   const [countdown, setCountdown] = useState(10);
-  const pendingSeek = useRef<number | null>(null);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [paused, setPaused] = useState(true);
+  const [buffering, setBuffering] = useState(true);
+  const [menu, setMenu] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [gen, setGen] = useState(0); // bumped to start the stream again
+  const startAt = useRef(0); // seconds into the current part
   const lastReport = useRef(0);
   const finished = useRef(false);
+  const retried = useRef(false);
+  const current = useRef<Started | null>(null);
 
   useEffect(() => {
     api
@@ -55,6 +127,7 @@ export function Player({ itemId }: { itemId: string }) {
     return o;
   }, [parts]);
   const totalMs = version?.durationMs ?? item?.runtimeMs ?? 0;
+  const file = parts[part];
 
   // Where to start: the resume point unless ?t=0.
   useEffect(() => {
@@ -63,12 +136,11 @@ export function Player({ itemId }: { itemId: string }) {
     let p = 0;
     for (let i = 0; i < parts.length; i++) if (start >= offsets[i]) p = i;
     setPart(p);
-    pendingSeek.current = (start - offsets[p]) / 1000;
-    const audio = parts[0].streams.find((s) => s.kind === "audio" && s.default) ?? parts[0].streams.find((s) => s.kind === "audio");
-    const probe = audio && AUDIO_PROBES[audio.codec];
-    if (probe && !document.createElement("video").canPlayType(probe)) {
-      setWarning(`This browser cannot play ${audio!.codec.toUpperCase()} audio, so there may be no sound. Transcoding arrives in a later version.`);
-    }
+    startAt.current = (start - offsets[p]) / 1000;
+    // Default tracks: the default audio, forced subtitles.
+    const streams = parts[p].streams;
+    const forced = streams.find((s) => s.kind === "subtitle" && s.forced);
+    setSubId(forced?.id ?? "");
   }, [item, parts, offsets, params]);
 
   const position = useCallback(() => {
@@ -80,39 +152,109 @@ export function Player({ itemId }: { itemId: string }) {
     (pos: number, beacon = false) => {
       if (!item || pos <= 0) return;
       lastReport.current = Date.now();
-      const body = JSON.stringify({ positionMs: pos, durationMs: totalMs });
+      const body = { positionMs: pos, durationMs: totalMs };
       const url = `/api/v1/items/${item.id}/progress`;
-      if (beacon && navigator.sendBeacon) {
-        navigator.sendBeacon(url, new Blob([body], { type: "application/json" }));
-      } else {
-        void api.post(url, JSON.parse(body)).catch(() => undefined);
-      }
+      if (beacon && navigator.sendBeacon) navigator.sendBeacon(url, new Blob([JSON.stringify(body)], { type: "application/json" }));
+      else void api.post(url, body).catch(() => undefined);
     },
     [item, totalMs],
   );
 
-  // Report when leaving the page or closing the tab.
+  const stopStream = useCallback((s: Started | null, posMs: number, beacon = false) => {
+    if (!s) return;
+    const body = { playId: s.playId, sessionId: s.sessionId ?? "", positionMs: posMs };
+    if (beacon && navigator.sendBeacon) navigator.sendBeacon("/api/v1/playback/stop", new Blob([JSON.stringify(body)], { type: "application/json" }));
+    else void api.post("/api/v1/playback/stop", body).catch(() => undefined);
+  }, []);
+
+  // Ask the server how to play, then attach the stream. Runs again when the
+  // part, audio track, subtitle or quality changes, from where we are.
+  useEffect(() => {
+    if (!item || !version || !file) return;
+    let cancelled = false;
+    const q = QUALITIES[quality];
+    const startMs = Math.max(0, Math.round(startAt.current * 1000));
+    setBuffering(true);
+    api
+      .post<Started>(`/api/v1/items/${item.id}/playback`, {
+        versionId: version.id,
+        fileId: file.id,
+        audioStreamId: audioId,
+        subtitleStreamId: subId,
+        startMs,
+        profile: browserProfile(),
+        maxBitrate: q.maxBitrate,
+        maxWidth: q.maxWidth,
+      })
+      .then(async (s) => {
+        if (cancelled) {
+          stopStream(s, startMs);
+          return;
+        }
+        current.current = s;
+        setStarted(s);
+        const v = videoRef.current!;
+        hlsRef.current?.destroy();
+        hlsRef.current = null;
+        if (!s.hls || preferNativeHLS()) {
+          v.src = s.url;
+          v.addEventListener("loadedmetadata", () => {
+            if (startAt.current > 0) v.currentTime = startAt.current;
+          }, { once: true });
+        } else {
+          const { default: Hls } = await import("hls.js");
+          if (cancelled) return;
+          const hls = new Hls({ startPosition: startAt.current, maxBufferLength: 60, backBufferLength: 60, fragLoadingMaxRetry: 4 });
+          hls.on(Hls.Events.ERROR, (_e, data) => {
+            if (!data.fatal) return;
+            const status = data.response?.code;
+            // The server forgot an idle session: start again from here.
+            if (status === 404 && !retried.current) {
+              retried.current = true;
+              startAt.current = v.currentTime;
+              setStarted(null);
+              setGen((n) => n + 1);
+              return;
+            }
+            setError(`Playback failed (${data.details}).`);
+          });
+          hls.loadSource(s.url);
+          hls.attachMedia(v);
+          hlsRef.current = hls;
+        }
+        void v.play().catch(() => setPaused(true));
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        if (e instanceof ApiError && e.code === "busy") setError("The server is busy converting other videos. Try again in a minute, or pick “Original” quality.");
+        else setError(String(e.message ?? e));
+      });
+    return () => {
+      cancelled = true;
+      const v = videoRef.current;
+      const pos = v ? Math.round(offsets[part] + v.currentTime * 1000) : 0;
+      stopStream(current.current, pos);
+      current.current = null;
+      hlsRef.current?.destroy();
+      hlsRef.current = null;
+    };
+  }, [item, version, file, audioId, subId, quality, gen, offsets, part, stopStream]);
+
+  // Leaving the page or closing the tab.
   useEffect(() => {
     const onHide = () => {
       if (!finished.current) report(position(), true);
+      stopStream(current.current, position(), true);
+      current.current = null;
     };
     window.addEventListener("pagehide", onHide);
     return () => {
       window.removeEventListener("pagehide", onHide);
-      onHide();
+      if (!finished.current) report(position());
     };
-  }, [report, position]);
+  }, [report, position, stopStream]);
 
-  // Escape leaves the player.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.fullscreenElement) back(item);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [item]);
-
-  // Count down to the next episode.
+  // Up-next countdown.
   useEffect(() => {
     if (!upNext) return;
     if (countdown <= 0) {
@@ -123,15 +265,63 @@ export function Player({ itemId }: { itemId: string }) {
     return () => clearTimeout(t);
   }, [upNext, countdown]);
 
+  // Controls fade out while watching.
+  const idleTimer = useRef<number>(0);
+  const wake = useCallback(() => {
+    setIdle(false);
+    window.clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setIdle(true), 3000);
+  }, []);
+  useEffect(() => () => window.clearTimeout(idleTimer.current), []);
+
+  // Keyboard.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const v = videoRef.current;
+      if (!v || (e.target as HTMLElement)?.tagName === "SELECT") return;
+      wake();
+      switch (e.key) {
+        case " ":
+        case "k":
+          e.preventDefault();
+          if (v.paused) void v.play();
+          else v.pause();
+          break;
+        case "ArrowRight":
+          v.currentTime = Math.min(v.duration || Infinity, v.currentTime + 10);
+          break;
+        case "ArrowLeft":
+          v.currentTime = Math.max(0, v.currentTime - 10);
+          break;
+        case "f":
+          void toggleFullscreen();
+          break;
+        case "m":
+          v.muted = !v.muted;
+          break;
+        case "Escape":
+          if (menu) setMenu(false);
+          else if (!document.fullscreenElement) back(item);
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [item, menu, wake]);
+
   async function onEnded() {
     if (part + 1 < parts.length) {
-      pendingSeek.current = 0;
+      startAt.current = 0;
       setPart(part + 1);
       return;
     }
     finished.current = true;
     const end = totalMs || position();
     await api.post(`/api/v1/items/${item!.id}/progress`, { positionMs: end, durationMs: end }).catch(() => undefined);
+    await goNext();
+  }
+
+  async function goNext() {
     if (item?.kind === "episode" && item.show) {
       const show = await api.get<ItemDetail>(`/api/v1/items/${item.show.id}`).catch(() => null);
       if (show?.nextUp && show.nextUp.id !== item.id) {
@@ -143,15 +333,45 @@ export function Player({ itemId }: { itemId: string }) {
     back(item);
   }
 
-  function onError() {
+  function onVideoError() {
     const v = videoRef.current;
+    if (hlsRef.current) return; // hls.js reports its own errors
     const code = v?.error?.code;
-    const video = parts[part]?.streams.find((s: MediaStream) => s.kind === "video");
-    const what = [version?.container?.toUpperCase(), video?.codec?.toUpperCase(), video?.hdrFormat].filter(Boolean).join(" ");
-    if (code === 4 || code === 3) {
-      setError(`This browser cannot play this file directly (${what}). Transcoding, which converts it on the fly, arrives in a later version.`);
-    } else {
-      setError("Playback failed. The file may have been moved or the server is unreachable.");
+    if ((code === 3 || code === 4) && started?.method === "direct") {
+      // The browser said it could play this but could not: convert instead.
+      startAt.current = v?.currentTime ?? startAt.current;
+      setQuality((q) => (q === 0 ? 1 : q));
+      return;
+    }
+    setError("Playback failed. The file may have been moved or the server is unreachable.");
+  }
+
+  async function toggleFullscreen() {
+    const el = document.querySelector(".player");
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+    else await el?.requestFullscreen().catch(() => undefined);
+  }
+
+  function changeTrack(kind: "audio" | "sub" | "quality", value: string | number) {
+    startAt.current = videoRef.current?.currentTime ?? startAt.current;
+    retried.current = false;
+    if (kind === "audio") setAudioId(String(value));
+    else if (kind === "sub") setSubId(String(value));
+    else setQuality(Number(value));
+  }
+
+  // Seek bar.
+  const barRef = useRef<HTMLDivElement>(null);
+  const timeAt = (clientX: number) => {
+    const r = barRef.current!.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * duration;
+  };
+  function onBarPointer(e: RPointerEvent<HTMLDivElement>) {
+    const t = timeAt(e.clientX);
+    setHover({ x: e.clientX - barRef.current!.getBoundingClientRect().left, t });
+    if (e.type === "pointerdown" || (e.buttons & 1) === 1) {
+      const v = videoRef.current;
+      if (v) v.currentTime = t;
     }
   }
 
@@ -164,7 +384,7 @@ export function Player({ itemId }: { itemId: string }) {
     );
   }
   if (!item || !version) return <div className="player-message muted">Loading…</div>;
-  if (parts.length === 0) {
+  if (!file) {
     return (
       <div className="player-message">
         <p>The file for this title is missing.</p>
@@ -173,45 +393,55 @@ export function Player({ itemId }: { itemId: string }) {
     );
   }
 
-  const file = parts[part];
-  const tracks = file.streams.filter((s) => s.kind === "subtitle" && s.webVtt);
+  const audios = file.streams.filter((s) => s.kind === "audio");
+  const subs = file.streams.filter((s) => s.kind === "subtitle");
   const title =
     item.kind === "episode"
       ? `${item.show?.title ?? ""} · ${episodeCode(item.parentIndexNumber, item.indexNumber)} ${item.title}`
       : item.title;
+  const ms = time * 1000;
+  const skippable = started?.markers.find(
+    (m) => (m.kind === "intro" || m.kind === "recap") && ms >= m.startMs && ms < m.endMs - 1500,
+  );
+  const credits = started?.markers.find((m) => m.kind === "credits" && ms >= m.startMs && ms < m.endMs);
+  const tp = started?.trickplay;
 
   return (
-    <div className="player">
+    <div className={idle && !paused && !menu ? "player idle" : "player"} onPointerMove={wake} onClick={wake}>
       <video
-        key={file.id}
         ref={videoRef}
-        src={`/api/v1/files/${file.id}/stream`}
-        controls
-        autoPlay
         playsInline
         preload="auto"
-        onLoadedMetadata={(e) => {
-          if (pendingSeek.current && pendingSeek.current > 0) e.currentTarget.currentTime = pendingSeek.current;
-          pendingSeek.current = null;
+        muted={muted}
+        onClick={() => {
+          const v = videoRef.current!;
+          if (v.paused) void v.play();
+          else v.pause();
         }}
-        onTimeUpdate={() => {
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || (started?.durationMs ?? 0) / 1000)}
+        onDurationChange={(e) => Number.isFinite(e.currentTarget.duration) && setDuration(e.currentTarget.duration)}
+        onTimeUpdate={(e) => {
+          setTime(e.currentTarget.currentTime);
           if (Date.now() - lastReport.current > REPORT_EVERY_MS) report(position());
         }}
-        onPause={() => report(position())}
+        onPlay={() => setPaused(false)}
+        onPause={() => {
+          setPaused(true);
+          report(position());
+        }}
+        onWaiting={() => setBuffering(true)}
+        onPlaying={() => setBuffering(false)}
+        onCanPlay={() => setBuffering(false)}
         onEnded={() => void onEnded()}
-        onError={onError}
+        onError={onVideoError}
       >
-        {tracks.map((t) => (
-          <track
-            key={t.id}
-            kind="subtitles"
-            src={`/api/v1/streams/${t.id}/subtitle.vtt`}
-            srcLang={t.language || undefined}
-            label={[t.language?.toUpperCase() || "Subtitles", t.forced ? "(forced)" : ""].join(" ").trim()}
-            default={t.forced || t.default}
-          />
-        ))}
+        {started?.subtitle?.mode === "vtt" && started.subtitle.url && (
+          <track key={started.subtitle.id} kind="subtitles" src={started.subtitle.url} default label="Subtitles" />
+        )}
       </video>
+
+      {buffering && !paused && <div className="spinner" aria-label="Loading" />}
+
       <div className="player-top">
         <button onClick={() => back(item)} aria-label="Back">
           ←
@@ -219,14 +449,128 @@ export function Player({ itemId }: { itemId: string }) {
         <span className="player-title">{title}</span>
         {parts.length > 1 && <span className="muted small">part {part + 1} of {parts.length}</span>}
       </div>
-      {warning && (
-        <div className="player-warning" role="status">
-          {warning}
-          <button className="small" onClick={() => setWarning("")} aria-label="Dismiss">
-            ✕
+
+      {skippable && (
+        <button
+          className="skip-button"
+          onClick={() => {
+            const v = videoRef.current;
+            if (v) v.currentTime = skippable.endMs / 1000;
+          }}
+        >
+          Skip {skippable.kind === "intro" ? "intro" : "recap"}
+        </button>
+      )}
+      {credits && !upNext && item.kind === "episode" && (
+        <button className="skip-button" onClick={() => void goNext()}>
+          Next episode
+        </button>
+      )}
+
+      <div className="controls">
+        <div
+          className="seekbar"
+          ref={barRef}
+          onPointerDown={onBarPointer}
+          onPointerMove={onBarPointer}
+          onPointerLeave={() => setHover(null)}
+          role="slider"
+          aria-label="Position"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration)}
+          aria-valuenow={Math.round(time)}
+          tabIndex={0}
+        >
+          <div className="seek-fill" style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
+          {started?.markers
+            .filter((m) => m.kind === "intro" || m.kind === "credits")
+            .map((m) => (
+              <div
+                key={m.kind}
+                className="seek-marker"
+                title={m.kind}
+                style={{ left: `${(m.startMs / 1000 / (duration || 1)) * 100}%`, width: `${((m.endMs - m.startMs) / 1000 / (duration || 1)) * 100}%` }}
+              />
+            ))}
+          {hover && (
+            <div className="seek-preview" style={{ left: hover.x }}>
+              {tp && <Thumb tp={tp} t={hover.t} />}
+              <span>{clock(hover.t * 1000)}</span>
+            </div>
+          )}
+        </div>
+        <div className="control-row">
+          <button
+            className="icon"
+            onClick={() => {
+              const v = videoRef.current!;
+              if (v.paused) void v.play();
+              else v.pause();
+            }}
+            aria-label={paused ? "Play" : "Pause"}
+          >
+            {paused ? "▶" : "❚❚"}
+          </button>
+          <button className="icon" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"}>
+            {muted ? "🔇" : "🔊"}
+          </button>
+          <span className="small">
+            {clock(time * 1000)} / {clock(duration * 1000)}
+          </span>
+          <span className="spacer" />
+          <button className="icon" onClick={() => setMenu(!menu)} aria-label="Settings" aria-expanded={menu}>
+            ⚙
+          </button>
+          <button className="icon" onClick={() => void toggleFullscreen()} aria-label="Full screen">
+            ⛶
           </button>
         </div>
+      </div>
+
+      {menu && (
+        <div className="player-menu" role="dialog" aria-label="Playback settings">
+          {audios.length > 1 && (
+            <label>
+              <span className="muted small">Audio</span>
+              <select aria-label="Audio track" value={audioId || (audios.find((a) => a.default) ?? audios[0]).id} onChange={(e) => changeTrack("audio", e.target.value)}>
+                {audios.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {streamLabel(a)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            <span className="muted small">Subtitles</span>
+            <select aria-label="Subtitles" value={subId} onChange={(e) => changeTrack("sub", e.target.value)}>
+              <option value="">Off</option>
+              {subs.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {streamLabel(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span className="muted small">Quality</span>
+            <select aria-label="Quality" value={quality} onChange={(e) => changeTrack("quality", Number(e.target.value))}>
+              {QUALITIES.map((q, i) => (
+                <option key={q.label} value={i}>
+                  {q.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {started && (
+            <p className="muted small method">
+              {methodLabel(started)}
+              {started.video ? ` · ${started.video.width}×${started.video.height}${started.video.toneMap ? ", HDR to SDR" : ""}` : ""}
+            </p>
+          )}
+        </div>
       )}
+
       {upNext && (
         <div className="up-next" role="dialog" aria-label="Next episode">
           <div className="muted small">Up next in {countdown} s</div>
@@ -242,5 +586,28 @@ export function Player({ itemId }: { itemId: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** One thumbnail cut out of a trickplay sheet. */
+function Thumb({ tp, t }: { tp: Trickplay; t: number }) {
+  const idx = Math.min(tp.count - 1, Math.max(0, Math.floor((t * 1000) / tp.intervalMs)));
+  const per = tp.cols * tp.rows;
+  const sheet = Math.floor(idx / per);
+  const inSheet = idx % per;
+  const col = inSheet % tp.cols;
+  const row = Math.floor(inSheet / tp.cols);
+  const scale = 200 / tp.width;
+  return (
+    <div
+      className="thumb"
+      style={{
+        width: tp.width * scale,
+        height: tp.height * scale,
+        backgroundImage: `url(${tp.url.replace("{n}", String(sheet))})`,
+        backgroundSize: `${tp.cols * tp.width * scale}px ${tp.rows * tp.height * scale}px`,
+        backgroundPosition: `-${col * tp.width * scale}px -${row * tp.height * scale}px`,
+      }}
+    />
   );
 }

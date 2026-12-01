@@ -18,6 +18,7 @@ import (
 	"muncher/internal/jobs"
 	"muncher/internal/library"
 	"muncher/internal/metadata"
+	"muncher/internal/playback"
 )
 
 // SessionCookie is the browser session cookie name.
@@ -38,10 +39,11 @@ type Deps struct {
 	// BackupKind is the job kind that writes a backup.
 	BackupKind string
 	// Closing is closed when the server starts shutting down; live streams end.
-	Closing <-chan struct{}
+	Closing  <-chan struct{}
 	Library  *library.Service
 	Metadata *metadata.Refresher
 	Images   *images.Cache
+	Playback *playback.Service
 }
 
 type server struct{ Deps }
@@ -111,6 +113,19 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/admin/items/{id}/images", s.admin(s.itemImages)},
 		{"PUT", "/api/v1/admin/items/{id}/images/{kind}", s.admin(s.selectImage)},
 		{"POST", "/api/v1/admin/libraries/{id}/refresh-metadata", s.admin(s.refreshLibraryMetadata)},
+
+		{"POST", "/api/v1/items/{id}/playback", s.authed(s.startPlayback)},
+		{"POST", "/api/v1/playback/stop", s.authed(s.stopPlayback)},
+		{"GET", "/api/v1/playback/{id}/{name}", s.authed(s.hlsFile)},
+		{"GET", "/api/v1/versions/{id}/trickplay/{width}/{sheet}", s.authed(s.trickplaySheet)},
+		{"GET", "/api/v1/admin/playback/sessions", s.admin(s.listPlaybackSessions)},
+		{"DELETE", "/api/v1/admin/playback/sessions/{id}", s.admin(s.stopPlaybackSession)},
+		{"GET", "/api/v1/admin/playback/history", s.admin(s.playbackHistory)},
+		{"GET", "/api/v1/admin/settings/playback", s.admin(s.getPlaybackSettings)},
+		{"PUT", "/api/v1/admin/settings/playback", s.admin(s.putPlaybackSettings)},
+		{"POST", "/api/v1/admin/playback/detect", s.admin(s.detectHardware)},
+		{"PUT", "/api/v1/admin/versions/{id}/markers/{kind}", s.admin(s.setMarker)},
+		{"DELETE", "/api/v1/admin/versions/{id}/markers/{kind}", s.admin(s.deleteMarker)},
 	}
 }
 

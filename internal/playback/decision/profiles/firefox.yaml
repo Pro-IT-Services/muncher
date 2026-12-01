@@ -1,0 +1,15 @@
+name: Firefox
+containers: [mp4, webm]
+video:
+  h264: {profiles: [Constrained Baseline, Baseline, Main, High], maxLevel: 52}
+  vp9: {maxBitDepth: 10}
+  av1: {maxBitDepth: 10}
+audio:
+  aac: {maxChannels: 6}
+  mp3: {}
+  opus: {maxChannels: 8}
+  flac: {maxChannels: 8}
+  vorbis: {maxChannels: 8}
+hlsVideo: [h264, vp9, av1]
+hlsAudio: [aac, mp3, opus, flac]
+textSubtitles: true

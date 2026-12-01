@@ -32,8 +32,19 @@ An NVIDIA GPU is visible through WSL's GPU passthrough. Verified on 2026-12-01:
 - CUDA decode → `scale_cuda` → NVENC works end to end.
 - `av1_nvenc` fails: an Ampere GPU decodes AV1 but has no AV1 encoder. Hardware
   detection must report this per GPU, not per FFmpeg build.
-- OpenCL tone mapping is not available in WSL (no OpenCL ICD); `libplacebo` and
-  `tonemap_cuda`-style paths are the candidates for later work.
+- OpenCL tone mapping is not available in WSL (no OpenCL ICD). NVENC transcodes scale on the
+  GPU and tone map on the CPU with zscale.
+- The CPU has no integrated GPU, so Quick Sync cannot be tested on this PC, and
+  VA-API through WSL's D3D12 driver does not initialise. Both are covered by command-line
+  tests only until they run on an Intel or AMD machine.
+
+Hardware tests run whenever the hardware is there and skip otherwise. To make a missing backend
+a failure (on a machine that should have it):
+
+```
+MUNCHER_EXPECT_HW=nvenc make test          # here
+MUNCHER_EXPECT_HW=qsv,vaapi make test      # on an Intel machine
+```
 
 ## Everyday commands
 
@@ -45,6 +56,14 @@ An NVIDIA GPU is visible through WSL's GPU passthrough. Verified on 2026-12-01:
 | `make dev-api` + `make dev-web` | API server plus the Vite dev server with hot reload on port 5173 |
 | `make generate` | Regenerate Go code after editing SQL in `internal/db/queries` or migrations |
 | `make cross` | Linux amd64/arm64, Windows, macOS binaries |
+
+Golden files: after a deliberate change to playback decisions or FFmpeg arguments, regenerate and
+review the diff:
+
+```
+go test ./internal/playback/decision -run Matrix -update
+go test ./internal/playback/transcode -run ArgsGolden -update
+```
 
 PostgreSQL tests use `MUNCHER_TEST_PG_DSN` (the Makefile sets it to the local socket). Each test
 creates and drops its own database. The `alice` database role may create databases but is not a
@@ -64,6 +83,11 @@ Headless setup: set `MUNCHER_DB_DRIVER` (`sqlite` or `postgres`) and the `MUNCHE
 variables; the wizard then only asks for the owner account.
 
 Logs go to stdout and `<data dir>/logs/muncher.log` (rotated at 10 MiB, 5 kept).
+
+FFmpeg and ffprobe are found on `PATH`, or set `MUNCHER_FFMPEG` and `MUNCHER_FFPROBE`. Without
+FFmpeg only files the browser plays as they are work. Transcode chunks go to
+`<cache>/transcode` and are deleted when sessions end; thumbnails, keyframe indexes, converted
+subtitles and fingerprint bookkeeping live under `<cache>` and can be deleted at any time.
 
 ### Metadata without a TMDb key
 
@@ -118,6 +142,9 @@ owner role may download them from the web interface.
 - New npm packages: `npm install --before=<date 7 days ago> <pkg>` inside `web/`.
   `web/.npmrc` disables install scripts and saves exact versions.
 - GitHub Actions are pinned to commit hashes in `.github/workflows/ci.yml`.
+- `hls.js` (web player for HLS outside Safari) is loaded only when a stream needs it. It was
+  checked before adding: long-standing maintainers, no dependencies, registry provenance
+  attestations, no install scripts.
 
 ## Layout notes
 

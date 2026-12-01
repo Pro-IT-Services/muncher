@@ -1,0 +1,22 @@
+# Android TV and Google TV with a 4K HDR panel (ExoPlayer/Media3).
+name: Android TV
+containers: [mp4, mkv, webm, ts, mov]
+video:
+  h264: {maxLevel: 52, maxBitDepth: 8}
+  hevc: {profiles: [Main, Main 10], maxLevel: 153, maxBitDepth: 10, hdr: [HDR10, HLG]}
+  vp9: {maxBitDepth: 10}
+  av1: {maxBitDepth: 10}
+  mpeg2video: {}
+audio:
+  aac: {maxChannels: 8}
+  ac3: {maxChannels: 6}
+  eac3: {maxChannels: 8}
+  mp3: {}
+  opus: {maxChannels: 8}
+  flac: {maxChannels: 8}
+  vorbis: {maxChannels: 8}
+hlsVideo: [h264, hevc]
+hlsAudio: [aac, ac3, eac3]
+audioTrackSwitch: true
+textSubtitles: true
+imageSubtitles: true
