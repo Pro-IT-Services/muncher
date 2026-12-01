@@ -1,0 +1,667 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"muncher/internal/db"
+	"muncher/internal/domain"
+	"muncher/internal/jobs"
+	"muncher/internal/library"
+	"muncher/internal/subtitle"
+)
+
+// ── JSON shapes ──────────────────────────────────────────────────────────
+
+type libraryJSON struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Kind       string     `json:"kind"`
+	Paths      []string   `json:"paths,omitempty"` // admins only
+	LastScanAt *time.Time `json:"lastScanAt,omitempty"`
+	Counts     struct {
+		Movies       int64 `json:"movies"`
+		Shows        int64 `json:"shows"`
+		Episodes     int64 `json:"episodes"`
+		Files        int64 `json:"files"`
+		MissingFiles int64 `json:"missingFiles"`
+	} `json:"counts"`
+}
+
+type cardJSON struct {
+	ID                string     `json:"id"`
+	Kind              string     `json:"kind"`
+	Title             string     `json:"title"`
+	Year              *int       `json:"year,omitempty"`
+	IndexNumber       *int       `json:"indexNumber,omitempty"`
+	ParentIndexNumber *int       `json:"parentIndexNumber,omitempty"`
+	RuntimeMs         *int64     `json:"runtimeMs,omitempty"`
+	AddedAt           time.Time  `json:"addedAt"`
+	ShowID            string     `json:"showId,omitempty"`
+	ShowTitle         string     `json:"showTitle,omitempty"`
+	Played            bool       `json:"played"`
+	PositionMs        int64      `json:"positionMs"`
+	EpisodeCount      int64      `json:"episodeCount,omitempty"`
+	UnplayedCount     int64      `json:"unplayedCount,omitempty"`
+	LastPlayedAt      *time.Time `json:"lastPlayedAt,omitempty"`
+	NewEpisodes       int        `json:"newEpisodes,omitempty"` // recently added, grouped by show
+}
+
+func toCard(c *domain.ItemCard) cardJSON {
+	return cardJSON{
+		ID: c.ID, Kind: string(c.Kind), Title: c.Title, Year: c.Year, IndexNumber: c.IndexNumber,
+		ParentIndexNumber: c.ParentIndexNumber, RuntimeMs: c.RuntimeMs, AddedAt: c.AddedAt, ShowID: c.ShowID,
+		ShowTitle: c.ShowTitle, Played: c.Played, PositionMs: c.PositionMs, EpisodeCount: c.EpisodeCount,
+		UnplayedCount: c.UnplayedCount, LastPlayedAt: c.LastPlayedAt,
+	}
+}
+
+func toCards(cs []*domain.ItemCard) []cardJSON {
+	out := make([]cardJSON, len(cs))
+	for i, c := range cs {
+		out[i] = toCard(c)
+	}
+	return out
+}
+
+func (s *server) libraryJSON(r *http.Request, l *domain.Library, admin bool) (libraryJSON, error) {
+	out := libraryJSON{ID: l.ID, Name: l.Name, Kind: string(l.Kind), LastScanAt: l.LastScanAt}
+	if admin {
+		out.Paths = l.Paths
+	}
+	c, err := s.Store.Libraries().Counts(r.Context(), l.ID)
+	if err != nil {
+		return out, err
+	}
+	out.Counts.Movies, out.Counts.Shows, out.Counts.Episodes = c.Movies, c.Shows, c.Episodes
+	out.Counts.Files, out.Counts.MissingFiles = c.Files, c.MissingFiles
+	return out, nil
+}
+
+func (s *server) libraryError(w http.ResponseWriter, what string, err error) {
+	var ve *library.ValidationError
+	switch {
+	case errors.As(err, &ve):
+		writeError(w, http.StatusUnprocessableEntity, "invalid", ve.Msg)
+	case errors.Is(err, db.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "not found")
+	default:
+		s.internalError(w, what, err)
+	}
+}
+
+// ── libraries ────────────────────────────────────────────────────────────
+
+func (s *server) listLibraries(w http.ResponseWriter, r *http.Request) {
+	libs, err := s.Store.Libraries().List(r.Context())
+	if err != nil {
+		s.internalError(w, "list libraries", err)
+		return
+	}
+	admin := principal(r).User.Role.IsAdmin()
+	out := make([]libraryJSON, 0, len(libs))
+	for _, l := range libs {
+		j, err := s.libraryJSON(r, l, admin)
+		if err != nil {
+			s.internalError(w, "library counts", err)
+			return
+		}
+		out = append(out, j)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) createLibrary(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name  string   `json:"name"`
+		Kind  string   `json:"kind"`
+		Paths []string `json:"paths"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	l, err := s.Library.Create(r.Context(), req.Name, domain.LibraryKind(req.Kind), req.Paths, principal(r).User)
+	if err != nil {
+		s.libraryError(w, "create library", err)
+		return
+	}
+	j, err := s.libraryJSON(r, l, true)
+	if err != nil {
+		s.internalError(w, "library counts", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, j)
+}
+
+func (s *server) updateLibrary(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name  *string  `json:"name"`
+		Paths []string `json:"paths"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	l, err := s.Library.Update(r.Context(), r.PathValue("id"), req.Name, req.Paths, principal(r).User)
+	if err != nil {
+		s.libraryError(w, "update library", err)
+		return
+	}
+	j, err := s.libraryJSON(r, l, true)
+	if err != nil {
+		s.internalError(w, "library counts", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, j)
+}
+
+func (s *server) deleteLibrary(w http.ResponseWriter, r *http.Request) {
+	if err := s.Library.Delete(r.Context(), r.PathValue("id"), principal(r).User); err != nil {
+		s.libraryError(w, "delete library", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) scanLibrary(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.Store.Libraries().Get(r.Context(), id); err != nil {
+		s.libraryError(w, "get library", err)
+		return
+	}
+	j, err := s.Library.Scan(r.Context(), id)
+	if err != nil {
+		s.internalError(w, "queue scan", err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, jobs.View(j))
+}
+
+func (s *server) removeMissing(w http.ResponseWriter, r *http.Request) {
+	n, err := s.Library.RemoveMissing(r.Context(), r.PathValue("id"), principal(r).User)
+	if err != nil {
+		s.libraryError(w, "remove missing", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"removedItems": n})
+}
+
+// browseFolders lists sub-folders for the library folder picker. Admins only;
+// it shows folder names, never file names or contents.
+func (s *server) browseFolders(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("path")
+	if p == "" {
+		p = string(filepath.Separator)
+	}
+	if !filepath.IsAbs(p) {
+		writeError(w, http.StatusBadRequest, "bad_request", "path must be absolute")
+		return
+	}
+	p = filepath.Clean(p)
+	entries, err := os.ReadDir(p)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "unreadable", "cannot open "+p)
+		return
+	}
+	type dirJSON struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+	}
+	dirs := []dirJSON{}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		isDir := e.IsDir()
+		if e.Type()&os.ModeSymlink != 0 {
+			if st, err := os.Stat(filepath.Join(p, e.Name())); err == nil {
+				isDir = st.IsDir()
+			}
+		}
+		if isDir {
+			dirs = append(dirs, dirJSON{Name: e.Name(), Path: filepath.Join(p, e.Name())})
+		}
+	}
+	sort.Slice(dirs, func(i, j int) bool { return strings.ToLower(dirs[i].Name) < strings.ToLower(dirs[j].Name) })
+	parent := filepath.Dir(p)
+	if parent == p {
+		parent = ""
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": p, "parent": parent, "dirs": dirs})
+}
+
+// ── browsing ─────────────────────────────────────────────────────────────
+
+func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.Store.Libraries().Get(r.Context(), id); err != nil {
+		s.libraryError(w, "get library", err)
+		return
+	}
+	q := r.URL.Query()
+	sortBy := q.Get("sort")
+	switch sortBy {
+	case "", db.SortTitle:
+		sortBy = db.SortTitle
+	case db.SortAdded, db.SortYear:
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request", "sort must be title, added or year")
+		return
+	}
+	limit, ok := queryLimit(w, r, 100, 500)
+	if !ok {
+		return
+	}
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	user := principal(r).User.ID
+	cards, err := s.Store.Items().TopCards(r.Context(), user, id, sortBy, limit, offset)
+	if err != nil {
+		s.internalError(w, "list items", err)
+		return
+	}
+	total, err := s.Store.Items().CountTop(r.Context(), id)
+	if err != nil {
+		s.internalError(w, "count items", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"total": total, "items": toCards(cards)})
+}
+
+func (s *server) home(w http.ResponseWriter, r *http.Request) {
+	user := principal(r).User.ID
+	cw, err := s.Store.Items().ContinueWatching(r.Context(), user, 20)
+	if err != nil {
+		s.internalError(w, "continue watching", err)
+		return
+	}
+	recent, err := s.Store.Items().RecentlyAdded(r.Context(), 60)
+	if err != nil {
+		s.internalError(w, "recently added", err)
+		return
+	}
+	// Episodes are grouped under their show: "Lost — 3 new episodes".
+	out := []cardJSON{}
+	byShow := map[string]int{}
+	for _, c := range recent {
+		if c.Kind == domain.ItemEpisode && c.ShowID != "" {
+			if i, ok := byShow[c.ShowID]; ok {
+				out[i].NewEpisodes++
+				continue
+			}
+			card := cardJSON{ID: c.ShowID, Kind: string(domain.ItemShow), Title: c.ShowTitle, AddedAt: c.AddedAt, NewEpisodes: 1}
+			byShow[c.ShowID] = len(out)
+			out = append(out, card)
+			continue
+		}
+		out = append(out, toCard(c))
+	}
+	if len(out) > 20 {
+		out = out[:20]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"continueWatching": toCards(cw), "recentlyAdded": out})
+}
+
+func (s *server) itemChildren(w http.ResponseWriter, r *http.Request) {
+	cards, err := s.Store.Items().ChildCards(r.Context(), principal(r).User.ID, r.PathValue("id"))
+	if err != nil {
+		s.internalError(w, "children", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toCards(cards))
+}
+
+type streamJSON struct {
+	ID            string   `json:"id"`
+	Index         int      `json:"index"`
+	Kind          string   `json:"kind"`
+	Codec         string   `json:"codec"`
+	Profile       string   `json:"profile,omitempty"`
+	Language      string   `json:"language,omitempty"`
+	Title         string   `json:"title,omitempty"`
+	Default       bool     `json:"default,omitempty"`
+	Forced        bool     `json:"forced,omitempty"`
+	External      bool     `json:"external,omitempty"`
+	Width         *int     `json:"width,omitempty"`
+	Height        *int     `json:"height,omitempty"`
+	FrameRate     *float64 `json:"frameRate,omitempty"`
+	BitDepth      *int     `json:"bitDepth,omitempty"`
+	HDRFormat     string   `json:"hdrFormat,omitempty"`
+	Channels      *int     `json:"channels,omitempty"`
+	ChannelLayout string   `json:"channelLayout,omitempty"`
+	Bitrate       *int64   `json:"bitrate,omitempty"`
+	WebVTT        bool     `json:"webVtt,omitempty"` // can be loaded as a browser text track
+}
+
+type fileJSON struct {
+	ID         string        `json:"id"`
+	Part       int           `json:"part"`
+	Path       string        `json:"path,omitempty"` // admins only
+	Size       int64         `json:"size"`
+	Container  string        `json:"container"`
+	DurationMs *int64        `json:"durationMs,omitempty"`
+	Missing    bool          `json:"missing"`
+	ProbeError string        `json:"probeError,omitempty"`
+	Streams    []streamJSON  `json:"streams"`
+	Chapters   []chapterJSON `json:"chapters"`
+}
+
+type chapterJSON struct {
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+	Title   string `json:"title,omitempty"`
+}
+
+type versionJSON struct {
+	ID         string     `json:"id"`
+	Label      string     `json:"label"`
+	Edition    string     `json:"edition,omitempty"`
+	Container  string     `json:"container"`
+	DurationMs *int64     `json:"durationMs,omitempty"`
+	Bitrate    *int64     `json:"bitrate,omitempty"`
+	Width      *int       `json:"width,omitempty"`
+	Height     *int       `json:"height,omitempty"`
+	VideoCodec string     `json:"videoCodec,omitempty"`
+	AudioCodec string     `json:"audioCodec,omitempty"`
+	HDRFormat  string     `json:"hdrFormat,omitempty"`
+	Files      []fileJSON `json:"files"`
+}
+
+func (s *server) itemDetail(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p := principal(r)
+	admin := p.User.Role.IsAdmin()
+	it, err := s.Store.Items().Get(ctx, r.PathValue("id"))
+	if err != nil {
+		s.libraryError(w, "get item", err)
+		return
+	}
+	out := map[string]any{
+		"id": it.ID, "kind": it.Kind, "libraryId": it.LibraryID, "title": it.Title, "year": it.Year,
+		"indexNumber": it.IndexNumber, "indexNumberEnd": it.IndexNumberEnd, "parentIndexNumber": it.ParentIndexNumber,
+		"premiereDate": it.PremiereDate, "runtimeMs": it.RuntimeMs, "overview": it.Overview,
+		"available": it.Available, "addedAt": it.AddedAt,
+	}
+	// Breadcrumbs: the show and season an episode belongs to.
+	if it.ShowID != "" {
+		if show, err := s.Store.Items().Get(ctx, it.ShowID); err == nil {
+			out["show"] = map[string]any{"id": show.ID, "title": show.Title, "year": show.Year}
+		}
+	}
+	if it.Kind == domain.ItemEpisode && it.ParentID != "" {
+		if season, err := s.Store.Items().Get(ctx, it.ParentID); err == nil {
+			out["season"] = map[string]any{"id": season.ID, "title": season.Title, "indexNumber": season.IndexNumber}
+		}
+	}
+	ud, err := s.Store.UserData().Get(ctx, p.User.ID, it.ID)
+	switch {
+	case err == nil:
+		out["userData"] = map[string]any{"played": ud.Played, "playCount": ud.PlayCount, "positionMs": ud.PositionMs, "lastPlayedAt": ud.LastPlayedAt}
+	case errors.Is(err, db.ErrNotFound):
+		out["userData"] = map[string]any{"played": false, "playCount": 0, "positionMs": 0}
+	default:
+		s.internalError(w, "user data", err)
+		return
+	}
+
+	if it.Kind.Playable() {
+		versions, err := s.versionsJSON(r, it.ID, admin)
+		if err != nil {
+			s.internalError(w, "versions", err)
+			return
+		}
+		out["versions"] = versions
+	} else {
+		children, err := s.Store.Items().ChildCards(ctx, p.User.ID, it.ID)
+		if err != nil {
+			s.internalError(w, "children", err)
+			return
+		}
+		out["children"] = toCards(children)
+		if next, err := s.nextUp(r, it, children); err == nil && next != nil {
+			out["nextUp"] = toCard(next)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) versionsJSON(r *http.Request, itemID string, admin bool) ([]versionJSON, error) {
+	ctx := r.Context()
+	versions, err := s.Store.Media().ListVersions(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	out := []versionJSON{}
+	for _, v := range versions {
+		files, err := s.Store.Media().ListFilesByVersion(ctx, v.ID)
+		if err != nil {
+			return nil, err
+		}
+		vj := versionJSON{
+			ID: v.ID, Label: v.Label, Edition: v.Edition, Container: v.Container, DurationMs: v.DurationMs,
+			Bitrate: v.Bitrate, Width: v.Width, Height: v.Height, VideoCodec: v.VideoCodec, AudioCodec: v.AudioCodec,
+			HDRFormat: v.HDRFormat, Files: []fileJSON{},
+		}
+		for _, f := range files {
+			fj := fileJSON{ID: f.ID, Part: f.PartIndex, Size: f.Size, Container: f.Container, DurationMs: f.DurationMs,
+				Missing: f.MissingSince != nil, ProbeError: f.ProbeError, Streams: []streamJSON{}, Chapters: []chapterJSON{}}
+			if admin {
+				fj.Path = f.Path
+			}
+			streams, err := s.Store.Media().ListStreams(ctx, f.ID)
+			if err != nil {
+				return nil, err
+			}
+			for _, st := range streams {
+				fj.Streams = append(fj.Streams, streamJSON{
+					ID: st.ID, Index: st.Index, Kind: st.Kind, Codec: st.Codec, Profile: st.Profile, Language: st.Language,
+					Title: st.Title, Default: st.Default, Forced: st.Forced, External: st.External, Width: st.Width,
+					Height: st.Height, FrameRate: st.FrameRate, BitDepth: st.BitDepth, HDRFormat: st.HDRFormat,
+					Channels: st.Channels, ChannelLayout: st.ChannelLayout, Bitrate: st.Bitrate,
+					WebVTT: st.External && subtitle.BrowserReady(st.Codec),
+				})
+			}
+			chapters, err := s.Store.Media().ListChapters(ctx, f.ID)
+			if err != nil {
+				return nil, err
+			}
+			for _, c := range chapters {
+				fj.Chapters = append(fj.Chapters, chapterJSON{StartMs: c.StartMs, EndMs: c.EndMs, Title: c.Title})
+			}
+			if vj.Container == "" {
+				vj.Container = f.Container
+			}
+			vj.Files = append(vj.Files, fj)
+		}
+		out = append(out, vj)
+	}
+	return out, nil
+}
+
+// nextUp is the episode to play next: the one in progress, else the first
+// unwatched one (specials last).
+func (s *server) nextUp(r *http.Request, it *domain.Item, children []*domain.ItemCard) (*domain.ItemCard, error) {
+	user := principal(r).User.ID
+	var episodes []*domain.ItemCard
+	switch it.Kind {
+	case domain.ItemSeason:
+		episodes = children
+	case domain.ItemShow:
+		var specials []*domain.ItemCard
+		for _, season := range children {
+			eps, err := s.Store.Items().ChildCards(r.Context(), user, season.ID)
+			if err != nil {
+				return nil, err
+			}
+			if season.IndexNumber != nil && *season.IndexNumber == 0 {
+				specials = append(specials, eps...)
+				continue
+			}
+			episodes = append(episodes, eps...)
+		}
+		episodes = append(episodes, specials...)
+	}
+	for _, e := range episodes {
+		if e.PositionMs > 0 && !e.Played {
+			return e, nil
+		}
+	}
+	for _, e := range episodes {
+		if !e.Played {
+			return e, nil
+		}
+	}
+	return nil, nil
+}
+
+// ── playback ─────────────────────────────────────────────────────────────
+
+func (s *server) reportProgress(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PositionMs int64 `json:"positionMs"`
+		DurationMs int64 `json:"durationMs"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	d, err := library.ReportProgress(r.Context(), s.Store, principal(r).User.ID, r.PathValue("id"), req.PositionMs, req.DurationMs)
+	switch {
+	case errors.Is(err, library.ErrNotPlayable):
+		writeError(w, http.StatusUnprocessableEntity, "not_playable", err.Error())
+	case err != nil:
+		s.libraryError(w, "progress", err)
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"played": d.Played, "playCount": d.PlayCount, "positionMs": d.PositionMs})
+	}
+}
+
+func (s *server) setPlayed(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Played bool `json:"played"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := library.SetPlayed(r.Context(), s.Store, principal(r).User.ID, r.PathValue("id"), req.Played); err != nil {
+		s.libraryError(w, "set played", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var mimeTypes = map[string]string{
+	"mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm", "mkv": "video/x-matroska",
+	"ts": "video/mp2t", "avi": "video/x-msvideo",
+}
+
+// safeFile resolves a catalogue file and checks it still lies inside one of
+// its library's folders (symlinks resolved), so a stale or tampered row can
+// never serve an arbitrary path.
+func (s *server) safeFile(r *http.Request, id string) (string, *domain.MediaFile, error) {
+	f, err := s.Store.Media().GetFile(r.Context(), id)
+	if err != nil {
+		return "", nil, err
+	}
+	if f.MissingSince != nil {
+		return "", nil, db.ErrNotFound
+	}
+	lib, err := s.Store.Libraries().Get(r.Context(), f.LibraryID)
+	if err != nil {
+		return "", nil, err
+	}
+	real, err := filepath.EvalSymlinks(f.Path)
+	if err != nil {
+		return "", nil, db.ErrNotFound
+	}
+	for _, root := range lib.Paths {
+		rr, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			continue
+		}
+		if real == rr || strings.HasPrefix(real, strings.TrimSuffix(rr, string(filepath.Separator))+string(filepath.Separator)) {
+			return real, f, nil
+		}
+	}
+	return "", nil, errors.New("file outside its library folders")
+}
+
+// streamFile sends a media file with HTTP range support (direct play).
+func (s *server) streamFile(w http.ResponseWriter, r *http.Request) {
+	path, f, err := s.safeFile(r, r.PathValue("id"))
+	if errors.Is(err, db.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "file not available")
+		return
+	}
+	if err != nil {
+		s.Log.Warn("refused to stream file", "file", r.PathValue("id"), "err", err)
+		writeError(w, http.StatusForbidden, "forbidden", "file not allowed")
+		return
+	}
+	fh, err := os.Open(path)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "file not available")
+		return
+	}
+	defer fh.Close()
+	st, err := fh.Stat()
+	if err != nil {
+		s.internalError(w, "stat media file", err)
+		return
+	}
+	if mt, ok := mimeTypes[f.Container]; ok {
+		w.Header().Set("Content-Type", mt)
+	} else {
+		w.Header().Set("Content-Type", "application/octet-stream")
+	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	http.ServeContent(w, r, "", st.ModTime(), fh)
+}
+
+// subtitleVTT serves an external text subtitle as WebVTT.
+func (s *server) subtitleVTT(w http.ResponseWriter, r *http.Request) {
+	st, err := s.Store.Media().GetStream(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.libraryError(w, "get subtitle", err)
+		return
+	}
+	if !st.External || !subtitle.BrowserReady(st.Codec) {
+		writeError(w, http.StatusUnprocessableEntity, "not_text", "this subtitle needs conversion (coming with transcoding)")
+		return
+	}
+	_, f, err := s.safeFile(r, st.FileID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
+		return
+	}
+	// The subtitle must sit next to its video, inside the same folder.
+	if filepath.Dir(st.ExternalPath) != filepath.Dir(f.Path) {
+		writeError(w, http.StatusForbidden, "forbidden", "subtitle not allowed")
+		return
+	}
+	info, err := os.Stat(st.ExternalPath)
+	if err != nil || info.Size() > 20<<20 {
+		writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
+		return
+	}
+	data, err := os.ReadFile(st.ExternalPath)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
+		return
+	}
+	if st.Codec == "subrip" {
+		data = subtitle.SRTToVTT(data, st.Language)
+	} else {
+		data = subtitle.VTT(data, st.Language)
+	}
+	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	_, _ = w.Write(data)
+}

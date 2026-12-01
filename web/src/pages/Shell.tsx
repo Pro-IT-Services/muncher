@@ -1,0 +1,76 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, type Library, type SystemInfo, type User } from "../api";
+import { Logo } from "../components";
+import { closeEvents, useLiveEvent } from "../events";
+import { Link, match, navigate, useLocation } from "../router";
+import { Home } from "./Home";
+import { LibraryPage } from "./Library";
+import { ItemPage } from "./Item";
+import { Player } from "./Player";
+import { AccountPage } from "./Account";
+import { AdminPage } from "./AdminPage";
+
+export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => void }) {
+  const { user } = props;
+  const isAdmin = user.role === "owner" || user.role === "admin";
+  const { path } = useLocation();
+  const [libraries, setLibraries] = useState<Library[]>([]);
+
+  const loadLibraries = useCallback(() => {
+    api.get<Library[]>("/api/v1/libraries").then(setLibraries).catch(() => undefined);
+  }, []);
+  useEffect(loadLibraries, [loadLibraries]);
+  useLiveEvent("library.updated", loadLibraries);
+  useLiveEvent("resync", loadLibraries);
+
+  async function signOut() {
+    closeEvents();
+    await api.post("/api/v1/auth/logout").catch(() => undefined);
+    navigate("/", true);
+    props.onSignedOut();
+  }
+
+  // The player takes the whole window.
+  const play = match("/play/:id", path);
+  if (play) return <Player itemId={play.id} />;
+
+  let page;
+  let m: Record<string, string> | null;
+  if ((m = match("/library/:id", path))) page = <LibraryPage key={m.id} id={m.id} libraries={libraries} />;
+  else if ((m = match("/item/:id", path))) page = <ItemPage key={m.id} id={m.id} isAdmin={isAdmin} />;
+  else if (match("/account", path)) page = <AccountPage />;
+  else if (match("/admin", path) && isAdmin) page = <AdminPage isOwner={user.role === "owner"} libraries={libraries} />;
+  else page = <Home libraries={libraries} isAdmin={isAdmin} />;
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <Link to="/" className="plain">
+          <Logo size={28} />
+        </Link>
+        <nav className="nav">
+          <Link to="/" className={path === "/" ? "active" : ""}>
+            Home
+          </Link>
+          {libraries.map((l) => (
+            <Link key={l.id} to={`/library/${l.id}`} className={path === `/library/${l.id}` ? "active" : ""}>
+              {l.name}
+            </Link>
+          ))}
+        </nav>
+        <span className="spacer" />
+        {isAdmin && (
+          <Link to="/admin" className={path === "/admin" ? "nav-btn active" : "nav-btn"}>
+            Server
+          </Link>
+        )}
+        <Link to="/account" className={path === "/account" ? "nav-btn active" : "nav-btn"}>
+          {user.displayName || user.username}
+        </Link>
+        <button onClick={() => void signOut()}>Sign out</button>
+      </header>
+      <main className="content">{page}</main>
+      <footer className="muted footnote">Muncher {props.info.version}</footer>
+    </div>
+  );
+}

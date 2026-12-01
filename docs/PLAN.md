@@ -1,0 +1,499 @@
+# Muncher master plan
+
+Status: draft for approval. Nothing is built yet.
+Name: **Muncher** (working folder is still `MovieSrv`). Binary, Docker image and config prefix are `muncher`. Planned domains: `muncher.tv`, with `getmuncher.com` as a second address; both unregistered when checked on 2026-12-01. Trademark search (TMview, USPTO classes 9 and 42) still to do.
+Background research: [reports/Plex Jellyfin Emby comparison.md](../reports/Plex%20Jellyfin%20Emby%20comparison.md)
+
+## 1. What we are building
+
+One self-hosted server, one binary, that combines four products:
+
+| Role | Comparable to | Module |
+|---|---|---|
+| Media server: scan, browse, stream, transcode | Plex, Jellyfin, Emby | `library`, `metadata`, `playback` |
+| Media manager: rename, organise, edit metadata, NFO and artwork | tinyMediaManager | `manager` |
+| Media requests: discover, request, approve, track | Jellyseerr / Overseerr | `requests` |
+| Viewing statistics and notifications | Tautulli | `stats`, `notify` |
+
+Fixed decisions (from you):
+
+- Language: Go.
+- Database: SQLite by default, PostgreSQL as an alternative. Both are first-class.
+- First startup runs a setup wizard, which includes the database choice.
+
+Non-goals:
+
+- No cloud account, relay service or telemetry. The server works fully offline on a LAN.
+- No paid tiers or feature gating.
+- No built-in downloader. The requests module hands approved requests to external tools (Radarr, Sonarr, webhook) the way Jellyseerr does.
+- No native TV apps in the first phases. TV reach comes from a Jellyfin-compatible API (decision D1).
+
+## 2. Open decisions (defaults assumed below)
+
+| # | Decision | Default assumed in this plan | Why it matters |
+|---|---|---|---|
+| D1 | Jellyfin-compatible API layer | Yes, as an optional module in Phase 7, pinned to one Jellyfin API version | Only realistic route to TV, console and mobile apps without writing them. Jellyfin's API changes (12.0 removed legacy auth headers), so it is isolated from our own API. |
+| D2 | Web UI stack | React + TypeScript + Vite, built to static files and embedded in the binary | Largest ecosystem for video players (hls.js, Shaka) and component libraries. |
+| D3 | License | Undecided. Affects D1: a clean-room compat layer written from the public OpenAPI spec keeps any license possible; copying Jellyfin code forces GPL. | Must be settled before the first public commit. |
+| D4 | Requests fulfilment | Radarr, Sonarr and generic webhook adapters; manual "mark as handled" | Defines the scope of `requests`. |
+| D5 | TheTVDB provider | Optional, off by default (it needs a paid/licensed API key). TMDb is the default for movies and shows. | Provider terms. |
+| D6 | Minimum PostgreSQL version | 15 | Needed for conformance testing matrix. |
+
+## 3. Design principles
+
+These are the rules every module follows. Most come from failures seen in the three existing servers.
+
+1. **Modular monolith.** One process, one binary. Modules talk through Go interfaces and an in-process event bus, never through each other's tables.
+2. **Never lose user data.** Watch state, ratings and manual metadata edits survive rescans, re-matches, file moves and database migration between backends.
+3. **Never damage media.** The server is read-only on media folders unless the user turns on a write feature. Every write to a media folder is planned, previewed, journaled and undoable.
+4. **An unreachable drive is not a deleted library.** Missing files are marked missing, not removed. If a library root is unreachable or empty, the scan aborts and removes nothing.
+5. **One writer.** All database writes go through one path with short transactions. No module holds a transaction while doing I/O (network, ffprobe, file hashing).
+6. **Both databases are equal.** One conformance test suite runs against SQLite and PostgreSQL on every commit. A feature is not done until it passes on both.
+7. **The playback decision is a pure function.** Inputs in, plan out, no I/O. It is tested with a fixture corpus.
+8. **FFmpeg is a subprocess.** Never linked. Shipped or located separately, version-checked at startup.
+9. **The API is the product.** The web UI uses only the public API. The OpenAPI file is the source of truth; handlers and the TypeScript client are generated from it.
+10. **Secure by default.** No default credentials, setup protected by a one-time token, secrets encrypted at rest, tokens stored hashed.
+
+## 4. Architecture
+
+```
+            Web UI (embedded)        Jellyfin-compatible apps (D1)       Radarr / Sonarr
+                  |                              |                            ^
+        +---------v------------------------------v-----------+                |
+        |  api/v1 (OpenAPI)        api/jfcompat              |                |
+        +----------------------------------------------------+                |
+        | auth | users | library | metadata | playback | manager | requests --+
+        | stats | notify | search | backup | setup                            |
+        +----------------------------------------------------+
+        | jobs (queue + scheduler) | events (bus -> WebSocket/SSE)            |
+        +----------------------------------------------------+
+        | db.Store interface                                 |
+        |   sqlite adapter (default)   postgres adapter      |
+        +----------------------------------------------------+
+        | filesystem: media (read-only by default), data dir, cache, transcode temp |
+        | subprocesses: ffmpeg, ffprobe                                             |
+```
+
+### 4.1 Technology choices
+
+| Concern | Choice | Notes |
+|---|---|---|
+| HTTP | Go standard library `net/http` router | Fewer dependencies. Middleware written in-house. |
+| API contract | OpenAPI 3.1 file, server stubs via `oapi-codegen`, TS client generated for the UI | Spec is reviewed like code. |
+| SQL | `sqlc`, one query set per dialect, both implementing the same `Store` interface | No ORM. |
+| Migrations | `goose`, embedded, one directory per dialect, same version numbers | Forward-only in releases; automatic backup before migrating. |
+| SQLite driver | `modernc.org/sqlite` (pure Go) | Keeps cross-compilation free of cgo. |
+| PostgreSQL driver | `pgx/v5` | |
+| Jobs | Table-backed queue in the main database, worker pool in-process | No Redis or external broker. |
+| Live updates | WebSocket with SSE fallback | Fed from the event bus. |
+| Config | One small bootstrap file plus environment overrides; everything else lives in the database | See section 7. |
+| Passwords | argon2id | |
+| Logging | `log/slog`, structured, rotating file plus stdout | |
+| Images | Pure-Go resize where possible, blurhash placeholders | Avoids cgo. |
+
+Exact versions are chosen at implementation time and pinned in `go.mod` and `package-lock.json`.
+
+Implementation notes (Phase 0):
+
+- Query files in `internal/db/queries` are shared by both dialects (sqlc compiles them twice);
+  dialect-only queries go in `queries/sqlite` or `queries/postgres`. Less to keep in step.
+- Default port is 8585 (Plex 32400, Jellyfin/Emby 8096, Jellyseerr 5055, Radarr 7878, Sonarr 8989
+  and Tautulli 8181 are all avoided).
+- OpenAPI (principle 9): `internal/api/openapi.yaml` is the reference and is served at
+  `/api/v1/openapi.yaml`. A test fails if a route is missing from it or it documents a route that does
+  not exist. Handlers are still hand-written; generating them (and the TypeScript client) is deferred
+  until the API is larger.
+- Live updates use Server-Sent Events only. WebSocket is not needed until something must flow from
+  client to server in real time (SyncPlay-style watch together, Phase 7).
+- Backups are zip archives of JSON Lines with a manifest of column types, restorable into either
+  database and from older schema versions. `muncher backup` / `muncher restore` on the command line;
+  a daily scheduled backup (keeps 7) and "Back up now" in the web interface. Before a migration,
+  SQLite gets an exact file copy and PostgreSQL a neutral backup.
+- Make replaces Taskfile; golangci-lint is not set up yet (`go vet`, the race detector and
+  `govulncheck` run in CI).
+
+Implementation notes (Phase 1):
+
+- Item identity (`items.group_key`): movies by normalised title + year, so two folders of the same
+  film become two versions of one item; shows by title (+ year), seasons and episodes by number
+  under their show (or air date for date-based shows). Split files (`cd1`, `part2`) are parts of one
+  version. Phase 2 matching by TMDb id can regroup on top of this.
+- A file is recognised after a move or rename by size + a 192 KiB content fingerprint (start, middle,
+  end). The file row is kept, so its item and everyone's watch state survive; if the rename moves it
+  to a different item, the watch state is copied over and the emptied item is removed.
+- Offline-drive rule: a root that cannot be read, or that has no videos while the catalogue has
+  present files there, is skipped entirely. Consequence: deleting every file in a library folder
+  looks like an unplugged drive and marks nothing missing (the scan logs a warning). Removing items
+  is only ever an explicit admin action ("forget missing files").
+- Availability is a stored flag, recomputed after each scan; browsing shows available items only.
+- Probing runs after the database walk, two ffprobe processes at a time, outside transactions. The
+  full ffprobe JSON is kept per file for Phase 3 playback decisions.
+- External `.srt`/`.vtt` subtitles are served as WebVTT, decoding legacy Windows-1250/1252 files.
+  Embedded and image subtitles need FFmpeg and wait for Phase 3.
+- The file watcher (fsnotify) triggers a scan 30 s after changes settle; a scheduled scan of all
+  libraries every 6 hours is the safety net for network shares and WSL `/mnt` drives, where inotify
+  does not see outside changes.
+- Direct play only: the browser decides. Unsupported formats get a clear message; audio codecs a
+  browser cannot decode (AC-3, DTS, TrueHD) get a warning because the video still plays silently.
+- No artwork until Phase 2: cards use a colour derived from the title.
+- Deleting a library deletes its watch history (warned in the UI). Keeping history across library
+  re-creation needs external ids (Phase 2, section 6.4).
+
+### 4.2 Dependency policy
+
+- Before every build: `govulncheck ./...` and `npm audit`. CI fails on known vulnerabilities.
+- New packages and versions: at least 7 days old unless fixing a known vulnerability; check for typosquatting, maintainer changes and install scripts first.
+- Lockfiles committed; CI installs with `npm ci` and Go checksum verification on.
+- Each new dependency needs a one-line justification in the PR. Prefer the standard library.
+
+## 5. Repository layout
+
+```
+Muncher/
+  cmd/muncher/              main: serve | migrate | backup | restore | doctor | user reset-password
+  internal/
+    app/                     wiring and lifecycle; setup mode vs normal mode
+    config/                  bootstrap config file, env overrides, path resolution
+    setup/                   first-run wizard backend
+    domain/                  pure types (Item, Version, File, Stream, User ...); no I/O
+    db/
+      store.go               dialect-neutral Store interfaces + InTx
+      migrations/sqlite/     goose migrations
+      migrations/postgres/
+      queries/sqlite/        sqlc input
+      queries/postgres/
+      sqlite/                adapter: writer pool (1 conn) + reader pool, WAL
+      postgres/              adapter
+      storetest/             conformance suite, run against both adapters
+    auth/                    login, tokens, device-code sign-in, API keys, rate limiting
+    users/                   accounts, roles, library access, parental limits
+    library/                 libraries, scanner, file watcher, filename parser, matcher
+    probe/                   ffprobe wrapper -> streams
+    metadata/                orchestrator, merge rules, locked fields
+      providers/             tmdb, tvdb, omdb, fanart, musicbrainz, opensubtitles
+      nfo/                   Kodi-format NFO read and write
+      images/                download, resize, blurhash, cache
+    playback/
+      decision/              pure function: source + device profile + limits -> play plan
+      session/               sessions, progress reports, resume
+      hls/                   playlists and segments
+      transcode/             ffmpeg command builder, hardware detection, process supervisor
+      subtitles/             extract, convert to WebVTT, burn-in
+      trickplay/             seek preview tiles
+      markers/               intro and credits detection
+    manager/                 rename, organise, bulk edit, NFO/artwork export, duplicates, missing items
+    requests/                discover, request workflow, quotas, issues
+      fulfil/                radarr, sonarr, webhook adapters
+    stats/                   play history and dashboards
+    notify/                  email, webhook, Discord, ntfy ...
+    search/                  FTS5 or tsvector behind one interface
+    jobs/                    queue, scheduler, workers
+    events/                  in-process bus, WebSocket/SSE fan-out
+    backup/                  backup, restore, sqlite <-> postgres transfer
+    secrets/                 encryption of stored API keys
+    api/
+      openapi/muncher.yaml
+      v1/                    native API handlers
+      jfcompat/              Jellyfin-compatible surface (D1)
+      middleware/
+    webui/                   go:embed of the built frontend
+    livetv/ music/ photos/ books/ syncplay/ downloads/ dlna/     later phases
+  web/                       frontend source
+  profiles/                  device profiles (YAML), embedded
+  testdata/                  filename corpus, ffprobe fixtures, NFO samples, tiny media clips
+  deploy/                    Dockerfile, compose files, systemd unit, Windows service
+  docs/                      this plan, ADRs, API notes
+  sqlc.yaml  Makefile
+```
+
+Rule: only `internal/db/sqlite` and `internal/db/postgres` contain SQL. A lint check enforces it.
+
+## 6. Data model
+
+### 6.1 Conventions that keep both databases in step
+
+| Concept | SQLite | PostgreSQL |
+|---|---|---|
+| Primary keys | `TEXT` holding UUIDv7 | `uuid` (UUIDv7 generated in Go) |
+| Timestamps | `INTEGER`, Unix milliseconds UTC | `bigint`, Unix milliseconds UTC |
+| Durations, positions | `INTEGER` milliseconds | `bigint` milliseconds |
+| Booleans | `INTEGER` 0/1 | `boolean` |
+| Loose data | `TEXT` holding JSON | `jsonb` |
+| Enumerations | `TEXT` + `CHECK` | `text` + `CHECK` |
+| Case-insensitive lookup | extra `*_norm` column, lowercased and Unicode-folded in Go | same |
+| Full-text search | FTS5 virtual table | `tsvector` + `pg_trgm` |
+
+IDs and normalisation happen in Go, so both backends hold byte-identical data and a backup from one restores into the other.
+
+SQLite specifics: WAL mode, `busy_timeout`, foreign keys on, one write connection with `BEGIN IMMEDIATE`, a separate read pool. Rebuildable data (provider response cache, image cache index) lives in a second file, `cache.db`, so it can be deleted safely and does not bloat backups.
+
+### 6.2 The four-layer media model
+
+```
+item (a movie, an episode, a track)
+  └─ media_version (theatrical cut, 4K remux, 1080p)
+       └─ media_file (one row per file on disk; several if multi-part)
+            └─ media_stream (each video, audio and subtitle track)
+```
+
+### 6.3 Schema sketch
+
+Portable notation. `id` is always a UUIDv7 primary key; `*_at` are Unix milliseconds; `json` means TEXT/jsonb.
+
+```sql
+-- ── System ─────────────────────────────────────────────────────────────
+settings          (key PK, value json, updated_at)
+jobs              (id, kind, payload json, state, priority, run_at, attempts, max_attempts,
+                   last_error, locked_by, locked_at, progress, created_at, finished_at)
+scheduled_tasks   (key PK, schedule, enabled, last_run_at, last_status, next_run_at)
+activity_log      (id, at, user_id?, severity, kind, message, data json)
+
+-- ── Users and auth ─────────────────────────────────────────────────────
+users             (id, username, username_norm UNIQUE, display_name, password_hash,
+                   role [owner|admin|user|child], is_disabled, max_content_rating,
+                   prefs json, created_at, last_login_at)
+user_library_access (user_id, library_id, PK(user_id, library_id))
+devices           (id, user_id, name, client, client_version, platform, last_seen_at, last_ip)
+auth_tokens       (id, user_id, device_id?, kind [session|api_key|device_code],
+                   token_hash UNIQUE, scopes json, created_at, last_used_at, expires_at, revoked_at)
+
+-- ── Libraries and items ────────────────────────────────────────────────
+libraries         (id, name, kind [movie|show|music|photo|book|homevideo],
+                   settings json, write_mode [readonly|managed], created_at)
+library_paths     (id, library_id, path, UNIQUE(library_id, path))
+items             (id, library_id, kind [movie|show|season|episode|artist|album|track|
+                                         photo|book|video|extra|collection],
+                   parent_id?, root_id?,            -- season->show, episode->season; root = show/artist
+                   title, sort_title, original_title, title_norm,
+                   index_number, parent_index_number, -- episode no., season no.
+                   year, premiere_date, end_date, runtime_ms,
+                   overview, tagline, content_rating, community_rating, critic_rating, status,
+                   extra json,                       -- kind-specific fields
+                   locked_fields json,               -- fields the user edited; providers skip them
+                   match_state [unmatched|matched|manual], 
+                   added_at, updated_at, metadata_refreshed_at, deleted_at?)
+item_external_ids (item_id, provider [tmdb|tvdb|imdb|musicbrainz|...], external_id,
+                   PK(item_id, provider), INDEX(provider, external_id))
+
+media_versions    (id, item_id, edition, is_default, container, duration_ms, bitrate,
+                   width, height, video_codec, hdr_format, created_at)
+media_files       (id, version_id, part_index, path UNIQUE, size, mtime, 
+                   content_hash,                     -- fast partial hash, detects moves and renames
+                   probe json, probed_at, missing_since?)
+media_streams     (id, file_id, stream_index, kind [video|audio|subtitle|attachment],
+                   codec, profile, level, language, title, is_default, is_forced,
+                   is_external, external_path,
+                   width, height, frame_rate, pix_fmt, bit_depth,
+                   color_transfer, color_primaries, hdr_format, dv_profile,
+                   channels, channel_layout, sample_rate, bitrate)
+chapters          (id, version_id, idx, start_ms, title, image_id?)
+markers           (id, version_id, kind [intro|credits|recap|preview|commercial],
+                   start_ms, end_ms, source [detected|manual|file])
+trickplay         (version_id, width, interval_ms, tile_cols, tile_rows, tile_count, path,
+                   PK(version_id, width))
+
+people            (id, name, name_norm, sort_name, external_ids json, image_id?)
+item_people       (item_id, person_id, role [actor|director|writer|producer|composer|guest],
+                   character, sort_order, PK(item_id, person_id, role, sort_order))
+tags              (id, kind [genre|tag|studio|network|country|mood|style], name, name_norm,
+                   UNIQUE(kind, name_norm))
+item_tags         (item_id, tag_id, PK(item_id, tag_id))
+images            (id, owner_kind [item|person|user|library], owner_id,
+                   kind [poster|backdrop|logo|thumb|banner|clearart|disc|profile],
+                   path, source_url, provider, language, width, height, blurhash,
+                   is_selected, sort_order)
+collection_items  (collection_id, item_id, sort_order, PK(collection_id, item_id))
+playlists         (id, user_id, name, is_public, created_at, updated_at)
+playlist_items    (id, playlist_id, item_id, sort_order)          -- one row per entry
+
+-- ── Per-user state ─────────────────────────────────────────────────────
+user_item_data    (user_id, item_id, played, play_count, position_ms, last_played_at,
+                   is_favorite, rating, audio_language, subtitle_language, updated_at,
+                   PK(user_id, item_id))
+play_history      (id, user_id, item_id, version_id, device_id, started_at, stopped_at,
+                   watched_ms, end_position_ms, method [direct|remux|transcode],
+                   transcode_reasons json, client, ip)
+
+-- ── Manager (tinyMediaManager-like) ────────────────────────────────────
+operation_batches (id, kind [rename|organise|nfo_export|artwork_export|bulk_edit|cleanup],
+                   created_by, state [planned|running|done|failed|undone],
+                   summary json, created_at, finished_at)
+file_operations   (id, batch_id, seq, op [move|write|delete_to_trash], src, dst,
+                   state [planned|done|failed|undone], error, done_at)
+
+-- ── Requests (Jellyseerr-like) ─────────────────────────────────────────
+requests          (id, requested_by, media_type [movie|show], provider, external_id,
+                   title, year, poster_url, is_4k,
+                   status [pending|approved|declined|processing|partial|available|failed],
+                   decided_by?, decided_at?, decline_reason, target_id?, target_options json,
+                   item_id?,                         -- linked once the library has it
+                   created_at, updated_at)
+request_seasons   (request_id, season_number, status, PK(request_id, season_number))
+request_comments  (id, request_id, user_id, body, created_at)
+fulfil_targets    (id, kind [radarr|sonarr|webhook|manual], name, base_url, secret_enc,
+                   is_4k, is_default, options json)
+request_fulfilments (id, request_id, target_id, external_ref, state, last_checked_at, last_error)
+issues            (id, item_id, reported_by, kind [video|audio|subtitle|metadata|other],
+                   body, status [open|resolved], created_at, resolved_at)
+issue_comments    (id, issue_id, user_id, body, created_at)
+
+-- ── Notifications ──────────────────────────────────────────────────────
+notify_channels   (id, kind [email|webhook|discord|ntfy|...], name, config_enc, enabled)
+notify_rules      (id, channel_id, event, filter json)
+user_notify_prefs (user_id, event, channel_kind, enabled, PK(user_id, event, channel_kind))
+
+-- ── Later phases (outline only) ────────────────────────────────────────
+-- Live TV: tuners, guide_sources, channels, programs, recordings, recording_rules
+-- Downloads: download_jobs, download_files
+```
+
+### 6.4 How watch state survives everything
+
+- Items are never hard-deleted by a scan. A vanished file sets `missing_since`; an item with no files gets `deleted_at` after a grace period and is hidden.
+- When a file reappears (same `content_hash`, or a new file matching the same external ID), the existing item is revived, so `user_item_data` still points at it.
+- Backups export watch state keyed by external IDs as well as by item ID, so it can be restored into a rebuilt library.
+
+## 7. First-run wizard and bootstrap
+
+The database choice has to be made before a database exists, so there are two layers of configuration:
+
+- **Bootstrap file** (`config.yaml` in the data directory): listen address, database driver and connection details, data/cache/transcode paths. Nothing else.
+- **Everything else** lives in the `settings` table and is edited in the UI.
+
+Startup logic:
+
+1. No bootstrap file and no environment configuration: start in **setup mode**. Only the wizard and its API are served. A one-time setup token is printed to the console and log, and the wizard requires it. This stops a stranger from claiming a freshly exposed server.
+2. Bootstrap present: connect, run pending migrations (automatic backup first), start normally.
+3. Bootstrap present but no owner account: resume the wizard at the account step.
+
+Wizard steps:
+
+| # | Step | Details |
+|---|---|---|
+| 1 | Welcome | Language, setup token. |
+| 2 | Database | SQLite (default, shows file location) or PostgreSQL (host, port, database, user, password, TLS mode). "Test connection" checks reachability, version (D6), permissions, and that the database is empty or already ours. |
+| 3 | Owner account | Username and password with strength check. |
+| 4 | Storage and FFmpeg | Data, cache and transcode-temp folders with free-space check. Locates FFmpeg/ffprobe, checks version, runs a short test encode per hardware backend and reports which ones work. |
+| 5 | Libraries | Add folders, pick type, read-only or managed. Optional; can be skipped. |
+| 6 | Metadata | Preferred language and country, provider keys where needed. |
+| 7 | Remote access | Public URL, trusted reverse-proxy addresses. Explains that TLS is expected at the proxy. |
+| 8 | Optional modules | Turn on requests and connect Radarr/Sonarr; turn on notifications. |
+| 9 | Finish | Writes the bootstrap file atomically, runs migrations, creates the owner, switches to normal mode without a manual restart. |
+
+Headless installs (Docker, automation): every wizard answer can be supplied through `MUNCHER_*` environment variables or a pre-written bootstrap file; the wizard then skips those steps.
+
+Switching backend later: `muncher backup` produces a dialect-neutral archive; `muncher restore --into postgres` loads it. This is why section 6.1 keeps the data identical in both.
+
+## 8. Subsystem designs
+
+### 8.1 Scanner and matcher
+
+- Triggers: scheduled scan, file-system watcher (with polling fallback for network shares), manual scan, webhook from Radarr/Sonarr.
+- Pipeline per file: walk → stat (skip if path, size and mtime unchanged) → partial hash → ffprobe (as a job) → parse filename → group into item/version/part → match to provider → fetch metadata and images (jobs).
+- All I/O happens outside transactions; results are written in small batches through the single writer.
+- Filename parser is table-driven and tested against a corpus of real-world names (movies, multi-episode files, absolute numbering, date-based shows, editions, multi-part, extras folders).
+- Safety checks from principle 4 run before any removal.
+
+### 8.2 Metadata
+
+- Each provider implements `Search`, `Fetch`, `Images`. The orchestrator merges results by a per-library priority order.
+- User edits set `locked_fields`; refreshes never overwrite them.
+- Local NFO files and local artwork are read as a provider with top priority. Writing them is a manager feature and needs a managed library.
+- Provider responses are cached in `cache.db` and rate-limited per provider.
+
+### 8.3 Playback
+
+- `decision.Decide(source, profile, constraints) -> Plan` where the plan is direct play, remux, or transcode with exact video/audio/subtitle handling and the list of reasons.
+- Device profiles are YAML files describing container, codec, level, HDR and subtitle support. Clients can also send capabilities.
+- Delivery: direct play uses HTTP range requests; everything else uses HLS with fMP4 segments, started on demand and seekable by restarting FFmpeg at the requested segment.
+- Transcode supervisor: limits concurrent transcodes, throttles when the client buffer is ahead, kills idle sessions, cleans temp files, falls back from hardware to software on failure.
+- Hardware backends targeted: Quick Sync, VA-API, NVENC, AMF, VideoToolbox, RKMPP. HDR to SDR tone mapping where the backend supports it.
+- Subtitles: text formats converted to WebVTT; image formats (PGS, VobSub) burned in unless the client renders them.
+- Analysis jobs: trickplay tiles, chapter images, intro and credits detection (audio fingerprint comparison across a season), loudness.
+
+### 8.4 Manager (tinyMediaManager-like)
+
+- Rename and organise with templates per library (for example `{title} ({year})/{title} ({year}) - {edition}.{ext}`).
+- Every operation is a batch: **plan → preview diff → apply → undo**. `file_operations` is the journal; applying is resumable after a crash.
+- Deletes go to a trash folder inside the library, never straight to permanent deletion.
+- Bulk metadata edit, manual match and re-match, artwork picker, NFO and artwork export in Kodi layout.
+- Reports: duplicates, missing episodes, missing subtitles, low-quality versions, unmatched files, broken files.
+- Subtitle search and download (OpenSubtitles).
+- Only available on libraries set to `managed`.
+
+### 8.5 Requests (Jellyseerr-like)
+
+- Discover pages from TMDb (trending, popular, upcoming, search), annotated with "already in library" and "already requested".
+- Workflow: request → pending → approved or declined → processing → available. Shows are requested per season.
+- Rules: per-user quotas, auto-approve by role, separate 4K permission.
+- Fulfilment adapters: Radarr and Sonarr (quality profile, root folder, tags), generic webhook, manual.
+- Availability closes the loop internally: when the scanner adds an item whose external ID matches a request, the request becomes available and the requester is notified. No polling of our own library over HTTP, which is the advantage of being one program.
+- Issue reporting on items (bad audio, wrong subtitles) with comments.
+
+### 8.6 Auth and security
+
+- Local accounts only at first. OIDC single sign-on is a later addition.
+- One opaque token per device, stored as a hash, revocable from the device list.
+- Device-code sign-in for TVs: the TV shows a short code, the user approves it from a signed-in phone or browser.
+- Roles: owner, admin, user, child. Per-library access and a maximum content rating per user.
+- Login rate limiting and lockout; audit entries in `activity_log`.
+- Stored third-party secrets are encrypted with a key file in the data directory, kept out of backups unless requested.
+- Path handling: every file access is resolved against known library roots; no user-supplied path reaches the file system or FFmpeg unchecked. FFmpeg arguments are built as an argument list, never a shell string.
+- Reverse-proxy aware: forwarded headers trusted only from configured proxy addresses.
+
+### 8.7 Jobs, events, backup
+
+- Jobs: priorities, retries with backoff, per-kind concurrency limits (for example two ffprobe, one trickplay), progress reporting, crash recovery by lock timeout.
+- Events: every state change publishes an event; the UI subscribes over WebSocket, so libraries and request lists update live.
+- Backup: scheduled and before every migration. Contains the dialect-neutral data export, settings and optionally images. Restore is tested in CI.
+
+## 9. Testing and quality gates
+
+| Layer | What | Gate |
+|---|---|---|
+| Store conformance | Same suite against SQLite and PostgreSQL | Every commit |
+| Migrations | Apply from empty, and from each released version with seeded data, on both backends | Every commit |
+| Backup round trip | SQLite → archive → PostgreSQL → archive → SQLite, compare | Every commit |
+| Filename parser | Corpus of real names with expected results | Every commit |
+| Playback decision | Fixture matrix of sources × device profiles with expected plans | Every commit |
+| FFmpeg commands | Golden-file tests of generated arguments; real encodes of tiny clips | Golden: every commit. Real: nightly |
+| Scanner | Temp directory scenarios: add, move, rename, delete, unreachable root | Every commit |
+| API | Contract tests against the OpenAPI file | Every commit |
+| End to end | Browser tests: wizard, add library, play, request, rename with undo | Before release |
+| Security | `govulncheck`, `npm audit`, `gosec`, lint | Every commit |
+| Platforms | Build for Windows, Linux (amd64, arm64), macOS; Docker image | Every commit |
+
+## 10. Phases
+
+Each phase ends with something usable and has exit criteria. A phase does not start until the previous one meets them.
+
+| Phase | Scope | Exit criteria |
+|---|---|---|
+| 0. Foundations | Repo, CI, config, logging, `Store` with both adapters and conformance suite, migrations, jobs, events, auth, setup mode and wizard, empty web UI shell | Fresh start reaches a signed-in empty dashboard on SQLite and on PostgreSQL; backup round trip passes. **Status 2026-12-01: done.** Both criteria met and covered by automated tests (setup-to-dashboard on both backends; SQLite → PostgreSQL → SQLite backup round trip with identical data). Open: license (D3) |
+| 1. Library core | Libraries, scanner, watcher, filename parser, ffprobe, four-layer model, browse UI, direct play in the browser, resume | A movie and a TV library scan correctly; moves and unreachable drives lose nothing; direct play and resume work. **Status 2026-12-01: done.** All three criteria covered by automated tests and checked in the browser (see notes below) |
+| 2. Metadata | TMDb, OMDb, fanart, local NFO and artwork reading, people, genres, collections, images, search | Corpus libraries match at an agreed rate; manual match and locked fields work; search works on both backends |
+| 3. Playback engine | Decision function, device profiles, HLS transcoding, hardware acceleration, subtitles, trickplay, markers | Fixture matrix passes; software and at least Quick Sync, NVENC and VA-API transcodes verified on real hardware |
+| 4. Household | Roles, library access, parental limits, device management, device-code sign-in, play history and stats, notifications, scheduled backups | Multi-user household scenario passes end to end |
+| 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly |
+| 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues | Request to available loop verified against real Radarr and Sonarr instances |
+| 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play |
+| 8. More media | Music, then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Planned separately when Phase 6 is done |
+
+## 11. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Two SQL dialects drift apart | Conformance suite, shared conventions (6.1), backup round-trip test, SQL confined to two packages |
+| SQLite write contention on large libraries | Single writer, short transactions, I/O outside transactions, rebuildable data in `cache.db`; PostgreSQL offered for large installs |
+| Scope is four products in one | Phases with exit criteria; each module optional at runtime; later-phase media types deferred |
+| Playback edge cases across devices | Pure decision function, fixture corpus that grows with every bug report, transcode reasons recorded in `play_history` |
+| Data loss from manager features | Read-only by default, preview, journal, trash, undo, crash-resume tests |
+| Jellyfin API keeps changing | Compat layer isolated, pinned to one version, tested against specific client releases |
+| Provider terms and limits (TMDb attribution, TVDB licensing, rate limits) | Provider interface, caching, per-provider rate limiting, keys supplied by the user where required |
+| FFmpeg build differences per platform | Version and capability check at startup, test encodes in the wizard, documented recommended builds |
+| Hardware transcoding cannot be tested in CI | Golden argument tests in CI, real-hardware checklist per release |
+| Security exposure when users publish the server | Setup token, hashed tokens, rate limiting, strict path handling, proxy-aware headers, security review before first release |
+
+## 12. Next step
+
+Approve or change the defaults in section 2, then start Phase 0.

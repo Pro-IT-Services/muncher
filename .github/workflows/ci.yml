@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: muncher
+          POSTGRES_PASSWORD: muncher
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U muncher"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MUNCHER_TEST_PG_DSN: "host=localhost port=5432 user=muncher password=muncher dbname=postgres sslmode=disable"
+    steps:
+      # Actions pinned to full commit hashes (tags noted alongside).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13.1"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install FFmpeg (media tests generate and probe real clips)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install tools (pinned)
+        run: |
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      - name: Verify modules
+        run: go mod verify
+
+      - name: Generated code is up to date
+        run: sqlc diff
+
+      - name: Build frontend
+        run: make web
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (SQLite and PostgreSQL, race detector)
+        run: make test
+
+      - name: Vulnerability scan (Go)
+        run: govulncheck ./...
+
+      - name: Audit (npm)
+        run: cd web && npm audit
+
+      - name: Cross-compile
+        run: make cross

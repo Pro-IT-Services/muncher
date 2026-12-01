@@ -1,0 +1,175 @@
+package db
+
+import (
+	"context"
+	"regexp"
+	"strings"
+)
+
+// ColType is a column's backend-neutral type, used by backup and restore.
+type ColType string
+
+const (
+	ColID    ColType = "id"    // UUID: TEXT in SQLite, uuid in PostgreSQL
+	ColText  ColType = "text"  // string
+	ColInt   ColType = "int"   // int64
+	ColFloat ColType = "float" // float64
+	ColBool  ColType = "bool"  // bool: 0/1 in SQLite
+	ColJSON  ColType = "json"  // JSON text: TEXT in SQLite, jsonb in PostgreSQL
+)
+
+// Column describes one column. Row values use Go types: string for id, text
+// and json; int64; float64; bool; nil for NULL.
+type Column struct {
+	Name string  `json:"name"`
+	Type ColType `json:"type"`
+}
+
+// Table describes one table included in backups.
+type Table struct {
+	Name    string
+	Columns []Column
+	OrderBy string // stable order for export
+}
+
+// BackupTables lists every table a backup contains, in an order that
+// satisfies foreign keys on restore. A conformance test checks this list
+// against the real schema, so a migration that adds a table or column fails
+// tests until it is described here.
+var BackupTables = []Table{
+	{Name: "settings", OrderBy: "key", Columns: []Column{
+		{"key", ColText}, {"value", ColJSON}, {"updated_at", ColInt},
+	}},
+	{Name: "users", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"username", ColText}, {"username_norm", ColText}, {"display_name", ColText},
+		{"password_hash", ColText}, {"role", ColText}, {"is_disabled", ColBool},
+		{"max_content_rating", ColText}, {"prefs", ColJSON}, {"created_at", ColInt}, {"last_login_at", ColInt},
+	}},
+	{Name: "devices", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"user_id", ColID}, {"client_device_id", ColText}, {"name", ColText},
+		{"client", ColText}, {"client_version", ColText}, {"platform", ColText},
+		{"created_at", ColInt}, {"last_seen_at", ColInt}, {"last_ip", ColText},
+	}},
+	{Name: "auth_tokens", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"user_id", ColID}, {"device_id", ColID}, {"kind", ColText}, {"name", ColText},
+		{"token_hash", ColText}, {"scopes", ColJSON}, {"created_at", ColInt}, {"last_used_at", ColInt},
+		{"expires_at", ColInt}, {"revoked_at", ColInt},
+	}},
+	{Name: "activity_log", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"at", ColInt}, {"user_id", ColID}, {"severity", ColText}, {"kind", ColText},
+		{"message", ColText}, {"data", ColJSON},
+	}},
+	{Name: "scheduled_tasks", OrderBy: "key", Columns: []Column{
+		{"key", ColText}, {"interval_ms", ColInt}, {"enabled", ColBool}, {"next_run_at", ColInt},
+		{"last_run_at", ColInt},
+	}},
+	{Name: "libraries", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"name", ColText}, {"kind", ColText}, {"write_mode", ColText}, {"settings", ColJSON},
+		{"sort_order", ColInt}, {"created_at", ColInt}, {"updated_at", ColInt}, {"last_scan_at", ColInt},
+	}},
+	{Name: "library_paths", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"library_id", ColID}, {"path", ColText},
+	}},
+	// items reference each other (parent_id, show_id); restores defer the
+	// foreign-key checks to the end of the transaction.
+	{Name: "items", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"library_id", ColID}, {"kind", ColText}, {"parent_id", ColID}, {"show_id", ColID},
+		{"group_key", ColText}, {"title", ColText}, {"sort_title", ColText}, {"original_title", ColText},
+		{"index_number", ColInt}, {"index_number_end", ColInt}, {"parent_index_number", ColInt}, {"year", ColInt},
+		{"premiere_date", ColText}, {"runtime_ms", ColInt}, {"overview", ColText}, {"extra", ColJSON},
+		{"locked_fields", ColJSON}, {"match_state", ColText}, {"available", ColBool}, {"added_at", ColInt},
+		{"updated_at", ColInt},
+	}},
+	{Name: "media_versions", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"item_id", ColID}, {"version_key", ColText}, {"edition", ColText}, {"label", ColText},
+		{"container", ColText}, {"duration_ms", ColInt}, {"bitrate", ColInt}, {"width", ColInt}, {"height", ColInt},
+		{"video_codec", ColText}, {"audio_codec", ColText}, {"hdr_format", ColText}, {"created_at", ColInt},
+	}},
+	{Name: "media_files", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"version_id", ColID}, {"library_id", ColID}, {"part_index", ColInt}, {"path", ColText},
+		{"size", ColInt}, {"mtime", ColInt}, {"content_hash", ColText}, {"container", ColText},
+		{"duration_ms", ColInt}, {"bitrate", ColInt}, {"probe", ColJSON}, {"probe_error", ColText},
+		{"probed_at", ColInt}, {"missing_since", ColInt}, {"created_at", ColInt}, {"updated_at", ColInt},
+	}},
+	{Name: "media_streams", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"file_id", ColID}, {"stream_index", ColInt}, {"kind", ColText}, {"codec", ColText},
+		{"profile", ColText}, {"level", ColInt}, {"language", ColText}, {"title", ColText}, {"is_default", ColBool},
+		{"is_forced", ColBool}, {"is_external", ColBool}, {"external_path", ColText}, {"width", ColInt},
+		{"height", ColInt}, {"frame_rate", ColFloat}, {"pix_fmt", ColText}, {"bit_depth", ColInt},
+		{"color_transfer", ColText}, {"color_primaries", ColText}, {"hdr_format", ColText}, {"dv_profile", ColInt},
+		{"channels", ColInt}, {"channel_layout", ColText}, {"sample_rate", ColInt}, {"bitrate", ColInt},
+	}},
+	{Name: "chapters", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"file_id", ColID}, {"idx", ColInt}, {"start_ms", ColInt}, {"end_ms", ColInt},
+		{"title", ColText},
+	}},
+	{Name: "user_item_data", OrderBy: "user_id, item_id", Columns: []Column{
+		{"user_id", ColID}, {"item_id", ColID}, {"played", ColBool}, {"play_count", ColInt},
+		{"position_ms", ColInt}, {"last_played_at", ColInt}, {"is_favorite", ColBool}, {"updated_at", ColInt},
+	}},
+}
+
+// NotBackedUp lists tables deliberately left out of backups.
+var NotBackedUp = map[string]string{
+	"goose_db_version": "migration bookkeeping; recreated by migrations",
+	"jobs":             "transient work queue",
+}
+
+// TableByName finds a backup table description.
+func TableByName(name string) (Table, bool) {
+	for _, t := range BackupTables {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return Table{}, false
+}
+
+var identRE = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
+
+// ValidIdent reports whether s is safe to splice into SQL as an identifier.
+func ValidIdent(s string) bool { return identRE.MatchString(s) }
+
+// ValidOrderBy reports whether s is a comma-separated list of identifiers.
+func ValidOrderBy(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, part := range strings.Split(s, ",") {
+		if !ValidIdent(strings.TrimSpace(part)) {
+			return false
+		}
+	}
+	return true
+}
+
+// TableReader reads tables inside a consistent snapshot.
+type TableReader interface {
+	// Columns returns the columns to export for t, or ok=false if the table
+	// does not exist in this database (an older schema).
+	Columns(ctx context.Context, t Table) (cols []Column, ok bool, err error)
+	// Rows calls fn for each row, values in cols order.
+	Rows(ctx context.Context, t Table, cols []Column, fn func(row []any) error) error
+}
+
+// TableWriter inserts rows inside the restore transaction.
+type TableWriter interface {
+	Insert(ctx context.Context, table string, cols []Column, row []any) error
+}
+
+// Backupable is implemented by stores that support backup and restore.
+type Backupable interface {
+	// SchemaVersion is the applied migration version (0 for an empty database).
+	SchemaVersion(ctx context.Context) (int64, error)
+	// LatestSchemaVersion is the newest migration this build knows.
+	LatestSchemaVersion() (int64, error)
+	// MigrateTo applies migrations up to and including version.
+	MigrateTo(ctx context.Context, version int64) error
+	// Tables lists the tables present.
+	Tables(ctx context.Context) ([]string, error)
+	// ColumnNames lists a table's columns as the database reports them.
+	ColumnNames(ctx context.Context, table string) ([]string, error)
+	CountRows(ctx context.Context, table string) (int64, error)
+	Snapshot(ctx context.Context, fn func(TableReader) error) error
+	Import(ctx context.Context, fn func(TableWriter) error) error
+}

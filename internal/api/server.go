@@ -1,0 +1,330 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"muncher/internal/activity"
+	"muncher/internal/auth"
+	"muncher/internal/db"
+	"muncher/internal/domain"
+	"muncher/internal/events"
+	"muncher/internal/jobs"
+	"muncher/internal/library"
+)
+
+// SessionCookie is the browser session cookie name.
+const SessionCookie = "muncher_session"
+
+// Deps are what the normal-mode API needs.
+type Deps struct {
+	Store     db.Store
+	Auth      *auth.Service
+	Version   string
+	Log       *slog.Logger
+	WebUI     http.Handler
+	Bus       *events.Bus
+	Runner    *jobs.Runner
+	Scheduler *jobs.Scheduler
+	Activity  *activity.Log
+	BackupDir string
+	// BackupKind is the job kind that writes a backup.
+	BackupKind string
+	// Closing is closed when the server starts shutting down; live streams end.
+	Closing <-chan struct{}
+	Library *library.Service
+}
+
+type server struct{ Deps }
+
+type ctxKey struct{}
+
+func principal(r *http.Request) *auth.Principal {
+	p, _ := r.Context().Value(ctxKey{}).(*auth.Principal)
+	return p
+}
+
+// route is one API endpoint. The list is the single source for registering
+// handlers and for the test that checks it against the OpenAPI document.
+type route struct {
+	method, path string
+	h            http.Handler
+}
+
+func (s *server) routes() []route {
+	return []route{
+		{"GET", "/api/v1/system/info", http.HandlerFunc(s.systemInfo)},
+		{"GET", "/api/v1/openapi.yaml", http.HandlerFunc(serveSpec)},
+		{"POST", "/api/v1/auth/login", http.HandlerFunc(s.login)},
+		{"POST", "/api/v1/auth/logout", s.authed(s.logout)},
+		{"GET", "/api/v1/auth/me", s.authed(s.me)},
+		{"GET", "/api/v1/me/devices", s.authed(s.listDevices)},
+		{"DELETE", "/api/v1/me/devices/{id}", s.authed(s.deleteDevice)},
+		{"GET", "/api/v1/events", s.authed(s.events)},
+		{"GET", "/api/v1/admin/activity", s.admin(s.listActivity)},
+		{"GET", "/api/v1/admin/jobs", s.admin(s.listJobs)},
+		{"POST", "/api/v1/admin/jobs/{id}/cancel", s.admin(s.cancelJob)},
+		{"GET", "/api/v1/admin/tasks", s.admin(s.listTasks)},
+		{"PATCH", "/api/v1/admin/tasks/{key}", s.admin(s.updateTask)},
+		{"POST", "/api/v1/admin/tasks/{key}/run", s.admin(s.runTask)},
+		{"GET", "/api/v1/admin/backups", s.admin(s.listBackups)},
+		{"POST", "/api/v1/admin/backups", s.admin(s.createBackup)},
+		{"GET", "/api/v1/admin/backups/{name}", s.owner(s.downloadBackup)},
+
+		{"GET", "/api/v1/libraries", s.authed(s.listLibraries)},
+		{"GET", "/api/v1/libraries/{id}/items", s.authed(s.libraryItems)},
+		{"GET", "/api/v1/home", s.authed(s.home)},
+		{"GET", "/api/v1/items/{id}", s.authed(s.itemDetail)},
+		{"GET", "/api/v1/items/{id}/children", s.authed(s.itemChildren)},
+		{"POST", "/api/v1/items/{id}/progress", s.authed(s.reportProgress)},
+		{"POST", "/api/v1/items/{id}/played", s.authed(s.setPlayed)},
+		{"GET", "/api/v1/files/{id}/stream", s.authed(s.streamFile)},
+		{"GET", "/api/v1/streams/{id}/subtitle.vtt", s.authed(s.subtitleVTT)},
+		{"POST", "/api/v1/admin/libraries", s.admin(s.createLibrary)},
+		{"PATCH", "/api/v1/admin/libraries/{id}", s.admin(s.updateLibrary)},
+		{"DELETE", "/api/v1/admin/libraries/{id}", s.admin(s.deleteLibrary)},
+		{"POST", "/api/v1/admin/libraries/{id}/scan", s.admin(s.scanLibrary)},
+		{"POST", "/api/v1/admin/libraries/{id}/remove-missing", s.admin(s.removeMissing)},
+		{"GET", "/api/v1/admin/folders", s.admin(s.browseFolders)},
+	}
+}
+
+// NewHandler returns the API and web interface for a set-up server.
+func NewHandler(d Deps) http.Handler {
+	s := &server{d}
+	mux := http.NewServeMux()
+	for _, rt := range s.routes() {
+		mux.Handle(rt.method+" "+rt.path, rt.h)
+	}
+	mux.HandleFunc("/api/v1/setup/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusConflict, "setup_complete", "setup is already complete")
+	})
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
+	})
+	mux.Handle("/", d.WebUI)
+	return Common(d.Log, mux)
+}
+
+func (s *server) internalError(w http.ResponseWriter, what string, err error) {
+	s.Log.Error(what, "err", err)
+	writeError(w, http.StatusInternalServerError, "internal", "internal server error")
+}
+
+// ── authentication middleware ────────────────────────────────────────────
+
+// tokenFrom returns the request's token and whether it came from the cookie.
+func tokenFrom(r *http.Request) (string, bool) {
+	if h := r.Header.Get("Authorization"); h != "" {
+		if t, ok := strings.CutPrefix(h, "Bearer "); ok {
+			return strings.TrimSpace(t), false
+		}
+		return "", false
+	}
+	if c, err := r.Cookie(SessionCookie); err == nil {
+		return c.Value, true
+	}
+	return "", false
+}
+
+func (s *server) authed(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, fromCookie := tokenFrom(r)
+		// Cookie-authenticated writes must be JSON: a cross-site HTML form
+		// cannot send that content type without a CORS preflight.
+		if fromCookie && isUnsafe(r.Method) && r.ContentLength != 0 && !isJSON(r) {
+			writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "send application/json")
+			return
+		}
+		p, err := s.Auth.Authenticate(r.Context(), raw)
+		if err != nil {
+			if !errors.Is(err, auth.ErrUnauthenticated) {
+				s.internalError(w, "authentication error", err)
+				return
+			}
+			if fromCookie {
+				clearSessionCookie(w, r)
+			}
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in first")
+			return
+		}
+		h(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, p)))
+	})
+}
+
+func (s *server) admin(h http.HandlerFunc) http.Handler {
+	return s.authed(func(w http.ResponseWriter, r *http.Request) {
+		if !principal(r).User.Role.IsAdmin() {
+			writeError(w, http.StatusForbidden, "forbidden", "administrators only")
+			return
+		}
+		h(w, r)
+	})
+}
+
+func (s *server) owner(h http.HandlerFunc) http.Handler {
+	return s.authed(func(w http.ResponseWriter, r *http.Request) {
+		if principal(r).User.Role != domain.RoleOwner {
+			writeError(w, http.StatusForbidden, "forbidden", "the owner only")
+			return
+		}
+		h(w, r)
+	})
+}
+
+func setSessionCookie(w http.ResponseWriter, r *http.Request, raw string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: raw, Path: "/", HttpOnly: true, Secure: r.TLS != nil,
+		SameSite: http.SameSiteStrictMode, MaxAge: int(auth.SessionLifetime / time.Second),
+	})
+}
+
+func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: r.TLS != nil,
+		SameSite: http.SameSiteStrictMode, MaxAge: -1,
+	})
+}
+
+func queryLimit(w http.ResponseWriter, r *http.Request, def, maxN int) (int, bool) {
+	v := r.URL.Query().Get("limit")
+	if v == "" {
+		return def, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > maxN {
+		writeError(w, http.StatusBadRequest, "bad_request", "limit must be 1 to "+strconv.Itoa(maxN))
+		return 0, false
+	}
+	return n, true
+}
+
+// ── system and account ───────────────────────────────────────────────────
+
+func (s *server) systemInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"name": "Muncher", "version": s.Version, "mode": "normal"})
+}
+
+type userJSON struct {
+	ID          string     `json:"id"`
+	Username    string     `json:"username"`
+	DisplayName string     `json:"displayName"`
+	Role        string     `json:"role"`
+	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
+}
+
+func toUserJSON(u *domain.User) userJSON {
+	return userJSON{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: string(u.Role), LastLoginAt: u.LastLoginAt}
+}
+
+func (s *server) login(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username  string          `json:"username"`
+		Password  string          `json:"password"`
+		Device    auth.DeviceInfo `json:"device"`
+		UseCookie bool            `json:"useCookie"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	raw, p, err := s.Auth.Login(r.Context(), req.Username, req.Password, req.Device, clientIP(r))
+	var rl *auth.RateLimitedError
+	switch {
+	case err == nil:
+	case errors.As(err, &rl):
+		w.Header().Set("Retry-After", retryAfter(rl.RetryAfter))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", rl.Error())
+		return
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", err.Error())
+		return
+	case errors.Is(err, auth.ErrAccountDisabled):
+		writeError(w, http.StatusForbidden, "account_disabled", err.Error())
+		return
+	default:
+		s.internalError(w, "login failed", err)
+		return
+	}
+
+	resp := map[string]any{"user": toUserJSON(p.User), "deviceId": p.Token.DeviceID}
+	if req.UseCookie {
+		// Browsers keep the token in an HttpOnly cookie, out of reach of scripts.
+		setSessionCookie(w, r, raw)
+	} else {
+		resp["token"] = raw
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	if err := s.Auth.Logout(r.Context(), principal(r)); err != nil {
+		s.internalError(w, "logout failed", err)
+		return
+	}
+	clearSessionCookie(w, r)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) me(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, toUserJSON(principal(r).User))
+}
+
+func (s *server) listDevices(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	list, err := s.Store.Devices().ListByUser(r.Context(), p.User.ID)
+	if err != nil {
+		s.internalError(w, "list devices", err)
+		return
+	}
+	type deviceJSON struct {
+		ID            string    `json:"id"`
+		Name          string    `json:"name"`
+		Client        string    `json:"client"`
+		ClientVersion string    `json:"clientVersion"`
+		Platform      string    `json:"platform"`
+		LastSeenAt    time.Time `json:"lastSeenAt"`
+		LastIP        string    `json:"lastIp"`
+		Current       bool      `json:"current"`
+	}
+	out := make([]deviceJSON, len(list))
+	for i, d := range list {
+		out[i] = deviceJSON{d.ID, d.Name, d.Client, d.ClientVersion, d.Platform, d.LastSeenAt, d.LastIP,
+			d.ID == p.Token.DeviceID}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) deleteDevice(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	err := s.Store.Devices().Delete(r.Context(), r.PathValue("id"), p.User.ID)
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "no such device")
+	case err != nil:
+		s.internalError(w, "delete device", err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *server) listActivity(w http.ResponseWriter, r *http.Request) {
+	limit, ok := queryLimit(w, r, 100, 1000)
+	if !ok {
+		return
+	}
+	list, err := s.Store.Activity().List(r.Context(), limit)
+	if err != nil {
+		s.internalError(w, "list activity", err)
+		return
+	}
+	out := make([]activity.ActivityView, len(list))
+	for i, a := range list {
+		out[i] = activity.View(a)
+	}
+	writeJSON(w, http.StatusOK, out)
+}

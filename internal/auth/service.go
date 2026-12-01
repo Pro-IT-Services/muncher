@@ -1,0 +1,241 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"muncher/internal/db"
+	"muncher/internal/domain"
+)
+
+var (
+	ErrInvalidCredentials = errors.New("invalid username or password")
+	ErrAccountDisabled    = errors.New("account is disabled")
+	ErrUnauthenticated    = errors.New("not signed in")
+)
+
+// RateLimitedError is returned when sign-in is temporarily locked.
+type RateLimitedError struct{ RetryAfter time.Duration }
+
+func (e *RateLimitedError) Error() string {
+	return fmt.Sprintf("too many failed attempts, retry in %s", e.RetryAfter.Round(time.Second))
+}
+
+// SessionLifetime is how long a device session stays valid.
+const SessionLifetime = 365 * 24 * time.Hour
+
+// touchInterval throttles last-used updates to keep writes rare.
+const touchInterval = 5 * time.Minute
+
+// DeviceInfo describes the client signing in.
+type DeviceInfo struct {
+	ID            string `json:"id"` // chosen by the client; stable per installation
+	Name          string `json:"name"`
+	Client        string `json:"client"`
+	ClientVersion string `json:"version"`
+	Platform      string `json:"platform"`
+}
+
+func (d *DeviceInfo) sanitize() {
+	clip := func(s string, n int) string {
+		s = strings.TrimSpace(s)
+		for utf8.RuneCountInString(s) > n {
+			_, size := utf8.DecodeLastRuneInString(s)
+			s = s[:len(s)-size]
+		}
+		return s
+	}
+	d.ID = clip(d.ID, 128)
+	d.Name = clip(d.Name, 100)
+	d.Client = clip(d.Client, 100)
+	d.ClientVersion = clip(d.ClientVersion, 50)
+	d.Platform = clip(d.Platform, 50)
+	if d.Name == "" {
+		d.Name = "Unknown device"
+	}
+	if d.Client == "" {
+		d.Client = "Unknown client"
+	}
+}
+
+// Principal is an authenticated caller.
+type Principal struct {
+	User  *domain.User
+	Token *domain.Token
+}
+
+// Service signs users in and authenticates requests.
+type Service struct {
+	store   db.Store
+	limiter *Limiter
+	log     *slog.Logger
+	now     func() time.Time
+
+	// OnActivity, if set, is called with each activity entry after it is stored.
+	OnActivity func(*domain.Activity)
+}
+
+func (s *Service) announce(a *domain.Activity) {
+	if s.OnActivity != nil {
+		s.OnActivity(a)
+	}
+}
+
+// NewService returns an auth service backed by store.
+func NewService(store db.Store, log *slog.Logger) *Service {
+	return &Service{store: store, limiter: NewLimiter(), log: log, now: db.Now}
+}
+
+// Login verifies credentials and issues a session token for the device.
+// Signing in again from the same device replaces its previous token.
+func (s *Service) Login(ctx context.Context, username, password string, dev DeviceInfo, ip string) (string, *Principal, error) {
+	acct := domain.NormalizeUsername(username)
+	if ok, wait := s.limiter.Allow(ip, acct); !ok {
+		return "", nil, &RateLimitedError{RetryAfter: wait}
+	}
+
+	u, err := s.store.Users().GetByUsername(ctx, acct)
+	if errors.Is(err, db.ErrNotFound) {
+		_, _ = VerifyPassword(password, dummyHash)
+		s.limiter.Fail(ip, acct)
+		return "", nil, ErrInvalidCredentials
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	ok, err := VerifyPassword(password, u.PasswordHash)
+	if err != nil {
+		s.log.Error("stored password hash unreadable", "user", u.ID, "err", err)
+		return "", nil, ErrInvalidCredentials
+	}
+	if !ok {
+		s.limiter.Fail(ip, acct)
+		s.audit(ctx, u.ID, "warn", "auth.login_failed", "Failed sign-in for "+u.Username, ip)
+		return "", nil, ErrInvalidCredentials
+	}
+	if u.Disabled {
+		return "", nil, ErrAccountDisabled
+	}
+	s.limiter.Succeed(ip, acct)
+
+	dev.sanitize()
+	if dev.ID == "" {
+		dev.ID = db.NewID()
+	}
+	raw, hash := NewToken()
+	now := s.now()
+	exp := now.Add(SessionLifetime)
+	tok := &domain.Token{
+		ID: db.NewID(), UserID: u.ID, Kind: domain.TokenSession, Hash: hash,
+		CreatedAt: now, ExpiresAt: &exp,
+	}
+
+	var entry *domain.Activity
+	err = s.store.InTx(ctx, func(r db.Repos) error {
+		d, err := r.Devices().GetByClientID(ctx, u.ID, dev.ID)
+		switch {
+		case errors.Is(err, db.ErrNotFound):
+			d = &domain.Device{
+				ID: db.NewID(), UserID: u.ID, ClientDeviceID: dev.ID, CreatedAt: now,
+			}
+			fillDevice(d, dev, now, ip)
+			if err := r.Devices().Insert(ctx, d); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		default:
+			fillDevice(d, dev, now, ip)
+			if err := r.Devices().UpdateSeen(ctx, d); err != nil {
+				return err
+			}
+			if err := r.Tokens().RevokeForDevice(ctx, d.ID, now); err != nil {
+				return err
+			}
+		}
+		tok.DeviceID = d.ID
+		if err := r.Tokens().Insert(ctx, tok); err != nil {
+			return err
+		}
+		if err := r.Users().SetLastLogin(ctx, u.ID, now); err != nil {
+			return err
+		}
+		u.LastLoginAt = &now
+		entry = &domain.Activity{
+			ID: db.NewID(), At: now, UserID: u.ID, Severity: "info", Kind: "auth.login",
+			Message: fmt.Sprintf("%s signed in on %s (%s)", u.Username, d.Name, d.Client),
+			Data:    jsonObj("ip", ip, "device", d.ID),
+		}
+		return r.Activity().Add(ctx, entry)
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	s.announce(entry)
+	return raw, &Principal{User: u, Token: tok}, nil
+}
+
+func fillDevice(d *domain.Device, dev DeviceInfo, now time.Time, ip string) {
+	d.Name, d.Client, d.ClientVersion, d.Platform = dev.Name, dev.Client, dev.ClientVersion, dev.Platform
+	d.LastSeenAt, d.LastIP = now, ip
+}
+
+// Authenticate resolves a raw token to a principal.
+func (s *Service) Authenticate(ctx context.Context, raw string) (*Principal, error) {
+	if !looksLikeToken(raw) {
+		return nil, ErrUnauthenticated
+	}
+	tok, err := s.store.Tokens().GetByHash(ctx, HashToken(raw))
+	if errors.Is(err, db.ErrNotFound) {
+		return nil, ErrUnauthenticated
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	if !tok.Usable(now) {
+		return nil, ErrUnauthenticated
+	}
+	u, err := s.store.Users().Get(ctx, tok.UserID)
+	if errors.Is(err, db.ErrNotFound) {
+		return nil, ErrUnauthenticated
+	}
+	if err != nil {
+		return nil, err
+	}
+	if u.Disabled {
+		return nil, ErrUnauthenticated
+	}
+	if tok.LastUsedAt == nil || now.Sub(*tok.LastUsedAt) > touchInterval {
+		if err := s.store.Tokens().Touch(ctx, tok.ID, now); err != nil {
+			s.log.Warn("could not update token last-used time", "err", err)
+		}
+	}
+	return &Principal{User: u, Token: tok}, nil
+}
+
+// Logout revokes the caller's token.
+func (s *Service) Logout(ctx context.Context, p *Principal) error {
+	err := s.store.Tokens().Revoke(ctx, p.Token.ID, s.now())
+	if errors.Is(err, db.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+func (s *Service) audit(ctx context.Context, userID, severity, kind, msg, ip string) {
+	a := &domain.Activity{
+		ID: db.NewID(), At: s.now(), UserID: userID, Severity: severity, Kind: kind,
+		Message: msg, Data: jsonObj("ip", ip),
+	}
+	if err := s.store.Activity().Add(ctx, a); err != nil {
+		s.log.Warn("could not write activity log", "err", err)
+		return
+	}
+	s.announce(a)
+}

@@ -1,0 +1,196 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"muncher/internal/config"
+)
+
+const setupToken = "test-token-1234"
+
+type client struct {
+	t    *testing.T
+	base string
+	http *http.Client
+}
+
+func (c *client) do(method, path string, body any, wantStatus int) map[string]any {
+	c.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, c.base+path, rd)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != wantStatus {
+		c.t.Fatalf("%s %s: status %d, want %d; body %s", method, path, resp.StatusCode, wantStatus, raw)
+	}
+	out := map[string]any{}
+	if len(raw) > 0 && raw[0] == '{' {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
+}
+
+// start runs the server on a random port and returns a client for it.
+func start(t *testing.T, dataDir string) (*client, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	ready := make(chan string, 1)
+	done := make(chan error, 1)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	go func() {
+		done <- Run(ctx, Options{DataDir: dataDir, Listen: "127.0.0.1:0", Log: log, Ready: ready, SetupToken: setupToken})
+	}()
+	var addr string
+	select {
+	case addr = <-ready:
+	case err := <-done:
+		cancel()
+		t.Fatalf("server failed to start: %v", err)
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("server did not start")
+	}
+	jar, _ := cookiejar.New(nil)
+	c := &client{t: t, base: "http://" + addr, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
+	return c, func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("server exit: %v", err)
+		}
+	}
+}
+
+func runSetupFlow(t *testing.T, database map[string]any) {
+	t.Setenv("MUNCHER_DB_DRIVER", "")
+	dataDir := t.TempDir()
+	c, stop := start(t, dataDir)
+
+	info := c.do("GET", "/api/v1/system/info", nil, 200)
+	if info["mode"] != "setup" {
+		t.Fatalf("fresh server mode = %v", info["mode"])
+	}
+	c.do("GET", "/api/v1/auth/me", nil, 503)
+	c.do("POST", "/api/v1/setup/token", map[string]any{"token": "wrong"}, 403)
+	c.do("POST", "/api/v1/setup/token", map[string]any{"token": setupToken}, 204)
+
+	test := c.do("POST", "/api/v1/setup/database/test", map[string]any{"token": setupToken, "database": database}, 200)
+	if test["ok"] != true {
+		t.Fatalf("database test failed: %v", test)
+	}
+
+	owner := map[string]any{"username": "Marko", "password": "short"}
+	c.do("POST", "/api/v1/setup/complete", map[string]any{"token": setupToken, "database": database, "owner": owner}, 422)
+	owner["password"] = "a good long phrase"
+	c.do("POST", "/api/v1/setup/complete", map[string]any{"token": setupToken, "database": database, "owner": owner}, 200)
+
+	// The same process switches to normal mode without a restart.
+	if c.do("GET", "/api/v1/system/info", nil, 200)["mode"] != "normal" {
+		t.Fatal("server did not switch to normal mode")
+	}
+	c.do("POST", "/api/v1/setup/complete", map[string]any{"token": setupToken, "owner": owner}, 409)
+	c.do("GET", "/api/v1/auth/me", nil, 401)
+	c.do("POST", "/api/v1/auth/login", map[string]any{"username": "marko", "password": "wrong password!"}, 401)
+
+	login := c.do("POST", "/api/v1/auth/login", map[string]any{
+		"username": "marko", "password": "a good long phrase", "useCookie": true,
+		"device": map[string]any{"id": "test-device", "name": "Test", "client": "go test"},
+	}, 200)
+	if _, leaked := login["token"]; leaked {
+		t.Fatal("cookie login must not return the token in the body")
+	}
+	me := c.do("GET", "/api/v1/auth/me", nil, 200)
+	if me["username"] != "Marko" || me["role"] != "owner" {
+		t.Fatalf("me = %v", me)
+	}
+	c.do("GET", "/api/v1/admin/activity", nil, 200)
+	c.do("GET", "/", nil, 200) // web interface (placeholder or built)
+	c.do("POST", "/api/v1/auth/logout", nil, 204)
+	c.do("GET", "/api/v1/auth/me", nil, 401)
+	stop()
+
+	if _, err := os.Stat(dataDir + "/" + config.FileName); err != nil {
+		t.Fatalf("bootstrap file not written: %v", err)
+	}
+
+	// After a restart the server comes up in normal mode, data intact.
+	c, stop = start(t, dataDir)
+	defer stop()
+	if c.do("GET", "/api/v1/system/info", nil, 200)["mode"] != "normal" {
+		t.Fatal("restarted server is not in normal mode")
+	}
+	tok := c.do("POST", "/api/v1/auth/login", map[string]any{"username": "Marko", "password": "a good long phrase"}, 200)
+	raw, _ := tok["token"].(string)
+	req, _ := http.NewRequest("GET", c.base+"/api/v1/me/devices", nil)
+	req.Header.Set("Authorization", "Bearer "+raw)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("bearer request failed: %v %v", err, resp)
+	}
+	resp.Body.Close()
+}
+
+func TestSetupFlowSQLite(t *testing.T) {
+	runSetupFlow(t, map[string]any{"driver": "sqlite"})
+}
+
+func TestSetupFlowPostgres(t *testing.T) {
+	admin := os.Getenv("MUNCHER_TEST_PG_DSN")
+	if admin == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("MUNCHER_TEST_PG_DSN must be set in CI")
+		}
+		t.Skip("MUNCHER_TEST_PG_DSN not set")
+	}
+	ctx := context.Background()
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	name := "muncher_app_" + hex.EncodeToString(b)
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+
+	cfg, err := pgxpool.ParseConfig(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := cfg.ConnConfig
+	pg := map[string]any{"host": cc.Host, "port": int(cc.Port), "database": name, "user": cc.User}
+	if cc.Password != "" {
+		pg["password"] = cc.Password
+	}
+	if cc.TLSConfig == nil {
+		pg["sslmode"] = "disable"
+	}
+	runSetupFlow(t, map[string]any{"driver": "postgres", "postgres": pg})
+}

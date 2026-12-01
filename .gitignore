@@ -1,0 +1,26 @@
+# Build output
+/bin/
+/dist/
+internal/webui/dist/*
+!internal/webui/dist/.keep
+
+# Frontend
+web/node_modules/
+web/dist/
+
+# Local runtime data (dev server data dir)
+/.data/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+.DS_Store
+
+# Tool output
+coverage.out
+graphify-out/
+
+# Local dev credentials
+/.dev/
