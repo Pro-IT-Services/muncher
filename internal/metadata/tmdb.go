@@ -135,7 +135,7 @@ func (t *TMDb) get(ctx context.Context, path string, q url.Values, dst any) erro
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
-			return err
+			return withoutURL(path, err)
 		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("User-Agent", "Muncher media server")
@@ -144,7 +144,7 @@ func (t *TMDb) get(ctx context.Context, path string, q url.Values, dst any) erro
 		}
 		resp, err := t.http.Do(req)
 		if err != nil {
-			lastErr = err
+			lastErr = withoutURL(path, err)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -178,6 +178,20 @@ func (t *TMDb) get(ctx context.Context, path string, q url.Values, dst any) erro
 }
 
 var errNotFound = errors.New("not found")
+
+// withoutURL drops the request URL from a transport error. A v3 API key is
+// part of that URL, and these errors end up in logs and in job records that
+// admins can see.
+func withoutURL(path string, err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	if err == nil {
+		err = errors.New("request failed")
+	}
+	return fmt.Errorf("tmdb %s: %w", path, err)
+}
 
 func backoff(attempt int) time.Duration { return time.Duration(250*(1<<attempt)) * time.Millisecond }
 
