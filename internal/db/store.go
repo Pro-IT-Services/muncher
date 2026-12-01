@@ -70,6 +70,7 @@ type Repos interface {
 	Media() MediaRepo
 	UserData() UserDataRepo
 	Metadata() MetadataRepo
+	Playback() PlaybackRepo
 }
 
 // MetadataRepo stores descriptive metadata, people, tags, collections and
@@ -312,3 +313,22 @@ func FromMillis(ms int64) time.Time { return time.UnixMilli(ms).UTC() }
 
 // Now returns the current time truncated to the stored precision.
 func Now() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }
+
+// PlaybackRepo stores markers, trickplay records and play history.
+type PlaybackRepo interface {
+	// SetMarker stores a marker; a manual marker is only replaced by another manual one.
+	SetMarker(ctx context.Context, m *domain.Marker) error
+	DeleteMarkers(ctx context.Context, versionID, source string) error
+	DeleteMarker(ctx context.Context, versionID, kind string) error
+	Markers(ctx context.Context, versionID string) ([]*domain.Marker, error)
+
+	SetTrickplay(ctx context.Context, t *domain.Trickplay) error
+	Trickplay(ctx context.Context, versionID string) ([]*domain.Trickplay, error)
+	DeleteTrickplay(ctx context.Context, versionID string) error
+	VersionsWithoutTrickplay(ctx context.Context, limit int) ([]string, error)
+
+	StartPlay(ctx context.Context, p *domain.Play) error
+	// StopPlay closes one of the user's open plays; others are left alone.
+	StopPlay(ctx context.Context, id, userID string, at time.Time, endPositionMs *int64, backend string) error
+	RecentPlays(ctx context.Context, limit int) ([]*domain.Play, error)
+}

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -28,13 +29,18 @@ import (
 	"muncher/internal/db/sqlite"
 	"muncher/internal/domain"
 	"muncher/internal/events"
-	"muncher/internal/jobs"
 	"muncher/internal/images"
+	"muncher/internal/jobs"
 	"muncher/internal/library"
 	"muncher/internal/metadata"
+	"muncher/internal/playback"
+	"muncher/internal/playback/hls"
+	"muncher/internal/playback/markers"
+	"muncher/internal/playback/trickplay"
 	"muncher/internal/probe"
 	"muncher/internal/secrets"
 	"muncher/internal/setup"
+	"muncher/internal/subtitle"
 	"muncher/internal/webui"
 )
 
@@ -256,6 +262,7 @@ func (a *App) enterNormal(store db.Store) {
 	registerJobs(runner, sched, store, act, backupDir)
 
 	scanner := &library.Scanner{Store: store, Log: a.log}
+	ffprobePath, _ := probe.Find("")
 	if path, err := probe.Find(""); err != nil {
 		a.log.Warn("ffprobe not found: files are catalogued without technical details until FFmpeg is installed", "err", err)
 	} else {
@@ -271,12 +278,39 @@ func (a *App) enterNormal(store db.Store) {
 	refresher := &metadata.Refresher{Store: store, Box: a.box, Log: a.log, Bus: bus}
 	refresher.Register(runner, sched)
 	// New titles get their metadata right after the scan that found them.
+	// Playback: decisions, HLS sessions, thumbnails, markers.
+	ffmpegPath, err := findFFmpeg()
+	if err != nil {
+		a.log.Warn("ffmpeg not found: only files the browser plays as they are will work until FFmpeg is installed", "err", err)
+	}
+	sessions := &hls.Manager{FFmpeg: ffmpegPath, Root: a.paths.TranscodeDir, Log: a.log}
+	if err := sessions.CleanRoot(); err != nil {
+		a.log.Warn("cleaning the transcode folder", "err", err)
+	}
+	go sessions.Run(a.ctx)
+	pb := &playback.Service{
+		Store: store, Log: a.log, FFmpeg: ffmpegPath, FFprobe: ffprobePath, CacheDir: a.paths.CacheDir, HLS: sessions,
+		Subs:    &subtitle.Extractor{FFmpeg: ffmpegPath, CacheDir: a.paths.CacheDir},
+		Trick:   &trickplay.Generator{FFmpeg: ffmpegPath, CacheDir: a.paths.CacheDir, Store: store, Log: a.log},
+		Markers: &markers.Detector{FFmpeg: ffmpegPath, CacheDir: a.paths.CacheDir, Store: store, Log: a.log},
+	}
+	if _, err := pb.LoadSettings(a.ctx); err != nil {
+		a.log.Warn("playback settings", "err", err)
+	}
+	pb.Register(runner, sched)
+	if ffmpegPath != "" {
+		go pb.Detect(a.ctx)
+	}
+
 	libs.AfterScan = func(ctx context.Context, libraryID string, res library.Result) {
 		if res.Added+res.Changed+res.Restored == 0 {
 			return
 		}
 		if _, err := metadata.QueueLibrary(ctx, runner, metadata.LibraryPayload{LibraryID: libraryID, NewOnly: true}); err != nil {
 			a.log.Warn("could not queue a metadata refresh", "library", libraryID, "err", err)
+		}
+		if ffmpegPath != "" {
+			pb.QueueAnalysis(ctx, runner, libraryID)
 		}
 	}
 	imageHost := metadata.NewTMDb("", "", "").ImageHost()
@@ -305,7 +339,7 @@ func (a *App) enterNormal(store db.Store) {
 	a.setHandler(api.NewHandler(api.Deps{
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
-		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs,
+		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb,
 	}))
 	a.log.Info("server is ready")
 }
@@ -322,4 +356,29 @@ func (a *App) shutdown() {
 	if store != nil {
 		store.Close()
 	}
+}
+
+// findFFmpeg locates ffmpeg: MUNCHER_FFMPEG, then next to ffprobe, then PATH.
+func findFFmpeg() (string, error) {
+	if p := os.Getenv("MUNCHER_FFMPEG"); p != "" {
+		if _, err := os.Stat(p); err != nil {
+			return "", fmt.Errorf("ffmpeg at %s: %w", p, err)
+		}
+		return p, nil
+	}
+	if fp := os.Getenv("MUNCHER_FFPROBE"); fp != "" {
+		name := "ffmpeg"
+		if strings.HasSuffix(strings.ToLower(fp), ".exe") {
+			name = "ffmpeg.exe"
+		}
+		if p := filepath.Join(filepath.Dir(fp), name); fileExists(p) {
+			return p, nil
+		}
+	}
+	return exec.LookPath("ffmpeg")
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular()
 }

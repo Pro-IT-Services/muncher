@@ -139,12 +139,22 @@ var BackupTables = []Table{
 		{"source", ColText}, {"url", ColText}, {"path", ColText}, {"provider", ColText}, {"language", ColText},
 		{"width", ColInt}, {"height", ColInt}, {"is_selected", ColBool}, {"sort_order", ColInt}, {"created_at", ColInt},
 	}},
+	{Name: "markers", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"version_id", ColID}, {"kind", ColText}, {"start_ms", ColInt}, {"end_ms", ColInt},
+		{"source", ColText}, {"created_at", ColInt},
+	}},
+	{Name: "play_history", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"user_id", ColID}, {"item_id", ColID}, {"version_id", ColID}, {"device_id", ColID},
+		{"started_at", ColInt}, {"stopped_at", ColInt}, {"start_position_ms", ColInt}, {"end_position_ms", ColInt},
+		{"method", ColText}, {"transcode_reasons", ColJSON}, {"backend", ColText}, {"client", ColText}, {"ip", ColText},
+	}},
 }
 
 // NotBackedUp lists tables deliberately left out of backups.
 var NotBackedUp = map[string]string{
 	"goose_db_version": "migration bookkeeping; recreated by migrations",
 	"jobs":             "transient work queue",
+	"trickplay":        "describes thumbnails in the cache; rebuilt by the trickplay task",
 	// SQLite's full-text index and its internal tables: rebuilt from
 	// items.search_text by triggers as items are restored.
 	"items_fts":         "search index, rebuilt",

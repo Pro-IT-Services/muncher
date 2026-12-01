@@ -175,6 +175,16 @@ type LibraryPath struct {
 	Path      string
 }
 
+type Marker struct {
+	ID        uuid.UUID
+	VersionID uuid.UUID
+	Kind      string
+	StartMs   int64
+	EndMs     int64
+	Source    string
+	CreatedAt int64
+}
+
 type MediaFile struct {
 	ID           uuid.UUID
 	VersionID    uuid.UUID
@@ -253,6 +263,23 @@ type Person struct {
 	UpdatedAt int64
 }
 
+type PlayHistory struct {
+	ID               uuid.UUID
+	UserID           uuid.UUID
+	ItemID           uuid.UUID
+	VersionID        *uuid.UUID
+	DeviceID         *uuid.UUID
+	StartedAt        int64
+	StoppedAt        *int64
+	StartPositionMs  int64
+	EndPositionMs    *int64
+	Method           string
+	TranscodeReasons string
+	Backend          string
+	Client           string
+	Ip               string
+}
+
 type ScheduledTask struct {
 	Key        string
 	IntervalMs int64
@@ -272,6 +299,18 @@ type Tag struct {
 	Kind     string
 	Name     string
 	NameNorm string
+}
+
+type Trickplay struct {
+	VersionID  uuid.UUID
+	Width      int32
+	Height     int32
+	IntervalMs int64
+	TileCols   int32
+	TileRows   int32
+	ThumbCount int32
+	FileID     uuid.UUID
+	CreatedAt  int64
 }
 
 type User struct {

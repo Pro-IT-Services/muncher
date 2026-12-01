@@ -154,7 +154,7 @@ func TestScheduledTasksAPI(t *testing.T) {
 	defer stop()
 	var tasks []map[string]any
 	getJSON(t, c, "/api/v1/admin/tasks", &tasks)
-	if len(tasks) != 4 { // backup, jobs cleanup, library scan, metadata refresh
+	if len(tasks) != 6 { // backup, jobs cleanup, library scan, metadata refresh, thumbnails, markers
 		t.Fatalf("tasks: %v", tasks)
 	}
 	upd := c.do("PATCH", "/api/v1/admin/tasks/"+TaskBackup, map[string]any{"intervalMinutes": 720, "enabled": false}, 200)

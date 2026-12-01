@@ -811,6 +811,205 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Job" }
 
+  /api/v1/items/{id}/playback:
+    post:
+      summary: Start playing a movie or episode. Decides direct play, remux or transcode for this client and starts a stream when needed.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                versionId: { type: string }
+                fileId: { type: string, description: The part to play for split files; defaults to the first }
+                audioStreamId: { type: string }
+                subtitleStreamId: { type: string }
+                startMs: { type: integer, minimum: 0 }
+                profile: { $ref: "#/components/schemas/DeviceProfile" }
+                profileName: { type: string, enum: [android-tv, chrome, firefox, generic, safari], description: Used when no profile is sent }
+                maxBitrate: { type: integer, description: Bits per second; 0 for no limit }
+                maxWidth: { type: integer }
+                forceTranscode: { type: boolean }
+      responses:
+        "200":
+          description: How to play
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaybackStart" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v1/playback/stop:
+    post:
+      summary: Stop playback; ends the stream and closes the play-history entry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                playId: { type: string }
+                sessionId: { type: string }
+                positionMs: { type: integer }
+      responses:
+        "204": { description: Stopped }
+
+  /api/v1/playback/{id}/{name}:
+    get:
+      summary: "HLS stream files of a session: master.m3u8, main.m3u8, init.mp4 and c<n>.m4s"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: A playlist or an fMP4 part
+          content:
+            application/vnd.apple.mpegurl: { schema: { type: string } }
+            video/mp4: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }
+        "504": { $ref: "#/components/responses/Error" }
+
+  /api/v1/versions/{id}/trickplay/{width}/{sheet}:
+    get:
+      summary: "A sheet of seek preview thumbnails (sheet is <n>.jpg)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: width, in: path, required: true, schema: { type: integer } }
+        - { name: sheet, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: JPEG sheet
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/playback/sessions:
+    get:
+      summary: Streams running now, with how they are delivered and why (admins)
+      responses:
+        "200":
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    userId: { type: string }
+                    username: { type: string }
+                    itemId: { type: string }
+                    itemTitle: { type: string }
+                    method: { type: string, enum: [remux, transcode] }
+                    reasons: { type: array, items: { type: string } }
+                    backend: { type: string }
+                    fellBack: { type: string }
+                    running: { type: boolean }
+                    paused: { type: boolean }
+                    positionSeconds: { type: number }
+                    encodedSeconds: { type: number }
+                    createdAt: { type: string, format: date-time }
+                    lastError: { type: string }
+
+  /api/v1/admin/playback/sessions/{id}:
+    delete:
+      summary: Stop a stream (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Stopped }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/playback/history:
+    get:
+      summary: Recent plays with their delivery method and transcode reasons (admins)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses:
+        "200":
+          description: Plays, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    itemId: { type: string }
+                    itemTitle: { type: string }
+                    username: { type: string }
+                    startedAt: { type: string, format: date-time }
+                    stoppedAt: { type: string, format: date-time }
+                    endPositionMs: { type: integer }
+                    method: { type: string, enum: [direct, remux, transcode] }
+                    reasons: { type: array, items: { type: string } }
+                    backend: { type: string }
+                    client: { type: string }
+
+  /api/v1/admin/settings/playback:
+    get:
+      summary: Playback settings and the last hardware test (admins)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaybackSettingsView" }
+    put:
+      summary: Change playback settings (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlaybackSettings" }
+      responses:
+        "200":
+          description: The saved settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaybackSettingsView" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/playback/detect:
+    post:
+      summary: Test the hardware encoders again (admins)
+      responses:
+        "200":
+          description: Settings with the new test result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaybackSettingsView" }
+
+  /api/v1/admin/versions/{id}/markers/{kind}:
+    put:
+      summary: Set an intro, credits, recap or preview marker by hand (admins); never replaced by detection
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [intro, credits, recap, preview] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [startMs, endMs], properties: { startMs: { type: integer }, endMs: { type: integer } } }
+      responses:
+        "204": { description: Saved }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove a marker (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: kind, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -824,6 +1023,104 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    DeviceProfile:
+      type: object
+      description: What a client plays. Codec names are ffprobe's (h264, hevc, av1, aac, ac3 …).
+      properties:
+        name: { type: string }
+        containers: { type: array, items: { type: string } }
+        video:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              profiles: { type: array, items: { type: string } }
+              maxLevel: { type: integer }
+              maxBitDepth: { type: integer }
+              hdr: { type: array, items: { type: string } }
+              maxWidth: { type: integer }
+              maxHeight: { type: integer }
+        audio:
+          type: object
+          additionalProperties: { type: object, properties: { maxChannels: { type: integer } } }
+        hlsVideo: { type: array, items: { type: string } }
+        hlsAudio: { type: array, items: { type: string } }
+        audioTrackSwitch: { type: boolean }
+        textSubtitles: { type: boolean }
+        imageSubtitles: { type: boolean }
+
+    PlaybackStart:
+      type: object
+      properties:
+        playId: { type: string }
+        sessionId: { type: string }
+        method: { type: string, enum: [direct, remux, transcode] }
+        reasons: { type: array, items: { type: string } }
+        backend: { type: string }
+        url: { type: string, description: The file (direct) or the HLS master playlist }
+        hls: { type: boolean }
+        durationMs: { type: integer }
+        versionId: { type: string }
+        fileId: { type: string }
+        video: { type: object }
+        audio: { type: object }
+        subtitle:
+          type: object
+          properties:
+            id: { type: string }
+            mode: { type: string, enum: [vtt, embedded, burn] }
+            url: { type: string }
+        markers:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string }
+              startMs: { type: integer }
+              endMs: { type: integer }
+              source: { type: string }
+        trickplay:
+          type: object
+          properties:
+            width: { type: integer }
+            height: { type: integer }
+            intervalMs: { type: integer }
+            cols: { type: integer }
+            rows: { type: integer }
+            count: { type: integer }
+            url: { type: string, description: "{n} is the sheet number" }
+
+    PlaybackSettings:
+      type: object
+      properties:
+        hwaccel: { type: string, enum: [auto, none, nvenc, qsv, vaapi, videotoolbox] }
+        device: { type: string }
+        maxTranscodes: { type: integer, minimum: 0, maximum: 64 }
+        trickplay: { type: boolean }
+        markers: { type: boolean }
+
+    PlaybackSettingsView:
+      type: object
+      properties:
+        settings: { $ref: "#/components/schemas/PlaybackSettings" }
+        current: { type: string, description: The encoder in use now }
+        fingerprinting: { type: boolean, description: FFmpeg can find intros by audio }
+        detection:
+          type: object
+          properties:
+            ffmpeg: { type: string }
+            version: { type: string }
+            testedAt: { type: string, format: date-time }
+            backends:
+              type: array
+              items:
+                type: object
+                properties:
+                  backend: { type: string }
+                  encode: { type: boolean }
+                  decode: { type: object, additionalProperties: { type: boolean } }
+                  error: { type: string }
+
     Error:
       type: object
       required: [error]

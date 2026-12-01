@@ -128,6 +128,10 @@ func seed(t *testing.T, s db.Store) {
 		{PersonID: kate.ID, Role: "actor", Character: "Kate Austen", Order: 1},
 	}))
 	must(t, md.SetItemTags(ctx, showID, "genre", []string{"Drama", "Mystery"}))
+	must(t, s.Playback().SetMarker(ctx, &domain.Marker{VersionID: v.ID, Kind: domain.MarkerIntro, StartMs: 61_000,
+		EndMs: 112_500, Source: domain.MarkerManual}))
+	must(t, s.Playback().StartPlay(ctx, &domain.Play{UserID: owner.ID, ItemID: epID, VersionID: v.ID, DeviceID: dev.ID,
+		Method: "transcode", TranscodeReasons: `["video_codec"]`, Backend: "nvenc", Client: "Muncher Web", IP: "192.0.2.7"}))
 	coll, err := md.UpsertCollection(ctx, &domain.Collection{LibraryID: lib.ID, Title: "Lost Collection", TmdbID: "999"})
 	must(t, err)
 	must(t, md.SetItemCollections(ctx, showID, []string{coll.ID}))
@@ -200,7 +204,8 @@ func TestWriteManifest(t *testing.T) {
 	want := map[string]int64{"users": 2, "devices": 1, "auth_tokens": 2, "settings": 2, "activity_log": 2,
 		"scheduled_tasks": 2, "libraries": 1, "library_paths": 2, "items": 3, "media_versions": 1, "media_files": 1,
 		"media_streams": 2, "chapters": 1, "user_item_data": 1, "people": 2, "tags": 2, "collections": 1,
-		"item_external_ids": 2, "item_people": 2, "item_tags": 2, "collection_items": 1, "images": 2}
+		"item_external_ids": 2, "item_people": 2, "item_tags": 2, "collection_items": 1, "images": 2,
+		"markers": 1, "play_history": 1}
 	if !reflect.DeepEqual(counts, want) {
 		t.Fatalf("row counts %v, want %v", counts, want)
 	}

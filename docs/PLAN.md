@@ -166,6 +166,42 @@ Implementation notes (Phase 2):
 - Not done in Phase 2 (moved to Phase 5, the manager): OMDb and fanart.tv providers, and caching
   provider responses in `cache.db`. TMDb answers are rate-limited (20/s) and retried instead.
 
+Implementation notes (Phase 3):
+
+- `playback/decision` is a pure function of the file, the client profile and the request. It
+  returns direct play, remux (video copied, audio converted if needed) or transcode, with stable
+  reason codes that are kept in play history. Built-in profiles (Chrome, Firefox, Safari, Android
+  TV, generic) are YAML files; the web player sends what it has tested with Media Source instead.
+  The fixture matrix (`decision/testdata/matrix.golden`, 25 kinds of real-world file against
+  every profile) is the exit criterion's "fixture matrix"; a reported playback bug becomes a new
+  fixture. Picture subtitles a client cannot draw, or any picture subtitle in a stream, are burned
+  in; text subtitles are separate WebVTT tracks. Transcodes are H.264 8-bit, 1080p unless asked
+  otherwise, HDR tone mapped to SDR.
+- HLS uses fMP4 chunks that each start on a keyframe: the file's own keyframes when video is
+  copied (a keyframe index read with ffprobe, cached), keyframes forced every 6 s when
+  transcoding. FFmpeg cuts at every keyframe and keeps the source clock, so a chunk made after a
+  restart has exactly the timestamps the playlist promises. The playlist lists the whole file
+  (VOD), so any player can seek; a request far from what FFmpeg is producing restarts it there.
+  Tests check the timestamps of chunks made after seeks, for copy, software and NVENC.
+- Sessions: at most N simultaneous transcodes (default 3, remuxes do not count), FFmpeg paused
+  (SIGSTOP) when 2 minutes ahead of the viewer, stopped after 60 s without requests, deleted after
+  15 minutes. A hardware run that fails before its first chunk is retried in software and the
+  reason is shown to admins. Leftover session folders are removed at startup.
+- Hardware: NVENC, Quick Sync, VA-API and VideoToolbox command lines (golden tests), plus a test
+  encode and test decodes (H.264, HEVC 8/10-bit, AV1) per backend at startup, so the result
+  reflects the actual GPU. Tone mapping: zscale on the CPU after GPU scaling for NVENC (stock
+  FFmpeg has no CUDA tone mapping), `vpp_qsv` and `tonemap_vaapi` on Intel/AMD. Dolby Vision
+  profile 5 is decoded in software. AMF and RKMPP are not implemented yet.
+- Trickplay: 320 px thumbnails every 10 s in 10×10 JPEG sheets, keyframes only, made by a daily
+  task and after scans. Markers: chapter names first, then Chromaprint fingerprints of the first
+  10 and last 7 minutes compared across a season's episodes. Detected intros are shifted for
+  Chromaprint's look-ahead; manual markers are never replaced. Credits run to the end of the file.
+- Exit criteria: the fixture matrix passes, and software and NVENC transcodes (including HDR tone
+  mapping with burned-in subtitles) are verified on real hardware (RTX 3090, through WSL).
+  **Quick Sync and VA-API are not verified yet**: the development PC's i5-14600KF has no
+  integrated GPU, and VA-API through WSL's D3D12 bridge does not start. They need an Intel (or AMD)
+  machine; `MUNCHER_EXPECT_HW=qsv,vaapi make test` there runs the same tests on that hardware.
+
 ### 4.2 Dependency policy
 
 - Before every build: `govulncheck ./...` and `npm audit`. CI fails on known vulnerabilities.
@@ -499,7 +535,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 | 0. Foundations | Repo, CI, config, logging, `Store` with both adapters and conformance suite, migrations, jobs, events, auth, setup mode and wizard, empty web UI shell | Fresh start reaches a signed-in empty dashboard on SQLite and on PostgreSQL; backup round trip passes. **Status 2026-12-01: done.** Both criteria met and covered by automated tests (setup-to-dashboard on both backends; SQLite → PostgreSQL → SQLite backup round trip with identical data). Open: license (D3) |
 | 1. Library core | Libraries, scanner, watcher, filename parser, ffprobe, four-layer model, browse UI, direct play in the browser, resume | A movie and a TV library scan correctly; moves and unreachable drives lose nothing; direct play and resume work. **Status 2026-12-01: done.** All three criteria covered by automated tests and checked in the browser (see notes below) |
 | 2. Metadata | TMDb, OMDb, fanart, local NFO and artwork reading, people, genres, collections, images, search | Corpus libraries match at an agreed rate; manual match and locked fields work; search works on both backends. **Status 2026-12-01: done** for TMDb, NFO and local artwork; all three criteria covered by automated tests on both backends and checked in the browser against a stand-in TMDb. OMDb and fanart.tv moved to Phase 5 (see notes) |
-| 3. Playback engine | Decision function, device profiles, HLS transcoding, hardware acceleration, subtitles, trickplay, markers | Fixture matrix passes; software and at least Quick Sync, NVENC and VA-API transcodes verified on real hardware |
+| 3. Playback engine | Decision function, device profiles, HLS transcoding, hardware acceleration, subtitles, trickplay, markers | Fixture matrix passes; software and at least Quick Sync, NVENC and VA-API transcodes verified on real hardware. **Status 2026-12-01: built; fixture matrix, software and NVENC verified. Quick Sync and VA-API still need verification on Intel/AMD hardware** (see notes) |
 | 4. Household | Roles, library access, parental limits, device management, device-code sign-in, play history and stats, notifications, scheduled backups | Multi-user household scenario passes end to end |
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly |
 | 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues | Request to available loop verified against real Radarr and Sonarr instances |
