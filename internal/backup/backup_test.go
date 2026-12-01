@@ -108,6 +108,34 @@ func seed(t *testing.T, s db.Store) {
 	must(t, s.Items().RefreshAvailability(ctx, lib.ID))
 	must(t, s.UserData().Upsert(ctx, &domain.UserItemData{UserID: owner.ID, ItemID: epID, PositionMs: 123_456,
 		LastPlayedAt: &now, UpdatedAt: now}))
+
+	// Metadata: people, genres, a collection, artwork, external ids, ratings.
+	md := s.Metadata()
+	rating := 8.3
+	full, err := s.Items().Get(ctx, showID)
+	must(t, err)
+	full.Overview, full.Tagline, full.ContentRating, full.CommunityRating = "Plane crash. Island.", "Destiny", "TV-14", &rating
+	full.Status, full.OriginalLanguage, full.MatchState, full.LockedFields = "Ended", "en", domain.MatchMatched, `["overview"]`
+	full.SearchText, full.MetadataRefreshedAt, full.UpdatedAt = "lost", &now, now
+	must(t, md.UpdateItem(ctx, full))
+	must(t, md.SetExternalIDs(ctx, showID, map[string]string{"tmdb": "4607", "imdb": "tt0411008"}))
+	jack, err := md.UpsertPerson(ctx, &domain.Person{Name: "Matthew Fox", TmdbID: "1234"})
+	must(t, err)
+	kate, err := md.UpsertPerson(ctx, &domain.Person{Name: "Evangeline Lilly"}) // no TMDb id
+	must(t, err)
+	must(t, md.SetItemCredits(ctx, showID, []domain.Credit{
+		{PersonID: jack.ID, Role: "actor", Character: "Jack Shephard", Order: 0},
+		{PersonID: kate.ID, Role: "actor", Character: "Kate Austen", Order: 1},
+	}))
+	must(t, md.SetItemTags(ctx, showID, "genre", []string{"Drama", "Mystery"}))
+	coll, err := md.UpsertCollection(ctx, &domain.Collection{LibraryID: lib.ID, Title: "Lost Collection", TmdbID: "999"})
+	must(t, err)
+	must(t, md.SetItemCollections(ctx, showID, []string{coll.ID}))
+	w, hgt := 780, 1170
+	must(t, md.ReplaceItemImages(ctx, showID, "tmdb", []*domain.Image{
+		{Kind: "poster", Source: "remote", URL: "https://image.tmdb.org/t/p/w780/x.jpg", Provider: "tmdb", Language: "en", Width: &w, Height: &hgt, Selected: true},
+	}))
+	must(t, md.ReplacePersonImages(ctx, jack.ID, []*domain.Image{{Kind: "profile", Source: "remote", URL: "https://image.tmdb.org/t/p/w185/j.jpg", Provider: "tmdb"}}))
 }
 
 // readData loads an archive's rows with JSON columns parsed, for comparison.
@@ -171,7 +199,8 @@ func TestWriteManifest(t *testing.T) {
 	}
 	want := map[string]int64{"users": 2, "devices": 1, "auth_tokens": 2, "settings": 2, "activity_log": 2,
 		"scheduled_tasks": 2, "libraries": 1, "library_paths": 2, "items": 3, "media_versions": 1, "media_files": 1,
-		"media_streams": 2, "chapters": 1, "user_item_data": 1}
+		"media_streams": 2, "chapters": 1, "user_item_data": 1, "people": 2, "tags": 2, "collections": 1,
+		"item_external_ids": 2, "item_people": 2, "item_tags": 2, "collection_items": 1, "images": 2}
 	if !reflect.DeepEqual(counts, want) {
 		t.Fatalf("row counts %v, want %v", counts, want)
 	}
@@ -222,6 +251,11 @@ func TestRoundTripAcrossBackends(t *testing.T) {
 	if tok.UserID != u.ID || tok.DeviceID == "" || tok.ExpiresAt == nil {
 		t.Fatalf("restored token: %+v", tok)
 	}
+	hits, err := pg.Metadata().Search(ctx, u.ID, "los", 10)
+	must(t, err)
+	if len(hits) != 1 || hits[0].Title != "Lost" || hits[0].PosterID == "" {
+		t.Fatalf("search after restore into PostgreSQL: %+v", hits)
+	}
 	kid, err := pg.Users().GetByUsername(ctx, "kid")
 	must(t, err)
 	if !kid.Disabled || kid.MaxContentRating != "PG" {
@@ -231,6 +265,12 @@ func TestRoundTripAcrossBackends(t *testing.T) {
 	back := openSQLite(t)
 	_, err = Restore(ctx, back, p2)
 	must(t, err)
+	// The SQLite search index is rebuilt by triggers during the restore.
+	hits, err = back.Metadata().Search(ctx, u.ID, "lost", 10)
+	must(t, err)
+	if len(hits) != 1 {
+		t.Fatalf("search after restore into SQLite: %+v", hits)
+	}
 	assertSameData(t, p1, backupTo(t, back, "back-to-sqlite.zip"))
 }
 

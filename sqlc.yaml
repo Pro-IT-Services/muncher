@@ -2,7 +2,7 @@ version: "2"
 sql:
   - engine: sqlite
     schema: internal/db/migrations/sqlite
-    queries: internal/db/queries
+    queries: [internal/db/queries, internal/db/queries/sqlite]
     gen:
       go:
         package: gen
@@ -10,7 +10,7 @@ sql:
         emit_empty_slices: true
   - engine: postgresql
     schema: internal/db/migrations/postgres
-    queries: internal/db/queries
+    queries: [internal/db/queries, internal/db/queries/postgres]
     gen:
       go:
         package: gen

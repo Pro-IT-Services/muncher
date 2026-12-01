@@ -1,9 +1,30 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type ItemDetail, type MediaStream, type Version } from "../api";
+import { api, imageUrl, type Credit, type ItemDetail, type MediaStream, type Version } from "../api";
 import { Alert } from "../components";
+import { useLiveEvent } from "../events";
 import { bytes } from "../format";
-import { clock, duration, episodeCode, Grid, Poster } from "../media";
+import { clock, duration, episodeCode, Grid, Portrait, Poster } from "../media";
 import { Link, navigate } from "../router";
+import { ArtworkDialog, EditDialog, MatchDialog } from "./MetadataDialogs";
+
+const ROLE_NAMES: Record<string, string> = {
+  director: "Directed by",
+  creator: "Created by",
+  writer: "Written by",
+  composer: "Music by",
+  producer: "Produced by",
+};
+
+function crewLines(crew: Credit[]) {
+  const by = new Map<string, Credit[]>();
+  for (const c of crew) {
+    if (!ROLE_NAMES[c.role]) continue;
+    by.set(c.role, [...(by.get(c.role) ?? []), c]);
+  }
+  return ["creator", "director", "writer", "composer"]
+    .filter((r) => by.has(r))
+    .map((r) => ({ role: r, people: by.get(r)!.slice(0, 4) }));
+}
 
 const lang = (l?: string) => (l ? l.toUpperCase() : "Unknown language");
 
@@ -20,6 +41,8 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [error, setError] = useState("");
   const [versionIdx, setVersionIdx] = useState(0);
+  const [dialog, setDialog] = useState<"edit" | "match" | "art" | null>(null);
+  const [note, setNote] = useState("");
 
   const load = useCallback(() => {
     api
@@ -28,6 +51,20 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
       .catch((e) => setError(String(e.message ?? e)));
   }, [id]);
   useEffect(load, [load]);
+  // Metadata refreshes and edits elsewhere show up without a reload.
+  useLiveEvent<{ id: string }>("item.updated", (e) => {
+    if (e.id === id || e.id === item?.show?.id) load();
+  });
+
+  async function refresh() {
+    setNote("");
+    try {
+      await api.post(`/api/v1/admin/items/${id}/refresh`);
+      setNote("Fetching metadata. The page updates when it is done.");
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    }
+  }
 
   async function togglePlayed() {
     if (!item) return;
@@ -72,10 +109,21 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
       </Link>
     ) : null;
 
+  const matchable = item.kind === "movie" || item.kind === "show";
+  const crew = crewLines(item.crew ?? []);
+  const rating = item.communityRating ? `★ ${item.communityRating.toFixed(1)}` : "";
+  const posterTitle = item.kind === "episode" || item.kind === "season" ? (item.show?.title ?? item.title) : item.title;
+  const still = item.kind === "episode" && !!item.stillId;
+
   return (
     <>
-      <div className="detail">
-        <Poster title={item.kind === "episode" || item.kind === "season" ? (item.show?.title ?? item.title) : item.title} />
+      {item.backdropId && (
+        <div className="backdrop" aria-hidden>
+          <img src={imageUrl(item.backdropId)} alt="" />
+        </div>
+      )}
+      <div className={still ? "detail detail-wide" : "detail"}>
+        <Poster title={posterTitle} imageId={still ? item.stillId : item.posterId} wide={still} />
         <div className="detail-body">
           {heading && <div className="muted">{heading}</div>}
           <h1>
@@ -87,13 +135,62 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
             )}
             {item.title}
           </h1>
+          {item.originalTitle && item.originalTitle !== item.title && <div className="muted original">{item.originalTitle}</div>}
+          {item.tagline && <p className="tagline">{item.tagline}</p>}
           <div className="facts muted">
-            {[item.year, duration(item.runtimeMs), item.premiereDate, version?.label, version?.edition]
+            {[
+              item.year,
+              duration(item.runtimeMs),
+              item.contentRating,
+              rating,
+              item.kind === "show" ? item.status : item.premiereDate,
+              version?.label,
+              version?.edition,
+            ]
               .filter(Boolean)
               .join(" · ")}
             {item.userData.played && <span className="badge">Watched</span>}
           </div>
+          {(item.genres?.length ?? 0) > 0 && (
+            <div className="chips">
+              {item.genres!.map((g) => (
+                <Link key={g} to={`/library/${item.libraryId}?genre=${encodeURIComponent(g)}`} className="chip">
+                  {g}
+                </Link>
+              ))}
+            </div>
+          )}
           {item.overview && <p>{item.overview}</p>}
+          {crew.length > 0 && (
+            <dl className="credits-line">
+              {crew.map((c) => (
+                <div key={c.role}>
+                  <dt>{ROLE_NAMES[c.role]}</dt>
+                  <dd>
+                    {c.people.map((p, i) => (
+                      <span key={p.personId}>
+                        {i > 0 && ", "}
+                        <Link to={`/person/${p.personId}`}>{p.name}</Link>
+                      </span>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {(item.collections?.length ?? 0) > 0 && (
+            <div className="muted small">
+              Part of{" "}
+              {item.collections!.map((c) => (
+                <Link key={c.id} to={`/collection/${c.id}`} className="crumb">
+                  {c.title}
+                </Link>
+              ))}
+            </div>
+          )}
+          {((item.studios?.length ?? 0) > 0 || (item.networks?.length ?? 0) > 0) && (
+            <div className="muted small">{[...(item.networks ?? []), ...(item.studios ?? [])].slice(0, 4).join(" · ")}</div>
+          )}
 
           {playable && (
             <div className="actions">
@@ -126,6 +223,49 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
             </div>
           )}
           {allMissing && playable && <Alert>The file for this title is missing. It reappears when the file is back.</Alert>}
+
+          {isAdmin && (
+            <div className="admin-tools">
+              <button className="small" onClick={() => setDialog("edit")}>
+                Edit
+              </button>
+              {matchable && (
+                <button className="small" onClick={() => setDialog("match")}>
+                  {item.matchState === "unmatched" ? "Match…" : "Fix match"}
+                </button>
+              )}
+              <button className="small" onClick={() => setDialog("art")}>
+                Artwork
+              </button>
+              <button className="small" onClick={() => void refresh()}>
+                Refresh metadata
+              </button>
+              {matchable && item.matchState === "unmatched" && <span className="badge warn-badge">Not matched</span>}
+              {item.matchState === "manual" && <span className="badge muted-badge">Matched by hand</span>}
+              {(item.lockedFields?.length ?? 0) > 0 && (
+                <span className="muted small">{item.lockedFields!.length} edited field(s) kept on refresh</span>
+              )}
+            </div>
+          )}
+          <Alert kind="info">{note}</Alert>
+          {item.externalIds && (item.externalIds.tmdb || item.externalIds.imdb) && (
+            <div className="ext-links small">
+              {item.externalIds.tmdb && matchable && (
+                <a
+                  href={`https://www.themoviedb.org/${item.kind === "show" ? "tv" : "movie"}/${item.externalIds.tmdb}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  TMDb
+                </a>
+              )}
+              {item.externalIds.imdb && (
+                <a href={`https://www.imdb.com/title/${item.externalIds.imdb}/`} target="_blank" rel="noopener noreferrer">
+                  IMDb
+                </a>
+              )}
+            </div>
+          )}
 
           {playable && item.versions && item.versions.length > 1 && (
             <div className="field inline">
@@ -164,7 +304,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
                       .filter(Boolean)
                       .join(" · ")}
                     {isAdmin && f.path && <div className="muted small path">{f.path}</div>}
-                    {f.probeError && <div className="error small">Could not be analysed: {f.probeError}</div>}
+                    {(f.probeError || f.probeFailed) && <div className="error small">Could not be analysed{f.probeError ? `: ${f.probeError}` : ""}</div>}
                   </div>
                 ))}
               </dd>
@@ -172,6 +312,31 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
           )}
         </div>
       </div>
+
+      {(item.cast?.length ?? 0) > 0 && (
+        <section className="row">
+          <h2>{item.kind === "episode" ? "Cast and guests" : "Cast"}</h2>
+          <div className="row-scroll people">
+            {item.cast!.map((c) => (
+              <Link key={c.personId + (c.character ?? "")} to={`/person/${c.personId}`} className="person-link">
+                <Portrait name={c.name} imageId={c.imageId} />
+                <div className="card-title">{c.name}</div>
+                {c.character && <div className="card-sub muted">{c.character}</div>}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {dialog === "edit" && <EditDialog item={item} onClose={() => setDialog(null)} onSaved={load} />}
+      {dialog === "match" && (
+        <MatchDialog
+          item={item}
+          onClose={() => setDialog(null)}
+          onMatched={(newId) => (newId !== item.id ? navigate(`/item/${newId}`, true) : load())}
+        />
+      )}
+      {dialog === "art" && <ArtworkDialog item={item} onClose={() => setDialog(null)} onChanged={load} />}
 
       {!playable && item.children && (
         <section className="row">

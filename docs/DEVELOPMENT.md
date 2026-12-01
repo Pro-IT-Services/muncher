@@ -65,6 +65,20 @@ variables; the wizard then only asks for the owner account.
 
 Logs go to stdout and `<data dir>/logs/muncher.log` (rotated at 10 MiB, 5 kept).
 
+### Metadata without a TMDb key
+
+`cmd/fake-tmdb` is a small stand-in for the TMDb API with a fixed catalogue that matches the test
+media, and generated artwork. It is for development only and is not part of releases.
+
+```
+go build -o bin/fake-tmdb ./cmd/fake-tmdb && ./bin/fake-tmdb &
+MUNCHER_TMDB_URL=http://127.0.0.1:8999/3 MUNCHER_TMDB_IMAGE_URL=http://127.0.0.1:8999/img \
+  ./bin/muncher --data-dir /home/alice/muncher-dev-data
+```
+
+Then enter any key under Server → Metadata. With a real key (free at themoviedb.org → Settings →
+API), leave both URL variables unset. `MUNCHER_TMDB_KEY` sets the key from the environment instead.
+
 ## Test media
 
 `scripts/make-test-media.sh` builds a ~100 MB library of short generated clips with realistic names

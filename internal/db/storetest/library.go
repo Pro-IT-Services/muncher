@@ -165,7 +165,7 @@ func testCatalogue(t *testing.T, s db.Store) {
 	jsonEqual(t, gf.Probe, `{"format":{"x":1}}`)
 
 	// Browse cards and watch state.
-	top, err := s.Items().TopCards(ctx(), user.ID, tv.ID, db.SortTitle, 10, 0)
+	top, err := s.Items().TopCards(ctx(), user.ID, tv.ID, db.SortTitle, "", 10, 0)
 	must(t, err)
 	if len(top) != 1 || top[0].EpisodeCount != 2 || top[0].UnplayedCount != 2 {
 		t.Fatalf("show card: %+v", top)
@@ -173,7 +173,7 @@ func testCatalogue(t *testing.T, s db.Store) {
 	must(t, s.UserData().Upsert(ctx(), &domain.UserItemData{UserID: user.ID, ItemID: eps[0].ID, Played: true, PlayCount: 1, UpdatedAt: db.Now()}))
 	last := db.Now()
 	must(t, s.UserData().Upsert(ctx(), &domain.UserItemData{UserID: user.ID, ItemID: eps[1].ID, PositionMs: 600_000, LastPlayedAt: &last, UpdatedAt: last}))
-	top, _ = s.Items().TopCards(ctx(), user.ID, tv.ID, db.SortTitle, 10, 0)
+	top, _ = s.Items().TopCards(ctx(), user.ID, tv.ID, db.SortTitle, "", 10, 0)
 	if top[0].UnplayedCount != 1 {
 		t.Fatalf("unplayed after watching one: %+v", top[0])
 	}
@@ -196,12 +196,12 @@ func testCatalogue(t *testing.T, s db.Store) {
 	if len(recent) != 3 {
 		t.Fatalf("recently added = %d", len(recent))
 	}
-	n, _ := s.Items().CountTop(ctx(), movies.ID)
+	n, _ := s.Items().CountTop(ctx(), movies.ID, "")
 	if n != 1 {
 		t.Fatalf("CountTop = %d", n)
 	}
 	for _, sort := range []string{db.SortAdded, db.SortYear} {
-		if c, err := s.Items().TopCards(ctx(), user.ID, movies.ID, sort, 10, 0); err != nil || len(c) != 1 {
+		if c, err := s.Items().TopCards(ctx(), user.ID, movies.ID, sort, "", 10, 0); err != nil || len(c) != 1 {
 			t.Fatalf("sort %s: %v %v", sort, c, err)
 		}
 	}

@@ -23,12 +23,20 @@ func (q *Queries) CountItemChildren(ctx context.Context, parentID *uuid.UUID) (i
 }
 
 const countTopCards = `-- name: CountTopCards :one
-SELECT COUNT(*) FROM items
-WHERE library_id = $1 AND kind IN ('movie', 'show') AND available = TRUE
+SELECT COUNT(*) FROM items i
+WHERE i.library_id = $1 AND i.kind IN ('movie', 'show') AND i.available = TRUE
+  AND (CAST($2 AS TEXT) = '' OR EXISTS (
+        SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
+        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = $2))
 `
 
-func (q *Queries) CountTopCards(ctx context.Context, libraryID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countTopCards, libraryID)
+type CountTopCardsParams struct {
+	LibraryID uuid.UUID
+	Genre     string
+}
+
+func (q *Queries) CountTopCards(ctx context.Context, arg CountTopCardsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countTopCards, arg.LibraryID, arg.Genre)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -76,7 +84,7 @@ func (q *Queries) DeleteUnavailableLeaves(ctx context.Context, libraryID uuid.UU
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at FROM items WHERE id = $1
+SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text FROM items WHERE id = $1
 `
 
 func (q *Queries) GetItem(ctx context.Context, id uuid.UUID) (Item, error) {
@@ -105,12 +113,19 @@ func (q *Queries) GetItem(ctx context.Context, id uuid.UUID) (Item, error) {
 		&i.Available,
 		&i.AddedAt,
 		&i.UpdatedAt,
+		&i.Tagline,
+		&i.ContentRating,
+		&i.CommunityRating,
+		&i.Status,
+		&i.OriginalLanguage,
+		&i.MetadataRefreshedAt,
+		&i.SearchText,
 	)
 	return i, err
 }
 
 const getItemByGroupKey = `-- name: GetItemByGroupKey :one
-SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at FROM items WHERE library_id = $1 AND group_key = $2
+SELECT id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title, index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms, overview, extra, locked_fields, match_state, available, added_at, updated_at, tagline, content_rating, community_rating, status, original_language, metadata_refreshed_at, search_text FROM items WHERE library_id = $1 AND group_key = $2
 `
 
 type GetItemByGroupKeyParams struct {
@@ -144,6 +159,13 @@ func (q *Queries) GetItemByGroupKey(ctx context.Context, arg GetItemByGroupKeyPa
 		&i.Available,
 		&i.AddedAt,
 		&i.UpdatedAt,
+		&i.Tagline,
+		&i.ContentRating,
+		&i.CommunityRating,
+		&i.Status,
+		&i.OriginalLanguage,
+		&i.MetadataRefreshedAt,
+		&i.SearchText,
 	)
 	return i, err
 }
@@ -151,11 +173,11 @@ func (q *Queries) GetItemByGroupKey(ctx context.Context, arg GetItemByGroupKeyPa
 const insertItem = `-- name: InsertItem :exec
 INSERT INTO items (id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title,
                    index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms,
-                   available, added_at, updated_at)
+                   available, search_text, added_at, updated_at)
 VALUES ($1, $2, $3, $4, $5,
         $6, $7, $8, $9,
         $10, $11, $12, $13,
-        $14, $15, $16, $17, $18)
+        $14, $15, $16, $17, $18, $19)
 `
 
 type InsertItemParams struct {
@@ -175,6 +197,7 @@ type InsertItemParams struct {
 	PremiereDate      string
 	RuntimeMs         *int64
 	Available         bool
+	SearchText        string
 	AddedAt           int64
 	UpdatedAt         int64
 }
@@ -197,6 +220,7 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 		arg.PremiereDate,
 		arg.RuntimeMs,
 		arg.Available,
+		arg.SearchText,
 		arg.AddedAt,
 		arg.UpdatedAt,
 	)
@@ -213,7 +237,17 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
        (SELECT COUNT(*) FROM items e
          WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE
            AND NOT EXISTS (SELECT 1 FROM user_item_data ue
-                           WHERE ue.item_id = e.id AND ue.user_id = $1 AND ue.played = TRUE)) AS unplayed_count
+                           WHERE ue.item_id = e.id AND ue.user_id = $1 AND ue.played = TRUE)) AS unplayed_count,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
 FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = $1
 WHERE i.parent_id = $2 AND i.available = TRUE
@@ -240,6 +274,8 @@ type ListChildCardsRow struct {
 	PositionMs        int64
 	EpisodeCount      int64
 	UnplayedCount     int64
+	PosterID          string
+	BackdropID        string
 }
 
 func (q *Queries) ListChildCards(ctx context.Context, arg ListChildCardsParams) ([]ListChildCardsRow, error) {
@@ -266,6 +302,97 @@ func (q *Queries) ListChildCards(ctx context.Context, arg ListChildCardsParams) 
 			&i.PositionMs,
 			&i.EpisodeCount,
 			&i.UnplayedCount,
+			&i.PosterID,
+			&i.BackdropID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCollectionCards = `-- name: ListCollectionCards :many
+SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number, i.parent_index_number,
+       i.added_at, i.show_id,
+       COALESCE(u.played, FALSE) AS played,
+       COALESCE(u.position_ms, 0) AS position_ms,
+       (SELECT COUNT(*) FROM items e
+         WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE) AS episode_count,
+       (SELECT COUNT(*) FROM items e
+         WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE
+           AND NOT EXISTS (SELECT 1 FROM user_item_data ue
+                           WHERE ue.item_id = e.id AND ue.user_id = $1 AND ue.played = TRUE)) AS unplayed_count,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
+FROM items i
+LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = $1
+JOIN collection_items ci ON ci.item_id = i.id
+WHERE ci.collection_id = $2 AND i.available = TRUE
+ORDER BY COALESCE(i.premiere_date, ''), COALESCE(i.year, 0), i.sort_title, i.id
+`
+
+type ListCollectionCardsParams struct {
+	UserID       uuid.UUID
+	CollectionID uuid.UUID
+}
+
+type ListCollectionCardsRow struct {
+	ID                uuid.UUID
+	Kind              string
+	Title             string
+	SortTitle         string
+	Year              *int32
+	RuntimeMs         *int64
+	IndexNumber       *int32
+	ParentIndexNumber *int32
+	AddedAt           int64
+	ShowID            *uuid.UUID
+	Played            bool
+	PositionMs        int64
+	EpisodeCount      int64
+	UnplayedCount     int64
+	PosterID          string
+	BackdropID        string
+}
+
+func (q *Queries) ListCollectionCards(ctx context.Context, arg ListCollectionCardsParams) ([]ListCollectionCardsRow, error) {
+	rows, err := q.db.Query(ctx, listCollectionCards, arg.UserID, arg.CollectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCollectionCardsRow{}
+	for rows.Next() {
+		var i ListCollectionCardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Title,
+			&i.SortTitle,
+			&i.Year,
+			&i.RuntimeMs,
+			&i.IndexNumber,
+			&i.ParentIndexNumber,
+			&i.AddedAt,
+			&i.ShowID,
+			&i.Played,
+			&i.PositionMs,
+			&i.EpisodeCount,
+			&i.UnplayedCount,
+			&i.PosterID,
+			&i.BackdropID,
 		); err != nil {
 			return nil, err
 		}
@@ -280,7 +407,17 @@ func (q *Queries) ListChildCards(ctx context.Context, arg ListChildCardsParams) 
 const listContinueWatching = `-- name: ListContinueWatching :many
 SELECT i.id, i.kind, i.title, i.year, i.runtime_ms, i.index_number, i.parent_index_number, i.show_id,
        COALESCE(s.title, '') AS show_title,
-       u.position_ms, u.last_played_at
+       u.position_ms, u.last_played_at,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
 FROM user_item_data u
 JOIN items i ON i.id = u.item_id
 LEFT JOIN items s ON s.id = i.show_id
@@ -307,6 +444,8 @@ type ListContinueWatchingRow struct {
 	ShowTitle         string
 	PositionMs        int64
 	LastPlayedAt      *int64
+	PosterID          string
+	BackdropID        string
 }
 
 func (q *Queries) ListContinueWatching(ctx context.Context, arg ListContinueWatchingParams) ([]ListContinueWatchingRow, error) {
@@ -330,6 +469,97 @@ func (q *Queries) ListContinueWatching(ctx context.Context, arg ListContinueWatc
 			&i.ShowTitle,
 			&i.PositionMs,
 			&i.LastPlayedAt,
+			&i.PosterID,
+			&i.BackdropID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPersonCards = `-- name: ListPersonCards :many
+SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number, i.parent_index_number,
+       i.added_at, i.show_id,
+       COALESCE(u.played, FALSE) AS played,
+       COALESCE(u.position_ms, 0) AS position_ms,
+       (SELECT COUNT(*) FROM items e
+         WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE) AS episode_count,
+       (SELECT COUNT(*) FROM items e
+         WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE
+           AND NOT EXISTS (SELECT 1 FROM user_item_data ue
+                           WHERE ue.item_id = e.id AND ue.user_id = $1 AND ue.played = TRUE)) AS unplayed_count,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
+FROM items i
+LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = $1
+WHERE i.available = TRUE AND i.kind IN ('movie', 'show')
+  AND EXISTS (SELECT 1 FROM item_people ip WHERE ip.item_id = i.id AND ip.person_id = $2)
+ORDER BY COALESCE(i.year, 0) DESC, i.sort_title, i.id
+`
+
+type ListPersonCardsParams struct {
+	UserID   uuid.UUID
+	PersonID uuid.UUID
+}
+
+type ListPersonCardsRow struct {
+	ID                uuid.UUID
+	Kind              string
+	Title             string
+	SortTitle         string
+	Year              *int32
+	RuntimeMs         *int64
+	IndexNumber       *int32
+	ParentIndexNumber *int32
+	AddedAt           int64
+	ShowID            *uuid.UUID
+	Played            bool
+	PositionMs        int64
+	EpisodeCount      int64
+	UnplayedCount     int64
+	PosterID          string
+	BackdropID        string
+}
+
+func (q *Queries) ListPersonCards(ctx context.Context, arg ListPersonCardsParams) ([]ListPersonCardsRow, error) {
+	rows, err := q.db.Query(ctx, listPersonCards, arg.UserID, arg.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonCardsRow{}
+	for rows.Next() {
+		var i ListPersonCardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Title,
+			&i.SortTitle,
+			&i.Year,
+			&i.RuntimeMs,
+			&i.IndexNumber,
+			&i.ParentIndexNumber,
+			&i.AddedAt,
+			&i.ShowID,
+			&i.Played,
+			&i.PositionMs,
+			&i.EpisodeCount,
+			&i.UnplayedCount,
+			&i.PosterID,
+			&i.BackdropID,
 		); err != nil {
 			return nil, err
 		}
@@ -343,7 +573,17 @@ func (q *Queries) ListContinueWatching(ctx context.Context, arg ListContinueWatc
 
 const listRecentlyAdded = `-- name: ListRecentlyAdded :many
 SELECT i.id, i.kind, i.title, i.year, i.runtime_ms, i.index_number, i.parent_index_number, i.show_id,
-       i.added_at, COALESCE(s.title, '') AS show_title
+       i.added_at, COALESCE(s.title, '') AS show_title,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
 FROM items i
 LEFT JOIN items s ON s.id = i.show_id
 WHERE i.kind IN ('movie', 'episode') AND i.available = TRUE
@@ -362,6 +602,8 @@ type ListRecentlyAddedRow struct {
 	ShowID            *uuid.UUID
 	AddedAt           int64
 	ShowTitle         string
+	PosterID          string
+	BackdropID        string
 }
 
 func (q *Queries) ListRecentlyAdded(ctx context.Context, rowLimit int32) ([]ListRecentlyAddedRow, error) {
@@ -384,6 +626,8 @@ func (q *Queries) ListRecentlyAdded(ctx context.Context, rowLimit int32) ([]List
 			&i.ShowID,
 			&i.AddedAt,
 			&i.ShowTitle,
+			&i.PosterID,
+			&i.BackdropID,
 		); err != nil {
 			return nil, err
 		}
@@ -411,18 +655,33 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
        CAST(CASE CAST($2 AS TEXT)
               WHEN 'added' THEN i.added_at
               WHEN 'year' THEN COALESCE(i.year, 0)
-              ELSE 0 END AS BIGINT) AS sort_key
+              WHEN 'rating' THEN CAST(COALESCE(i.community_rating, 0) * 100 AS BIGINT)
+              ELSE 0 END AS BIGINT) AS sort_key,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
 FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = $1
 WHERE i.library_id = $3 AND i.kind IN ('movie', 'show') AND i.available = TRUE
+  AND (CAST($4 AS TEXT) = '' OR EXISTS (
+        SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
+        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = $4))
 ORDER BY sort_key DESC, i.sort_title, i.id
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListTopCardsParams struct {
 	UserID    uuid.UUID
 	Sort      string
 	LibraryID uuid.UUID
+	Genre     string
 	RowOffset int32
 	RowLimit  int32
 }
@@ -443,6 +702,8 @@ type ListTopCardsRow struct {
 	EpisodeCount      int64
 	UnplayedCount     int64
 	SortKey           int64
+	PosterID          string
+	BackdropID        string
 }
 
 // Browse cards: the item plus the caller's watch state and, for shows and
@@ -452,6 +713,7 @@ func (q *Queries) ListTopCards(ctx context.Context, arg ListTopCardsParams) ([]L
 		arg.UserID,
 		arg.Sort,
 		arg.LibraryID,
+		arg.Genre,
 		arg.RowOffset,
 		arg.RowLimit,
 	)
@@ -478,6 +740,8 @@ func (q *Queries) ListTopCards(ctx context.Context, arg ListTopCardsParams) ([]L
 			&i.EpisodeCount,
 			&i.UnplayedCount,
 			&i.SortKey,
+			&i.PosterID,
+			&i.BackdropID,
 		); err != nil {
 			return nil, err
 		}
@@ -537,8 +801,9 @@ const updateItemNaming = `-- name: UpdateItemNaming :exec
 UPDATE items
 SET title = $1, sort_title = $2, index_number = $3,
     index_number_end = $4, parent_index_number = $5,
-    year = $6, premiere_date = $7, updated_at = $8
-WHERE id = $9
+    year = $6, premiere_date = $7, search_text = $8,
+    updated_at = $9
+WHERE id = $10
 `
 
 type UpdateItemNamingParams struct {
@@ -549,6 +814,7 @@ type UpdateItemNamingParams struct {
 	ParentIndexNumber *int32
 	Year              *int32
 	PremiereDate      string
+	SearchText        string
 	UpdatedAt         int64
 	ID                uuid.UUID
 }
@@ -562,6 +828,7 @@ func (q *Queries) UpdateItemNaming(ctx context.Context, arg UpdateItemNamingPara
 		arg.ParentIndexNumber,
 		arg.Year,
 		arg.PremiereDate,
+		arg.SearchText,
 		arg.UpdatedAt,
 		arg.ID,
 	)

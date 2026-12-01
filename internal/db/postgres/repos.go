@@ -11,7 +11,12 @@ import (
 	"muncher/internal/domain"
 )
 
-type repos struct{ q *gen.Queries }
+type repos struct {
+	q   *gen.Queries
+	raw gen.DBTX // for hand-written queries (full-text search)
+}
+
+func (s *Store) rp() repos { return repos{q: s.q, raw: s.pool} }
 
 func (x repos) Settings() db.SettingsRepo { return settingsRepo(x) }
 func (x repos) Users() db.UserRepo        { return userRepo(x) }

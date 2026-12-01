@@ -29,8 +29,11 @@ import (
 	"muncher/internal/domain"
 	"muncher/internal/events"
 	"muncher/internal/jobs"
+	"muncher/internal/images"
 	"muncher/internal/library"
+	"muncher/internal/metadata"
 	"muncher/internal/probe"
+	"muncher/internal/secrets"
 	"muncher/internal/setup"
 	"muncher/internal/webui"
 )
@@ -54,6 +57,8 @@ type App struct {
 	handler atomic.Pointer[http.Handler]
 	ctx     context.Context // lives until shutdown starts
 	closing chan struct{}   // closed when shutdown starts
+
+	box *secrets.Box // encrypts stored secrets (API keys)
 
 	mu     sync.Mutex
 	store  db.Store
@@ -95,9 +100,13 @@ func Run(ctx context.Context, opts Options) error {
 			return fmt.Errorf("create %s: %w", d, err)
 		}
 	}
+	box, err := secrets.Load(dataDir)
+	if err != nil {
+		return fmt.Errorf("load the secret key: %w", err)
+	}
 	appCtx, cancelApp := context.WithCancel(ctx)
 	defer cancelApp()
-	a := &App{log: log, paths: paths, boot: boot, ctx: appCtx, closing: make(chan struct{})}
+	a := &App{log: log, paths: paths, boot: boot, ctx: appCtx, closing: make(chan struct{}), box: box}
 	log.Info("starting Muncher", "version", buildinfo.Version, "data_dir", dataDir)
 
 	var store db.Store
@@ -258,6 +267,28 @@ func (a *App) enterNormal(store db.Store) {
 	}
 	libs := &library.Service{Store: store, Runner: runner, Activity: act, Bus: bus, Log: a.log, Scanner: scanner}
 	libs.Register(runner, sched)
+
+	refresher := &metadata.Refresher{Store: store, Box: a.box, Log: a.log, Bus: bus}
+	refresher.Register(runner, sched)
+	// New titles get their metadata right after the scan that found them.
+	libs.AfterScan = func(ctx context.Context, libraryID string, res library.Result) {
+		if res.Added+res.Changed+res.Restored == 0 {
+			return
+		}
+		if _, err := metadata.QueueLibrary(ctx, runner, metadata.LibraryPayload{LibraryID: libraryID, NewOnly: true}); err != nil {
+			a.log.Warn("could not queue a metadata refresh", "library", libraryID, "err", err)
+		}
+	}
+	imageHost := metadata.NewTMDb("", "", "").ImageHost()
+	imgs := &images.Cache{Store: store, Dir: filepath.Join(a.paths.CacheDir, "images"),
+		Hosts: func() []string { return []string{imageHost} }}
+	go func() {
+		if n, err := metadata.BackfillSearchText(a.ctx, store); err != nil {
+			a.log.Warn("building the search index", "err", err)
+		} else if n > 0 {
+			a.log.Info("search index built", "items", n)
+		}
+	}()
 	watcher := &library.Watcher{Store: store, Service: libs, Log: a.log}
 	libs.PathsChanged = watcher.Reload
 	watcher.Start(a.ctx)
@@ -274,7 +305,7 @@ func (a *App) enterNormal(store db.Store) {
 	a.setHandler(api.NewHandler(api.Deps{
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
-		Closing: a.closing, BackupKind: KindBackup, Library: libs,
+		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs,
 	}))
 	a.log.Info("server is ready")
 }

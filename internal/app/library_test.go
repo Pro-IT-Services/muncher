@@ -73,7 +73,7 @@ func TestLibraryBrowseStreamResume(t *testing.T) {
 		t.Fatalf("items: %+v", page)
 	}
 	itemID := page.Items[0]["id"].(string)
-	c.do("GET", "/api/v1/libraries/"+libID+"/items?sort=rating", nil, 400)
+	c.do("GET", "/api/v1/libraries/"+libID+"/items?sort=popularity", nil, 400)
 
 	var item struct {
 		Title    string `json:"title"`

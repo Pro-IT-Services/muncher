@@ -8,7 +8,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // VideoExts are the file extensions scanned as video.
@@ -64,7 +67,6 @@ var (
 		`theatrical(?:[ .]cut)?|remastered|imax(?:[ .]edition)?|ultimate[ .](?:edition|cut)|special[ .]edition|` +
 		`final[ .]cut|criterion)\b`)
 	resolutionRE = regexp.MustCompile(`(?i)\b(2160p|1080[pi]|720p|576p|480p|4k|uhd)\b`)
-	yearRE       = regexp.MustCompile(`(?:^|[\s\(\[\.\-_])((?:19|20)\d{2})(?:[\s\)\]\.\-_,]|$)`)
 	spacesRE     = regexp.MustCompile(`\s+`)
 )
 
@@ -101,17 +103,26 @@ func cutReleaseAll(s string) string {
 	return s
 }
 
-// findYear returns the last plausible year in s that is not at the very start
-// (so "1917" and "2001 A Space Odyssey" keep their numbers as titles).
+// findYear returns the last plausible release year in s that is not at the
+// very start (so "1917" and "2001 A Space Odyssey" keep their numbers as
+// titles). Years far in the future ("Blade Runner 2049") are title words.
 func findYear(s string) (year int, start, end int, ok bool) {
-	matches := yearRE.FindAllStringSubmatchIndex(s, -1)
-	for i := len(matches) - 1; i >= 0; i-- {
-		m := matches[i]
-		if m[2] == 0 {
+	maxYear := time.Now().Year() + 2
+	isDelim := func(i int) bool {
+		if i < 0 || i >= len(s) {
+			return true
+		}
+		return strings.ContainsRune(" ()[].-_,", rune(s[i]))
+	}
+	for i := len(s) - 4; i > 0; i-- {
+		if !isDelim(i-1) || !isDelim(i+4) {
 			continue
 		}
-		y, _ := strconv.Atoi(s[m[2]:m[3]])
-		return y, m[2], m[3], true
+		y, err := strconv.Atoi(s[i : i+4])
+		if err != nil || y < 1900 || y > maxYear {
+			continue
+		}
+		return y, i, i + 4, true
 	}
 	return 0, 0, 0, false
 }
@@ -438,4 +449,49 @@ func isLetters(s string) bool {
 		}
 	}
 	return true
+}
+
+// ── search ───────────────────────────────────────────────────────────────
+
+// Fold returns text lower-cased with accents removed ("Amélie" → "amelie"),
+// keeping only letters and digits separated by single spaces.
+func Fold(s string) string {
+	decomposed := norm.NFD.String(s)
+	var b strings.Builder
+	space := false
+	for _, r := range decomposed {
+		switch {
+		case unicode.Is(unicode.Mn, r):
+			// combining accent: drop
+		case r == 'ß':
+			b.WriteString("ss")
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			if space && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			space = false
+			b.WriteRune(unicode.ToLower(r))
+		case r == '\'' || r == '’':
+		default:
+			space = true
+		}
+	}
+	return foldSpecial.Replace(b.String())
+}
+
+// Letters that do not decompose into a base letter plus accent.
+var foldSpecial = strings.NewReplacer("ø", "o", "æ", "ae", "œ", "oe", "ł", "l", "đ", "d", "ı", "i")
+
+// SearchText builds the stored search text for an item from its titles.
+func SearchText(titles ...string) string {
+	seen := map[string]bool{}
+	var parts []string
+	for _, t := range titles {
+		f := Fold(t)
+		if f != "" && !seen[f] {
+			seen[f] = true
+			parts = append(parts, f)
+		}
+	}
+	return strings.Join(parts, " ")
 }

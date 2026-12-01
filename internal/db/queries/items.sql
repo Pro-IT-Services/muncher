@@ -1,11 +1,11 @@
 -- name: InsertItem :exec
 INSERT INTO items (id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title,
                    index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms,
-                   available, added_at, updated_at)
+                   available, search_text, added_at, updated_at)
 VALUES (sqlc.arg(id), sqlc.arg(library_id), sqlc.arg(kind), sqlc.narg(parent_id), sqlc.narg(show_id),
         sqlc.arg(group_key), sqlc.arg(title), sqlc.arg(sort_title), sqlc.arg(original_title),
         sqlc.narg(index_number), sqlc.narg(index_number_end), sqlc.narg(parent_index_number), sqlc.narg(year),
-        sqlc.arg(premiere_date), sqlc.narg(runtime_ms), sqlc.arg(available), sqlc.arg(added_at), sqlc.arg(updated_at));
+        sqlc.arg(premiere_date), sqlc.narg(runtime_ms), sqlc.arg(available), sqlc.arg(search_text), sqlc.arg(added_at), sqlc.arg(updated_at));
 
 -- name: GetItem :one
 SELECT * FROM items WHERE id = sqlc.arg(id);
@@ -17,7 +17,8 @@ SELECT * FROM items WHERE library_id = sqlc.arg(library_id) AND group_key = sqlc
 UPDATE items
 SET title = sqlc.arg(title), sort_title = sqlc.arg(sort_title), index_number = sqlc.narg(index_number),
     index_number_end = sqlc.narg(index_number_end), parent_index_number = sqlc.narg(parent_index_number),
-    year = sqlc.narg(year), premiere_date = sqlc.arg(premiere_date), updated_at = sqlc.arg(updated_at)
+    year = sqlc.narg(year), premiere_date = sqlc.arg(premiere_date), search_text = sqlc.arg(search_text),
+    updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id);
 
 -- name: SetItemRuntime :exec
@@ -69,16 +70,33 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
        CAST(CASE CAST(sqlc.arg(sort) AS TEXT)
               WHEN 'added' THEN i.added_at
               WHEN 'year' THEN COALESCE(i.year, 0)
-              ELSE 0 END AS BIGINT) AS sort_key
+              WHEN 'rating' THEN CAST(COALESCE(i.community_rating, 0) * 100 AS BIGINT)
+              ELSE 0 END AS BIGINT) AS sort_key,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
 FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = sqlc.arg(user_id)
 WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show') AND i.available = TRUE
+  AND (CAST(sqlc.arg(genre) AS TEXT) = '' OR EXISTS (
+        SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
+        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = sqlc.arg(genre)))
 ORDER BY sort_key DESC, i.sort_title, i.id
 LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 
 -- name: CountTopCards :one
-SELECT COUNT(*) FROM items
-WHERE library_id = sqlc.arg(library_id) AND kind IN ('movie', 'show') AND available = TRUE;
+SELECT COUNT(*) FROM items i
+WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show') AND i.available = TRUE
+  AND (CAST(sqlc.arg(genre) AS TEXT) = '' OR EXISTS (
+        SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
+        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = sqlc.arg(genre)));
 
 -- name: ListChildCards :many
 SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number, i.parent_index_number,
@@ -90,7 +108,17 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
        (SELECT COUNT(*) FROM items e
          WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE
            AND NOT EXISTS (SELECT 1 FROM user_item_data ue
-                           WHERE ue.item_id = e.id AND ue.user_id = sqlc.arg(user_id) AND ue.played = TRUE)) AS unplayed_count
+                           WHERE ue.item_id = e.id AND ue.user_id = sqlc.arg(user_id) AND ue.played = TRUE)) AS unplayed_count,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
 FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = sqlc.arg(user_id)
 WHERE i.parent_id = sqlc.arg(parent_id) AND i.available = TRUE
@@ -99,7 +127,17 @@ ORDER BY COALESCE(i.index_number, 1000000), i.sort_title, i.id;
 -- name: ListContinueWatching :many
 SELECT i.id, i.kind, i.title, i.year, i.runtime_ms, i.index_number, i.parent_index_number, i.show_id,
        COALESCE(s.title, '') AS show_title,
-       u.position_ms, u.last_played_at
+       u.position_ms, u.last_played_at,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
 FROM user_item_data u
 JOIN items i ON i.id = u.item_id
 LEFT JOIN items s ON s.id = i.show_id
@@ -110,9 +148,73 @@ LIMIT sqlc.arg(row_limit);
 
 -- name: ListRecentlyAdded :many
 SELECT i.id, i.kind, i.title, i.year, i.runtime_ms, i.index_number, i.parent_index_number, i.show_id,
-       i.added_at, COALESCE(s.title, '') AS show_title
+       i.added_at, COALESCE(s.title, '') AS show_title,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
 FROM items i
 LEFT JOIN items s ON s.id = i.show_id
 WHERE i.kind IN ('movie', 'episode') AND i.available = TRUE
 ORDER BY i.added_at DESC, i.id DESC
 LIMIT sqlc.arg(row_limit);
+
+-- name: ListPersonCards :many
+SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number, i.parent_index_number,
+       i.added_at, i.show_id,
+       COALESCE(u.played, FALSE) AS played,
+       COALESCE(u.position_ms, 0) AS position_ms,
+       (SELECT COUNT(*) FROM items e
+         WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE) AS episode_count,
+       (SELECT COUNT(*) FROM items e
+         WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE
+           AND NOT EXISTS (SELECT 1 FROM user_item_data ue
+                           WHERE ue.item_id = e.id AND ue.user_id = sqlc.arg(user_id) AND ue.played = TRUE)) AS unplayed_count,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
+FROM items i
+LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = sqlc.arg(user_id)
+WHERE i.available = TRUE AND i.kind IN ('movie', 'show')
+  AND EXISTS (SELECT 1 FROM item_people ip WHERE ip.item_id = i.id AND ip.person_id = sqlc.arg(person_id))
+ORDER BY COALESCE(i.year, 0) DESC, i.sort_title, i.id;
+
+-- name: ListCollectionCards :many
+SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number, i.parent_index_number,
+       i.added_at, i.show_id,
+       COALESCE(u.played, FALSE) AS played,
+       COALESCE(u.position_ms, 0) AS position_ms,
+       (SELECT COUNT(*) FROM items e
+         WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE) AS episode_count,
+       (SELECT COUNT(*) FROM items e
+         WHERE e.parent_id = i.id AND e.kind = 'episode' AND e.available = TRUE
+           AND NOT EXISTS (SELECT 1 FROM user_item_data ue
+                           WHERE ue.item_id = e.id AND ue.user_id = sqlc.arg(user_id) AND ue.played = TRUE)) AS unplayed_count,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.parent_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('poster')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind IN ('backdrop', 'still')
+                      ORDER BY im.is_selected DESC, im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS backdrop_id
+FROM items i
+LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = sqlc.arg(user_id)
+JOIN collection_items ci ON ci.item_id = i.id
+WHERE ci.collection_id = sqlc.arg(collection_id) AND i.available = TRUE
+ORDER BY COALESCE(i.premiere_date, ''), COALESCE(i.year, 0), i.sort_title, i.id;

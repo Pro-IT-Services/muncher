@@ -14,8 +14,10 @@ import (
 	"muncher/internal/db"
 	"muncher/internal/domain"
 	"muncher/internal/events"
+	"muncher/internal/images"
 	"muncher/internal/jobs"
 	"muncher/internal/library"
+	"muncher/internal/metadata"
 )
 
 // SessionCookie is the browser session cookie name.
@@ -37,7 +39,9 @@ type Deps struct {
 	BackupKind string
 	// Closing is closed when the server starts shutting down; live streams end.
 	Closing <-chan struct{}
-	Library *library.Service
+	Library  *library.Service
+	Metadata *metadata.Refresher
+	Images   *images.Cache
 }
 
 type server struct{ Deps }
@@ -91,6 +95,22 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/admin/libraries/{id}/scan", s.admin(s.scanLibrary)},
 		{"POST", "/api/v1/admin/libraries/{id}/remove-missing", s.admin(s.removeMissing)},
 		{"GET", "/api/v1/admin/folders", s.admin(s.browseFolders)},
+
+		{"GET", "/api/v1/images/{id}", s.authed(s.image)},
+		{"GET", "/api/v1/search", s.authed(s.search)},
+		{"GET", "/api/v1/people/{id}", s.authed(s.person)},
+		{"GET", "/api/v1/collections/{id}", s.authed(s.collection)},
+		{"GET", "/api/v1/libraries/{id}/genres", s.authed(s.libraryGenres)},
+		{"GET", "/api/v1/admin/settings/metadata", s.admin(s.getMetadataSettings)},
+		{"PUT", "/api/v1/admin/settings/metadata", s.admin(s.putMetadataSettings)},
+		{"PATCH", "/api/v1/admin/items/{id}", s.admin(s.editItem)},
+		{"GET", "/api/v1/admin/items/{id}/match", s.admin(s.matchCandidates)},
+		{"POST", "/api/v1/admin/items/{id}/match", s.admin(s.setMatch)},
+		{"DELETE", "/api/v1/admin/items/{id}/match", s.admin(s.unmatch)},
+		{"POST", "/api/v1/admin/items/{id}/refresh", s.admin(s.refreshItem)},
+		{"GET", "/api/v1/admin/items/{id}/images", s.admin(s.itemImages)},
+		{"PUT", "/api/v1/admin/items/{id}/images/{kind}", s.admin(s.selectImage)},
+		{"POST", "/api/v1/admin/libraries/{id}/refresh-metadata", s.admin(s.refreshLibraryMetadata)},
 	}
 }
 

@@ -112,7 +112,7 @@ func (e *env) scan() Result {
 
 func (e *env) top() []*domain.ItemCard {
 	e.t.Helper()
-	cards, err := e.store.Items().TopCards(bg, e.user.ID, e.lib.ID, db.SortTitle, 100, 0)
+	cards, err := e.store.Items().TopCards(bg, e.user.ID, e.lib.ID, db.SortTitle, "", 100, 0)
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -140,3 +140,35 @@ func TestFilters(t *testing.T) {
 		t.Error("sample detection")
 	}
 }
+
+func TestFoldAndSearchText(t *testing.T) {
+	cases := map[string]string{
+		"Amélie":                  "amelie",
+		"Šťastný Žltý Ďateľ":      "stastny zlty datel",
+		"Ocean's Eleven":          "oceans eleven",
+		"Spider-Man: No Way Home": "spider man no way home",
+		"Ærøskøbing Łódź":         "aeroskobing lodz",
+		"Straße":                  "strasse",
+	}
+	for in, want := range cases {
+		if got := Fold(in); got != want {
+			t.Errorf("Fold(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := SearchText("Amélie", "Le Fabuleux Destin d'Amélie Poulain", "Amelie"); got != "amelie le fabuleux destin damelie poulain" {
+		t.Errorf("SearchText = %q", got)
+	}
+}
+
+func TestFutureYearsAreTitleWords(t *testing.T) {
+	for rel, want := range map[string]Movie{
+		"Blade.Runner.2049.2017.mkv":   {Title: "Blade Runner 2049", Year: 2017},
+		"Blade Runner 2049 (2017).mkv": {Title: "Blade Runner 2049", Year: 2017},
+		"Blade Runner 2049.mkv":        {Title: "Blade Runner 2049"},
+		"2012 (2009).mkv":              {Title: "2012", Year: 2009},
+	} {
+		if got, _ := ParseMovie(rel); got != want {
+			t.Errorf("%q: got %+v want %+v", rel, got, want)
+		}
+	}
+}
