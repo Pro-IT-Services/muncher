@@ -320,7 +320,8 @@ paths:
       summary: Movies or shows in a library, with the caller's watch state
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
-        - { name: sort, in: query, schema: { type: string, enum: [title, added, year], default: title } }
+        - { name: sort, in: query, schema: { type: string, enum: [title, added, year, rating], default: title } }
+        - { name: genre, in: query, description: Only titles with this genre, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
@@ -541,6 +542,275 @@ paths:
                       properties: { name: { type: string }, path: { type: string } }
         "422": { $ref: "#/components/responses/Error" }
 
+  /api/v1/images/{id}:
+    get:
+      summary: An artwork image (downloaded from the provider on first use)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The image
+          content:
+            image/*: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /api/v1/search:
+    get:
+      summary: Find movies, shows, episodes and people by title or name (every word matches a word start)
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 200 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+      responses:
+        "200":
+          description: Matches, best first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Card" } }
+                  people: { type: array, items: { $ref: "#/components/schemas/PersonHit" } }
+
+  /api/v1/people/{id}:
+    get:
+      summary: A person and the titles they appear in
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The person
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  birthday: { type: string }
+                  biography: { type: string }
+                  imageId: { type: string }
+                  externalIds: { type: object, additionalProperties: { type: string } }
+                  items: { type: array, items: { $ref: "#/components/schemas/Card" } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/collections/{id}:
+    get:
+      summary: A collection (film series) and its movies
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The collection
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  libraryId: { type: string }
+                  title: { type: string }
+                  overview: { type: string }
+                  posterId: { type: string }
+                  backdropId: { type: string }
+                  items: { type: array, items: { $ref: "#/components/schemas/Card" } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/libraries/{id}/genres:
+    get:
+      summary: Genres in a library with how many titles have each
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Genres
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object, properties: { name: { type: string }, items: { type: integer } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/settings/metadata:
+    get:
+      summary: Metadata settings (admins). The TMDb key is never returned.
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MetadataSettings" }
+    put:
+      summary: Change metadata settings (admins). A new TMDb key is checked with TMDb before it is stored encrypted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language, country]
+              properties:
+                language: { type: string, example: en-US }
+                country: { type: string, example: US }
+                tmdbKey: { type: string, description: "Omit to keep the stored key; an empty string removes it" }
+      responses:
+        "200":
+          description: The saved settings. A new key or language queues a full metadata refresh.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MetadataSettings" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/items/{id}:
+    patch:
+      summary: Edit metadata (admins). Edited fields are locked against refreshes; unlock releases them.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                sortTitle: { type: string }
+                originalTitle: { type: string }
+                year: { type: integer }
+                overview: { type: string }
+                tagline: { type: string }
+                contentRating: { type: string }
+                premiereDate: { type: string, description: YYYY-MM-DD }
+                genres: { type: array, items: { type: string } }
+                unlock:
+                  type: array
+                  items: { type: string, enum: [title, sortTitle, originalTitle, year, overview, tagline, contentRating, premiereDate, genres] }
+      responses:
+        "204": { description: Saved }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/items/{id}/match:
+    get:
+      summary: TMDb candidates for matching a movie or show by hand (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: q, in: query, description: Title to search; defaults to the item title, schema: { type: string } }
+        - { name: year, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: Candidates, best first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    provider: { type: string }
+                    id: { type: string }
+                    title: { type: string }
+                    originalTitle: { type: string }
+                    year: { type: integer }
+                    overview: { type: string }
+                    posterUrl: { type: string }
+                    score: { type: number }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Match a movie or show to a TMDb title (admins). The match is kept on later refreshes.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [tmdbId], properties: { tmdbId: { type: string } } }
+      responses:
+        "200":
+          description: The item id (different when the item was merged into another copy of the same title)
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove the match (admins); the item goes back to what its file names and NFO say
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The item id
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string } } }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/items/{id}/refresh:
+    post:
+      summary: Fetch metadata again (admins); seasons and episodes refresh with their show
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: The queued refresh
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+
+  /api/v1/admin/items/{id}/images:
+    get:
+      summary: All artwork known for an item (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Images
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    kind: { type: string }
+                    source: { type: string, enum: [remote, local] }
+                    language: { type: string }
+                    width: { type: integer }
+                    height: { type: integer }
+                    selected: { type: boolean }
+
+  /api/v1/admin/items/{id}/images/{kind}:
+    put:
+      summary: Choose the artwork shown for one kind such as poster or backdrop (admins); kept on refreshes
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: kind, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [imageId], properties: { imageId: { type: string } } }
+      responses:
+        "204": { description: Chosen }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/libraries/{id}/refresh-metadata:
+    post:
+      summary: Fetch metadata for a library (admins). By default only titles never refreshed or older than 30 days.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: all, in: query, schema: { type: boolean, default: false } }
+      responses:
+        "202":
+          description: The queued refresh
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -717,6 +987,33 @@ components:
         unplayedCount: { type: integer }
         lastPlayedAt: { type: string, format: date-time }
         newEpisodes: { type: integer }
+        posterId: { type: string, description: "Image id for /images/{id}" }
+        backdropId: { type: string }
+
+    PersonHit:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        imageId: { type: string }
+        credits: { type: integer }
+
+    MetadataSettings:
+      type: object
+      properties:
+        language: { type: string }
+        country: { type: string }
+        hasKey: { type: boolean }
+        keyFromEnv: { type: boolean, description: The key comes from MUNCHER_TMDB_KEY and cannot be changed here }
+
+    Credit:
+      type: object
+      properties:
+        personId: { type: string }
+        name: { type: string }
+        role: { type: string }
+        character: { type: string }
+        imageId: { type: string }
 
     UserData:
       type: object
@@ -765,6 +1062,26 @@ components:
         overview: { type: string }
         available: { type: boolean }
         addedAt: { type: string, format: date-time }
+        originalTitle: { type: string }
+        sortTitle: { type: string, description: Admins only }
+        tagline: { type: string }
+        contentRating: { type: string }
+        communityRating: { type: number }
+        status: { type: string }
+        matchState: { type: string, enum: [unmatched, matched, manual] }
+        posterId: { type: string }
+        backdropId: { type: string }
+        logoId: { type: string }
+        stillId: { type: string }
+        genres: { type: array, items: { type: string } }
+        studios: { type: array, items: { type: string } }
+        networks: { type: array, items: { type: string } }
+        cast: { type: array, items: { $ref: "#/components/schemas/Credit" } }
+        crew: { type: array, items: { $ref: "#/components/schemas/Credit" } }
+        collections: { type: array, items: { type: object, properties: { id: { type: string }, title: { type: string } } } }
+        externalIds: { type: object, additionalProperties: { type: string } }
+        lockedFields: { type: array, items: { type: string }, description: Admins only }
+        metadataRefreshedAt: { type: string, format: date-time, description: Admins only }
         show: { type: object }
         season: { type: object }
         userData: { $ref: "#/components/schemas/UserData" }
@@ -797,7 +1114,8 @@ components:
                     container: { type: string }
                     durationMs: { type: integer }
                     missing: { type: boolean }
-                    probeError: { type: string }
+                    probeError: { type: string, description: Admins only }
+                    probeFailed: { type: boolean }
                     streams: { type: array, items: { $ref: "#/components/schemas/Stream" } }
                     chapters:
                       type: array

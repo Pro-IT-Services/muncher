@@ -45,6 +45,10 @@ func Run(t *testing.T, open Opener) {
 		{"ImportRollsBack", testImportRollsBack},
 		{"Libraries", testLibraries},
 		{"Catalogue", testCatalogue},
+		{"MetadataFields", testMetadataFields},
+		{"PeopleTagsCollections", testPeopleTagsCollections},
+		{"ImagesAndCardArt", testImagesAndCardArt},
+		{"Search", testSearch},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

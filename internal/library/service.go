@@ -44,6 +44,8 @@ type Service struct {
 	Scanner  *Scanner
 	// PathsChanged is called after library folders change (the watcher reloads).
 	PathsChanged func()
+	// AfterScan is called after a successful scan (metadata for new titles).
+	AfterScan func(ctx context.Context, libraryID string, res Result)
 }
 
 // ScanPayload is the payload of a scan job.
@@ -113,6 +115,9 @@ func (s *Service) runScan(ctx context.Context, libraryID string, progress func(f
 	}
 	if s.Bus != nil {
 		s.Bus.Publish(events.Event{Type: "library.updated", Data: map[string]any{"libraryId": lib.ID, "result": res}})
+	}
+	if s.AfterScan != nil {
+		s.AfterScan(ctx, lib.ID, res)
 	}
 	return nil
 }

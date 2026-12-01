@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, type Activity, type Library } from "../api";
+import { api, type Activity, type Library, type MetadataSettings } from "../api";
 import { Alert, Field } from "../components";
 import { useLiveEvent } from "../events";
 import { relative, when } from "../format";
@@ -12,6 +12,7 @@ export function AdminPage({ isOwner, libraries }: { isOwner: boolean; libraries:
     <>
       <h1>Server</h1>
       <Libraries libraries={libraries} />
+      <MetadataPanel />
       <AdminPanels isOwner={isOwner} />
       <h2 className="section-title">Activity</h2>
       <ActivityLog />
@@ -31,6 +32,16 @@ function Libraries({ libraries }: { libraries: Library[] }) {
     try {
       await api.post(`/api/v1/admin/libraries/${l.id}/scan`);
       setNote(`Scanning ${l.name}…`);
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+
+  async function refreshMetadata(l: Library) {
+    setError("");
+    try {
+      await api.post(`/api/v1/admin/libraries/${l.id}/refresh-metadata?all=true`);
+      setNote(`Fetching metadata for ${l.name}…`);
     } catch (e) {
       setError(message(e));
     }
@@ -92,6 +103,9 @@ function Libraries({ libraries }: { libraries: Library[] }) {
             </div>
             <button className="small" onClick={() => void scan(l)}>
               Scan
+            </button>
+            <button className="small" onClick={() => void refreshMetadata(l)} title="Fetch metadata and artwork again for every title">
+              Refresh metadata
             </button>
             <button className="small" onClick={() => setEditing(l)}>
               Edit
@@ -313,6 +327,119 @@ function ActivityLog() {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+// ── metadata ─────────────────────────────────────────────────────────────
+
+function MetadataPanel() {
+  const [settings, setSettings] = useState<MetadataSettings | null>(null);
+  const [language, setLanguage] = useState("");
+  const [country, setCountry] = useState("");
+  const [key, setKey] = useState("");
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const apply = (s: MetadataSettings) => {
+    setSettings(s);
+    setLanguage(s.language);
+    setCountry(s.country);
+  };
+  useEffect(() => {
+    api
+      .get<MetadataSettings>("/api/v1/admin/settings/metadata")
+      .then(apply)
+      .catch((e) => setError(message(e)));
+  }, []);
+
+  async function save(body: Record<string, unknown>, done: string) {
+    setBusy(true);
+    setError("");
+    setNote("");
+    try {
+      apply(await api.put<MetadataSettings>("/api/v1/admin/settings/metadata", { language, country, ...body }));
+      setKey("");
+      setNote(done);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const k = key.trim();
+    void save(k ? { tmdbKey: k } : {}, k ? "Key accepted. Metadata is being fetched for every library." : "Saved.");
+  }
+
+  function removeKey() {
+    if (!confirm("Remove the TMDb key? Titles keep their current metadata; new titles only get what their files and NFO files say.")) return;
+    void save({ tmdbKey: "" }, "Key removed.");
+  }
+
+  if (!settings) return <Alert>{error}</Alert>;
+  return (
+    <section className="panel metadata-panel">
+      <div className="panel-head">
+        <h2>Metadata</h2>
+        {settings.hasKey ? <span className="badge ok-badge">TMDb connected</span> : <span className="badge warn-badge">No TMDb key</span>}
+      </div>
+      <p className="muted small">
+        Titles, descriptions, cast and artwork come from{" "}
+        <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">
+          TMDb
+        </a>
+        , NFO files next to your media, and posters or fanart in the media folders. NFO files and local artwork win over TMDb;
+        fields you edit by hand win over both. Without a key, only the files are used.
+      </p>
+      <form onSubmit={submit}>
+        <div className="grid2">
+          <Field label="Language" hint="For titles and descriptions, e.g. en-US, sk-SK, de-DE">
+            <input value={language} onChange={(e) => setLanguage(e.target.value)} required pattern="[a-z]{2}(-[A-Z]{2})?" />
+          </Field>
+          <Field label="Country" hint="For age ratings, e.g. US, SK, DE">
+            <input value={country} onChange={(e) => setCountry(e.target.value.toUpperCase())} required pattern="[A-Za-z]{2}" maxLength={2} />
+          </Field>
+        </div>
+        {settings.keyFromEnv ? (
+          <p className="muted small">The TMDb key is set on the server with MUNCHER_TMDB_KEY.</p>
+        ) : (
+          <Field
+            label={settings.hasKey ? "Replace the TMDb key" : "TMDb API key"}
+            hint={
+              <>
+                Free for personal use: create an account at themoviedb.org, then Settings → API. Paste the API key or the read
+                access token. It is checked with TMDb, stored encrypted and never shown again.
+              </>
+            }
+          >
+            <input
+              type="password"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={settings.hasKey ? "••••••••  (leave empty to keep the current key)" : ""}
+            />
+          </Field>
+        )}
+        <Alert>{error}</Alert>
+        <Alert kind="ok">{note}</Alert>
+        <div className="actions">
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? "Checking…" : "Save"}
+          </button>
+          {settings.hasKey && !settings.keyFromEnv && (
+            <button type="button" className="danger" disabled={busy} onClick={removeKey}>
+              Remove key
+            </button>
+          )}
+        </div>
+      </form>
+      <p className="muted small attribution">This product uses the TMDb API but is not endorsed or certified by TMDb.</p>
     </section>
   );
 }

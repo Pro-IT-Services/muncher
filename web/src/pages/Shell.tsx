@@ -9,11 +9,13 @@ import { ItemPage } from "./Item";
 import { Player } from "./Player";
 import { AccountPage } from "./Account";
 import { AdminPage } from "./AdminPage";
+import { CollectionPage, PersonPage, SearchBox, SearchPage } from "./Browse";
 
 export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => void }) {
   const { user } = props;
   const isAdmin = user.role === "owner" || user.role === "admin";
-  const { path } = useLocation();
+  const { path, search } = useLocation();
+  const params = new URLSearchParams(search);
   const [libraries, setLibraries] = useState<Library[]>([]);
 
   const loadLibraries = useCallback(() => {
@@ -36,8 +38,12 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
 
   let page;
   let m: Record<string, string> | null;
-  if ((m = match("/library/:id", path))) page = <LibraryPage key={m.id} id={m.id} libraries={libraries} />;
+  if ((m = match("/library/:id", path)))
+    page = <LibraryPage key={m.id} id={m.id} libraries={libraries} genre={params.get("genre") ?? ""} />;
   else if ((m = match("/item/:id", path))) page = <ItemPage key={m.id} id={m.id} isAdmin={isAdmin} />;
+  else if ((m = match("/person/:id", path))) page = <PersonPage key={m.id} id={m.id} />;
+  else if ((m = match("/collection/:id", path))) page = <CollectionPage key={m.id} id={m.id} />;
+  else if (match("/search", path)) page = <SearchPage query={params.get("q") ?? ""} />;
   else if (match("/account", path)) page = <AccountPage />;
   else if (match("/admin", path) && isAdmin) page = <AdminPage isOwner={user.role === "owner"} libraries={libraries} />;
   else page = <Home libraries={libraries} isAdmin={isAdmin} />;
@@ -59,6 +65,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
           ))}
         </nav>
         <span className="spacer" />
+        <SearchBox initial={path === "/search" ? (params.get("q") ?? "") : ""} />
         {isAdmin && (
           <Link to="/admin" className={path === "/admin" ? "nav-btn active" : "nav-btn"}>
             Server
@@ -70,7 +77,13 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
         <button onClick={() => void signOut()}>Sign out</button>
       </header>
       <main className="content">{page}</main>
-      <footer className="muted footnote">Muncher {props.info.version}</footer>
+      <footer className="muted footnote">
+        Muncher {props.info.version} · Metadata and artwork from{" "}
+        <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">
+          TMDb
+        </a>
+        . This product uses the TMDb API but is not endorsed or certified by TMDb.
+      </footer>
     </div>
   );
 }

@@ -15,10 +15,10 @@ func (x repos) Items() db.ItemRepo        { return itemRepo(x) }
 func (x repos) Media() db.MediaRepo       { return mediaRepo(x) }
 func (x repos) UserData() db.UserDataRepo { return userDataRepo(x) }
 
-func (s *Store) Libraries() db.LibraryRepo { return repos{w: s.qw, r: s.qr}.Libraries() }
-func (s *Store) Items() db.ItemRepo        { return repos{w: s.qw, r: s.qr}.Items() }
-func (s *Store) Media() db.MediaRepo       { return repos{w: s.qw, r: s.qr}.Media() }
-func (s *Store) UserData() db.UserDataRepo { return repos{w: s.qw, r: s.qr}.UserData() }
+func (s *Store) Libraries() db.LibraryRepo { return s.rp().Libraries() }
+func (s *Store) Items() db.ItemRepo        { return s.rp().Items() }
+func (s *Store) Media() db.MediaRepo       { return s.rp().Media() }
+func (s *Store) UserData() db.UserDataRepo { return s.rp().UserData() }
 
 // ── nullable helpers ─────────────────────────────────────────────────────
 
@@ -193,7 +193,9 @@ func toItem(i gen.Item) *domain.Item {
 		ParentIndexNumber: intp(i.ParentIndexNumber), Year: intp(i.Year), PremiereDate: i.PremiereDate,
 		RuntimeMs: int64p(i.RuntimeMs), Overview: i.Overview, Extra: i.Extra, LockedFields: i.LockedFields,
 		MatchState: i.MatchState, Available: i.Available != 0, AddedAt: db.FromMillis(i.AddedAt),
-		UpdatedAt: db.FromMillis(i.UpdatedAt),
+		UpdatedAt: db.FromMillis(i.UpdatedAt), Tagline: i.Tagline, ContentRating: i.ContentRating,
+		CommunityRating: floatp(i.CommunityRating), Status: i.Status, OriginalLanguage: i.OriginalLanguage,
+		MetadataRefreshedAt: tptr(i.MetadataRefreshedAt), SearchText: i.SearchText,
 	}
 }
 
@@ -203,7 +205,7 @@ func (x itemRepo) Insert(ctx context.Context, it *domain.Item) error {
 		ShowID: nstr(it.ShowID), GroupKey: it.GroupKey, Title: it.Title, SortTitle: it.SortTitle,
 		OriginalTitle: it.OriginalTitle, IndexNumber: nint(it.IndexNumber), IndexNumberEnd: nint(it.IndexNumberEnd),
 		ParentIndexNumber: nint(it.ParentIndexNumber), Year: nint(it.Year), PremiereDate: it.PremiereDate,
-		RuntimeMs: nint64(it.RuntimeMs), Available: b2i(it.Available), AddedAt: db.Millis(it.AddedAt),
+		RuntimeMs: nint64(it.RuntimeMs), Available: b2i(it.Available), SearchText: it.SearchText, AddedAt: db.Millis(it.AddedAt),
 		UpdatedAt: db.Millis(it.UpdatedAt),
 	}))
 }
@@ -228,7 +230,8 @@ func (x itemRepo) UpdateNaming(ctx context.Context, it *domain.Item) error {
 	return mapErr(x.w.UpdateItemNaming(ctx, gen.UpdateItemNamingParams{
 		Title: it.Title, SortTitle: it.SortTitle, IndexNumber: nint(it.IndexNumber),
 		IndexNumberEnd: nint(it.IndexNumberEnd), ParentIndexNumber: nint(it.ParentIndexNumber),
-		Year: nint(it.Year), PremiereDate: it.PremiereDate, UpdatedAt: db.Millis(it.UpdatedAt), ID: it.ID,
+		Year: nint(it.Year), PremiereDate: it.PremiereDate, SearchText: it.SearchText,
+		UpdatedAt: db.Millis(it.UpdatedAt), ID: it.ID,
 	}))
 }
 
@@ -278,6 +281,7 @@ type cardRow struct {
 	AddedAt                                int64
 	ShowID                                 sql.NullString
 	Played, PositionMs, Episodes, Unplayed int64
+	Poster, Backdrop                       string
 }
 
 func (c cardRow) card() *domain.ItemCard {
@@ -286,12 +290,13 @@ func (c cardRow) card() *domain.ItemCard {
 		IndexNumber: intp(c.Index), ParentIndexNumber: intp(c.ParentIndex), RuntimeMs: int64p(c.RuntimeMs),
 		AddedAt: db.FromMillis(c.AddedAt), ShowID: c.ShowID.String, Played: c.Played != 0,
 		PositionMs: c.PositionMs, EpisodeCount: c.Episodes, UnplayedCount: c.Unplayed,
+		PosterID: c.Poster, BackdropID: c.Backdrop,
 	}
 }
 
-func (x itemRepo) TopCards(ctx context.Context, userID, libraryID, sort string, limit, offset int) ([]*domain.ItemCard, error) {
+func (x itemRepo) TopCards(ctx context.Context, userID, libraryID, sort, genre string, limit, offset int) ([]*domain.ItemCard, error) {
 	rows, err := x.r.ListTopCards(ctx, gen.ListTopCardsParams{
-		UserID: userID, Sort: sort, LibraryID: libraryID, RowLimit: int64(limit), RowOffset: int64(offset),
+		UserID: userID, Sort: sort, LibraryID: libraryID, Genre: genre, RowLimit: int64(limit), RowOffset: int64(offset),
 	})
 	if err != nil {
 		return nil, mapErr(err)
@@ -299,13 +304,14 @@ func (x itemRepo) TopCards(ctx context.Context, userID, libraryID, sort string, 
 	out := make([]*domain.ItemCard, len(rows))
 	for i, r := range rows {
 		out[i] = cardRow{r.ID, r.Kind, r.Title, r.SortTitle, r.Year, r.RuntimeMs, r.IndexNumber,
-			r.ParentIndexNumber, r.AddedAt, r.ShowID, r.Played, r.PositionMs, r.EpisodeCount, r.UnplayedCount}.card()
+			r.ParentIndexNumber, r.AddedAt, r.ShowID, r.Played, r.PositionMs, r.EpisodeCount, r.UnplayedCount,
+			r.PosterID, r.BackdropID}.card()
 	}
 	return out, nil
 }
 
-func (x itemRepo) CountTop(ctx context.Context, libraryID string) (int64, error) {
-	n, err := x.r.CountTopCards(ctx, libraryID)
+func (x itemRepo) CountTop(ctx context.Context, libraryID, genre string) (int64, error) {
+	n, err := x.r.CountTopCards(ctx, gen.CountTopCardsParams{LibraryID: libraryID, Genre: genre})
 	return n, mapErr(err)
 }
 
@@ -317,7 +323,8 @@ func (x itemRepo) ChildCards(ctx context.Context, userID, parentID string) ([]*d
 	out := make([]*domain.ItemCard, len(rows))
 	for i, r := range rows {
 		out[i] = cardRow{r.ID, r.Kind, r.Title, r.SortTitle, r.Year, r.RuntimeMs, r.IndexNumber,
-			r.ParentIndexNumber, r.AddedAt, r.ShowID, r.Played, r.PositionMs, r.EpisodeCount, r.UnplayedCount}.card()
+			r.ParentIndexNumber, r.AddedAt, r.ShowID, r.Played, r.PositionMs, r.EpisodeCount, r.UnplayedCount,
+			r.PosterID, r.BackdropID}.card()
 	}
 	return out, nil
 }
@@ -333,6 +340,7 @@ func (x itemRepo) ContinueWatching(ctx context.Context, userID string, limit int
 			ID: r.ID, Kind: domain.ItemKind(r.Kind), Title: r.Title, Year: intp(r.Year), RuntimeMs: int64p(r.RuntimeMs),
 			IndexNumber: intp(r.IndexNumber), ParentIndexNumber: intp(r.ParentIndexNumber), ShowID: r.ShowID.String,
 			ShowTitle: r.ShowTitle, PositionMs: r.PositionMs, LastPlayedAt: tptr(r.LastPlayedAt),
+			PosterID: r.PosterID, BackdropID: r.BackdropID,
 		}
 	}
 	return out, nil
@@ -348,7 +356,7 @@ func (x itemRepo) RecentlyAdded(ctx context.Context, limit int) ([]*domain.ItemC
 		out[i] = &domain.ItemCard{
 			ID: r.ID, Kind: domain.ItemKind(r.Kind), Title: r.Title, Year: intp(r.Year), RuntimeMs: int64p(r.RuntimeMs),
 			IndexNumber: intp(r.IndexNumber), ParentIndexNumber: intp(r.ParentIndexNumber), ShowID: r.ShowID.String,
-			ShowTitle: r.ShowTitle, AddedAt: db.FromMillis(r.AddedAt),
+			ShowTitle: r.ShowTitle, AddedAt: db.FromMillis(r.AddedAt), PosterID: r.PosterID, BackdropID: r.BackdropID,
 		}
 	}
 	return out, nil

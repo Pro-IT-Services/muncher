@@ -284,8 +284,8 @@ func checkTarget(ctx context.Context, store db.Store, m *Manifest) error {
 		return err
 	}
 	for _, t := range tables {
-		if t == "goose_db_version" {
-			continue
+		if _, skip := db.NotBackedUp[t]; skip {
+			continue // bookkeeping and indexes that always have rows
 		}
 		n, err := store.CountRows(ctx, t)
 		if err != nil {

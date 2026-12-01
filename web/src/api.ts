@@ -31,6 +31,7 @@ export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
+  put: <T>(path: string, body: unknown) => request<T>("PUT", path, body),
   del: <T>(path: string) => request<T>("DELETE", path),
 };
 
@@ -121,7 +122,52 @@ export type Card = {
   unplayedCount?: number;
   lastPlayedAt?: string;
   newEpisodes?: number;
+  posterId?: string;
+  backdropId?: string;
 };
+
+/** URL of an artwork image served by Muncher. */
+export const imageUrl = (id: string) => `/api/v1/images/${encodeURIComponent(id)}`;
+
+export type Credit = { personId: string; name: string; role: string; character?: string; imageId?: string };
+
+export type PersonHit = { id: string; name: string; imageId?: string; credits: number };
+
+export type MetadataSettings = { language: string; country: string; hasKey: boolean; keyFromEnv: boolean };
+
+export type MatchCandidate = {
+  provider: string;
+  id: string;
+  title: string;
+  originalTitle?: string;
+  year?: number;
+  overview?: string;
+  posterUrl?: string;
+  score: number;
+};
+
+export type ItemImage = {
+  id: string;
+  kind: string;
+  source: "remote" | "local";
+  language?: string;
+  width?: number;
+  height?: number;
+  selected: boolean;
+};
+
+export const EDITABLE_FIELDS = [
+  "title",
+  "sortTitle",
+  "originalTitle",
+  "year",
+  "overview",
+  "tagline",
+  "contentRating",
+  "premiereDate",
+  "genres",
+] as const;
+export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
 export type MediaStream = {
   id: string;
@@ -154,6 +200,7 @@ export type MediaFile = {
   durationMs?: number;
   missing: boolean;
   probeError?: string;
+  probeFailed?: boolean;
   streams: MediaStream[];
   chapters: { startMs: number; endMs: number; title?: string }[];
 };
@@ -193,6 +240,27 @@ export type ItemDetail = {
   versions?: Version[];
   children?: Card[];
   nextUp?: Card;
+
+  originalTitle?: string;
+  sortTitle?: string;
+  tagline?: string;
+  contentRating?: string;
+  communityRating?: number;
+  status?: string;
+  matchState?: "unmatched" | "matched" | "manual";
+  posterId?: string;
+  backdropId?: string;
+  logoId?: string;
+  stillId?: string;
+  genres?: string[];
+  studios?: string[];
+  networks?: string[];
+  cast?: Credit[];
+  crew?: Credit[];
+  collections?: { id: string; title: string }[];
+  externalIds?: Record<string, string>;
+  lockedFields?: EditableField[];
+  metadataRefreshedAt?: string;
 };
 
 export type DatabaseConfig =

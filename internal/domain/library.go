@@ -80,6 +80,14 @@ type Item struct {
 	Available         bool // at least one file present
 	AddedAt           time.Time
 	UpdatedAt         time.Time
+
+	Tagline             string
+	ContentRating       string
+	CommunityRating     *float64 // 0-10
+	Status              string   // shows: Returning Series, Ended …
+	OriginalLanguage    string
+	MetadataRefreshedAt *time.Time
+	SearchText          string // maintained by the server
 }
 
 // ItemCard is an item as shown in lists, with the viewer's watch state.
@@ -100,6 +108,8 @@ type ItemCard struct {
 	EpisodeCount      int64 // shows and seasons
 	UnplayedCount     int64 // shows and seasons
 	LastPlayedAt      *time.Time
+	PosterID          string // image id; falls back to the season's or show's poster
+	BackdropID        string // image id; backdrop or episode still, else the show's
 }
 
 // Version is one edition or quality of an item (theatrical cut, 4K remux).

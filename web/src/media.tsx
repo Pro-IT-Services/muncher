@@ -1,4 +1,5 @@
-import type { Card } from "./api";
+import { useState } from "react";
+import { imageUrl, type Card } from "./api";
 import { Link } from "./router";
 
 /** "1 h 52 min" */
@@ -24,15 +25,16 @@ export function episodeCode(season?: number, episode?: number): string {
   return `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`;
 }
 
-// Artwork arrives with metadata in Phase 2; until then each title gets a
-// stable colour pair derived from its name.
+// Titles without artwork get a stable colour pair derived from their name;
+// the same placeholder shows while artwork loads or if it fails.
 function hue(s: string): number {
   let h = 0;
   for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return h % 360;
 }
 
-export function Poster({ title, wide = false }: { title: string; wide?: boolean }) {
+export function Poster({ title, wide = false, imageId }: { title: string; wide?: boolean; imageId?: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
   const h = hue(title);
   const initials = title
     .replace(/^(the|a|an)\s+/i, "")
@@ -50,6 +52,31 @@ export function Poster({ title, wide = false }: { title: string; wide?: boolean 
       aria-hidden
     >
       <span>{initials}</span>
+      {imageId && failed !== imageId && (
+        <img src={imageUrl(imageId)} alt="" loading="lazy" decoding="async" onError={() => setFailed(imageId)} />
+      )}
+    </div>
+  );
+}
+
+/** A round portrait for cast and people. */
+export function Portrait({ name, imageId }: { name: string; imageId?: string }) {
+  const [failed, setFailed] = useState(false);
+  const h = hue(name);
+  const initials = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+  return (
+    <div
+      className="portrait"
+      style={{ background: `linear-gradient(145deg, hsl(${h} 30% 30%), hsl(${(h + 40) % 360} 35% 16%))` }}
+      aria-hidden
+    >
+      <span>{initials}</span>
+      {imageId && !failed && <img src={imageUrl(imageId)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />}
     </div>
   );
 }
@@ -75,7 +102,7 @@ export function MediaCard({ card, wide = false }: { card: Card; wide?: boolean }
   return (
     <Link to={href(card)} className="card-link" title={title}>
       <div className="card-art">
-        <Poster title={title} wide={wide} />
+        <Poster title={title} wide={wide} imageId={wide ? card.backdropId : card.posterId} />
         {card.played && (
           <span className="watched" title="Watched">
             ✓

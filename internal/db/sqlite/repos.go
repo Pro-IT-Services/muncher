@@ -13,9 +13,12 @@ import (
 // repos routes writes to w and reads to r. Inside a transaction both are the
 // transaction's queries.
 type repos struct {
-	w *gen.Queries
-	r *gen.Queries
+	w   *gen.Queries
+	r   *gen.Queries
+	raw queryer // for hand-written queries (full-text search)
 }
+
+func (s *Store) rp() repos { return repos{w: s.qw, r: s.qr, raw: s.r} }
 
 func (x repos) Settings() db.SettingsRepo { return settingsRepo(x) }
 func (x repos) Users() db.UserRepo        { return userRepo(x) }

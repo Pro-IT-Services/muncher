@@ -78,7 +78,9 @@ var BackupTables = []Table{
 		{"index_number", ColInt}, {"index_number_end", ColInt}, {"parent_index_number", ColInt}, {"year", ColInt},
 		{"premiere_date", ColText}, {"runtime_ms", ColInt}, {"overview", ColText}, {"extra", ColJSON},
 		{"locked_fields", ColJSON}, {"match_state", ColText}, {"available", ColBool}, {"added_at", ColInt},
-		{"updated_at", ColInt},
+		{"updated_at", ColInt}, {"tagline", ColText}, {"content_rating", ColText}, {"community_rating", ColFloat},
+		{"status", ColText}, {"original_language", ColText}, {"metadata_refreshed_at", ColInt},
+		{"search_text", ColText},
 	}},
 	{Name: "media_versions", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"item_id", ColID}, {"version_key", ColText}, {"edition", ColText}, {"label", ColText},
@@ -107,12 +109,50 @@ var BackupTables = []Table{
 		{"user_id", ColID}, {"item_id", ColID}, {"played", ColBool}, {"play_count", ColInt},
 		{"position_ms", ColInt}, {"last_played_at", ColInt}, {"is_favorite", ColBool}, {"updated_at", ColInt},
 	}},
+	// Metadata. Ordered so that PostgreSQL's immediate foreign-key checks
+	// pass: people, tags and collections before the tables that link to them.
+	{Name: "people", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"name", ColText}, {"name_norm", ColText}, {"tmdb_id", ColText}, {"imdb_id", ColText},
+		{"birthday", ColText}, {"biography", ColText}, {"created_at", ColInt}, {"updated_at", ColInt},
+	}},
+	{Name: "tags", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"kind", ColText}, {"name", ColText}, {"name_norm", ColText},
+	}},
+	{Name: "collections", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"library_id", ColID}, {"title", ColText}, {"sort_title", ColText}, {"overview", ColText},
+		{"tmdb_id", ColText}, {"created_at", ColInt}, {"updated_at", ColInt},
+	}},
+	{Name: "item_external_ids", OrderBy: "item_id, provider", Columns: []Column{
+		{"item_id", ColID}, {"provider", ColText}, {"external_id", ColText},
+	}},
+	{Name: "item_people", OrderBy: "item_id, person_id, role", Columns: []Column{
+		{"item_id", ColID}, {"person_id", ColID}, {"role", ColText}, {"character", ColText}, {"sort_order", ColInt},
+	}},
+	{Name: "item_tags", OrderBy: "item_id, tag_id", Columns: []Column{
+		{"item_id", ColID}, {"tag_id", ColID},
+	}},
+	{Name: "collection_items", OrderBy: "collection_id, item_id", Columns: []Column{
+		{"collection_id", ColID}, {"item_id", ColID},
+	}},
+	{Name: "images", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"item_id", ColID}, {"person_id", ColID}, {"collection_id", ColID}, {"kind", ColText},
+		{"source", ColText}, {"url", ColText}, {"path", ColText}, {"provider", ColText}, {"language", ColText},
+		{"width", ColInt}, {"height", ColInt}, {"is_selected", ColBool}, {"sort_order", ColInt}, {"created_at", ColInt},
+	}},
 }
 
 // NotBackedUp lists tables deliberately left out of backups.
 var NotBackedUp = map[string]string{
 	"goose_db_version": "migration bookkeeping; recreated by migrations",
 	"jobs":             "transient work queue",
+	// SQLite's full-text index and its internal tables: rebuilt from
+	// items.search_text by triggers as items are restored.
+	"items_fts":         "search index, rebuilt",
+	"items_fts_data":    "search index, rebuilt",
+	"items_fts_idx":     "search index, rebuilt",
+	"items_fts_content": "search index, rebuilt",
+	"items_fts_docsize": "search index, rebuilt",
+	"items_fts_config":  "search index, rebuilt",
 }
 
 // TableByName finds a backup table description.

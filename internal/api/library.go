@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -51,6 +52,8 @@ type cardJSON struct {
 	UnplayedCount     int64      `json:"unplayedCount,omitempty"`
 	LastPlayedAt      *time.Time `json:"lastPlayedAt,omitempty"`
 	NewEpisodes       int        `json:"newEpisodes,omitempty"` // recently added, grouped by show
+	PosterID          string     `json:"posterId,omitempty"`
+	BackdropID        string     `json:"backdropId,omitempty"`
 }
 
 func toCard(c *domain.ItemCard) cardJSON {
@@ -58,7 +61,7 @@ func toCard(c *domain.ItemCard) cardJSON {
 		ID: c.ID, Kind: string(c.Kind), Title: c.Title, Year: c.Year, IndexNumber: c.IndexNumber,
 		ParentIndexNumber: c.ParentIndexNumber, RuntimeMs: c.RuntimeMs, AddedAt: c.AddedAt, ShowID: c.ShowID,
 		ShowTitle: c.ShowTitle, Played: c.Played, PositionMs: c.PositionMs, EpisodeCount: c.EpisodeCount,
-		UnplayedCount: c.UnplayedCount, LastPlayedAt: c.LastPlayedAt,
+		UnplayedCount: c.UnplayedCount, LastPlayedAt: c.LastPlayedAt, PosterID: c.PosterID, BackdropID: c.BackdropID,
 	}
 }
 
@@ -248,9 +251,9 @@ func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
 	switch sortBy {
 	case "", db.SortTitle:
 		sortBy = db.SortTitle
-	case db.SortAdded, db.SortYear:
+	case db.SortAdded, db.SortYear, db.SortRating:
 	default:
-		writeError(w, http.StatusBadRequest, "bad_request", "sort must be title, added or year")
+		writeError(w, http.StatusBadRequest, "bad_request", "sort must be title, added, year or rating")
 		return
 	}
 	limit, ok := queryLimit(w, r, 100, 500)
@@ -262,12 +265,13 @@ func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
 		offset = 0
 	}
 	user := principal(r).User.ID
-	cards, err := s.Store.Items().TopCards(r.Context(), user, id, sortBy, limit, offset)
+	genre := q.Get("genre")
+	cards, err := s.Store.Items().TopCards(r.Context(), user, id, sortBy, genre, limit, offset)
 	if err != nil {
 		s.internalError(w, "list items", err)
 		return
 	}
-	total, err := s.Store.Items().CountTop(r.Context(), id)
+	total, err := s.Store.Items().CountTop(r.Context(), id, genre)
 	if err != nil {
 		s.internalError(w, "count items", err)
 		return
@@ -296,7 +300,8 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 				out[i].NewEpisodes++
 				continue
 			}
-			card := cardJSON{ID: c.ShowID, Kind: string(domain.ItemShow), Title: c.ShowTitle, AddedAt: c.AddedAt, NewEpisodes: 1}
+			card := cardJSON{ID: c.ShowID, Kind: string(domain.ItemShow), Title: c.ShowTitle, AddedAt: c.AddedAt, NewEpisodes: 1,
+				PosterID: c.PosterID, BackdropID: c.BackdropID}
 			byShow[c.ShowID] = len(out)
 			out = append(out, card)
 			continue
@@ -341,16 +346,17 @@ type streamJSON struct {
 }
 
 type fileJSON struct {
-	ID         string        `json:"id"`
-	Part       int           `json:"part"`
-	Path       string        `json:"path,omitempty"` // admins only
-	Size       int64         `json:"size"`
-	Container  string        `json:"container"`
-	DurationMs *int64        `json:"durationMs,omitempty"`
-	Missing    bool          `json:"missing"`
-	ProbeError string        `json:"probeError,omitempty"`
-	Streams    []streamJSON  `json:"streams"`
-	Chapters   []chapterJSON `json:"chapters"`
+	ID          string        `json:"id"`
+	Part        int           `json:"part"`
+	Path        string        `json:"path,omitempty"` // admins only
+	Size        int64         `json:"size"`
+	Container   string        `json:"container"`
+	DurationMs  *int64        `json:"durationMs,omitempty"`
+	Missing     bool          `json:"missing"`
+	ProbeError  string        `json:"probeError,omitempty"` // admins only (may contain paths)
+	ProbeFailed bool          `json:"probeFailed,omitempty"`
+	Streams     []streamJSON  `json:"streams"`
+	Chapters    []chapterJSON `json:"chapters"`
 }
 
 type chapterJSON struct {
@@ -399,6 +405,10 @@ func (s *server) itemDetail(w http.ResponseWriter, r *http.Request) {
 		if season, err := s.Store.Items().Get(ctx, it.ParentID); err == nil {
 			out["season"] = map[string]any{"id": season.ID, "title": season.Title, "indexNumber": season.IndexNumber}
 		}
+	}
+	if err := s.metadataJSON(ctx, it, admin, out); err != nil {
+		s.internalError(w, "item metadata", err)
+		return
 	}
 	ud, err := s.Store.UserData().Get(ctx, p.User.ID, it.ID)
 	switch {
@@ -451,9 +461,9 @@ func (s *server) versionsJSON(r *http.Request, itemID string, admin bool) ([]ver
 		}
 		for _, f := range files {
 			fj := fileJSON{ID: f.ID, Part: f.PartIndex, Size: f.Size, Container: f.Container, DurationMs: f.DurationMs,
-				Missing: f.MissingSince != nil, ProbeError: f.ProbeError, Streams: []streamJSON{}, Chapters: []chapterJSON{}}
+				Missing: f.MissingSince != nil, ProbeFailed: f.ProbeError != "", Streams: []streamJSON{}, Chapters: []chapterJSON{}}
 			if admin {
-				fj.Path = f.Path
+				fj.Path, fj.ProbeError = f.Path, f.ProbeError
 			}
 			streams, err := s.Store.Media().ListStreams(ctx, f.ID)
 			if err != nil {
@@ -572,13 +582,23 @@ func (s *server) safeFile(r *http.Request, id string) (string, *domain.MediaFile
 	if f.MissingSince != nil {
 		return "", nil, db.ErrNotFound
 	}
-	lib, err := s.Store.Libraries().Get(r.Context(), f.LibraryID)
+	real, err := s.resolveInLibrary(r, f.LibraryID, f.Path)
 	if err != nil {
 		return "", nil, err
 	}
-	real, err := filepath.EvalSymlinks(f.Path)
+	return real, f, nil
+}
+
+// resolveInLibrary resolves symlinks in p and checks that the real path lies
+// inside one of the library's (also resolved) folders.
+func (s *server) resolveInLibrary(r *http.Request, libraryID, p string) (string, error) {
+	lib, err := s.Store.Libraries().Get(r.Context(), libraryID)
 	if err != nil {
-		return "", nil, db.ErrNotFound
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", db.ErrNotFound
 	}
 	for _, root := range lib.Paths {
 		rr, err := filepath.EvalSymlinks(root)
@@ -586,10 +606,10 @@ func (s *server) safeFile(r *http.Request, id string) (string, *domain.MediaFile
 			continue
 		}
 		if real == rr || strings.HasPrefix(real, strings.TrimSuffix(rr, string(filepath.Separator))+string(filepath.Separator)) {
-			return real, f, nil
+			return real, nil
 		}
 	}
-	return "", nil, errors.New("file outside its library folders")
+	return "", errors.New("path outside its library folders")
 }
 
 // streamFile sends a media file with HTTP range support (direct play).
@@ -641,17 +661,35 @@ func (s *server) subtitleVTT(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
 		return
 	}
-	// The subtitle must sit next to its video, inside the same folder.
+	// The subtitle must sit next to its video, and its real path (symlinks
+	// resolved) must lie inside the library's folders.
 	if filepath.Dir(st.ExternalPath) != filepath.Dir(f.Path) {
 		writeError(w, http.StatusForbidden, "forbidden", "subtitle not allowed")
 		return
 	}
-	info, err := os.Stat(st.ExternalPath)
-	if err != nil || info.Size() > 20<<20 {
+	real, err := s.resolveInLibrary(r, f.LibraryID, st.ExternalPath)
+	if errors.Is(err, db.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
 		return
 	}
-	data, err := os.ReadFile(st.ExternalPath)
+	if err != nil {
+		s.Log.Warn("refused subtitle outside library", "stream", st.ID, "err", err)
+		writeError(w, http.StatusForbidden, "forbidden", "subtitle not allowed")
+		return
+	}
+	// Open once and check the opened file, so it cannot be swapped in between.
+	fh, err := os.Open(real)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
+		return
+	}
+	defer fh.Close()
+	info, err := fh.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 20<<20 {
+		writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(fh, 20<<20))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
 		return

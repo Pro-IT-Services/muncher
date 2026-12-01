@@ -136,18 +136,18 @@ func (s *Store) InTx(ctx context.Context, fn func(db.Repos) error) error {
 	if err != nil {
 		return err
 	}
-	if err := fn(repos{q: s.q.WithTx(tx)}); err != nil {
+	if err := fn(repos{q: s.q.WithTx(tx), raw: tx}); err != nil {
 		_ = tx.Rollback(ctx)
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-func (s *Store) Settings() db.SettingsRepo { return repos{q: s.q}.Settings() }
-func (s *Store) Users() db.UserRepo        { return repos{q: s.q}.Users() }
-func (s *Store) Devices() db.DeviceRepo    { return repos{q: s.q}.Devices() }
-func (s *Store) Tokens() db.TokenRepo      { return repos{q: s.q}.Tokens() }
-func (s *Store) Activity() db.ActivityRepo { return repos{q: s.q}.Activity() }
+func (s *Store) Settings() db.SettingsRepo { return s.rp().Settings() }
+func (s *Store) Users() db.UserRepo        { return s.rp().Users() }
+func (s *Store) Devices() db.DeviceRepo    { return s.rp().Devices() }
+func (s *Store) Tokens() db.TokenRepo      { return s.rp().Tokens() }
+func (s *Store) Activity() db.ActivityRepo { return s.rp().Activity() }
 
 func mapErr(err error) error {
 	if err == nil {

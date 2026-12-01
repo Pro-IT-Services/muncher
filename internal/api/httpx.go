@@ -11,6 +11,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+
+	"muncher/internal/metadata"
 )
 
 const maxJSONBody = 1 << 20 // 1 MiB
@@ -131,7 +133,7 @@ func Common(log *slog.Logger, next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; "+
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: "+providerImages+"; "+
 			"media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "+
 			"frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
@@ -146,6 +148,9 @@ func Common(log *slog.Logger, next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r)
 	})
 }
+
+// providerImages may be shown directly (posters of match candidates).
+var providerImages = metadata.ImageOrigin()
 
 func sameOrigin(origin string, r *http.Request) bool {
 	scheme := "http://"

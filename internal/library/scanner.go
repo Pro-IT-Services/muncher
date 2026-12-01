@@ -441,6 +441,7 @@ func ensureItem(ctx context.Context, r db.Repos, lib *domain.Library, id identit
 		if it.SortTitle == "" {
 			it.SortTitle = naming.SortTitle(it.Title)
 		}
+		it.SearchText = naming.SearchText(it.Title)
 		return it, r.Items().Insert(ctx, it)
 	}
 	if id.kind == domain.ItemMovie {

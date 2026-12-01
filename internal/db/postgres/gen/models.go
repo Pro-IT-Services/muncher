@@ -41,6 +41,22 @@ type Chapter struct {
 	Title   string
 }
 
+type Collection struct {
+	ID        uuid.UUID
+	LibraryID uuid.UUID
+	Title     string
+	SortTitle string
+	Overview  string
+	TmdbID    string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+type CollectionItem struct {
+	CollectionID uuid.UUID
+	ItemID       uuid.UUID
+}
+
 type Device struct {
 	ID             uuid.UUID
 	UserID         uuid.UUID
@@ -54,29 +70,73 @@ type Device struct {
 	LastIp         string
 }
 
+type Image struct {
+	ID           uuid.UUID
+	ItemID       *uuid.UUID
+	PersonID     *uuid.UUID
+	CollectionID *uuid.UUID
+	Kind         string
+	Source       string
+	Url          string
+	Path         string
+	Provider     string
+	Language     string
+	Width        *int32
+	Height       *int32
+	IsSelected   bool
+	SortOrder    int32
+	CreatedAt    int64
+}
+
 type Item struct {
-	ID                uuid.UUID
-	LibraryID         uuid.UUID
-	Kind              string
-	ParentID          *uuid.UUID
-	ShowID            *uuid.UUID
-	GroupKey          string
-	Title             string
-	SortTitle         string
-	OriginalTitle     string
-	IndexNumber       *int32
-	IndexNumberEnd    *int32
-	ParentIndexNumber *int32
-	Year              *int32
-	PremiereDate      string
-	RuntimeMs         *int64
-	Overview          string
-	Extra             string
-	LockedFields      string
-	MatchState        string
-	Available         bool
-	AddedAt           int64
-	UpdatedAt         int64
+	ID                  uuid.UUID
+	LibraryID           uuid.UUID
+	Kind                string
+	ParentID            *uuid.UUID
+	ShowID              *uuid.UUID
+	GroupKey            string
+	Title               string
+	SortTitle           string
+	OriginalTitle       string
+	IndexNumber         *int32
+	IndexNumberEnd      *int32
+	ParentIndexNumber   *int32
+	Year                *int32
+	PremiereDate        string
+	RuntimeMs           *int64
+	Overview            string
+	Extra               string
+	LockedFields        string
+	MatchState          string
+	Available           bool
+	AddedAt             int64
+	UpdatedAt           int64
+	Tagline             string
+	ContentRating       string
+	CommunityRating     *float64
+	Status              string
+	OriginalLanguage    string
+	MetadataRefreshedAt *int64
+	SearchText          string
+}
+
+type ItemExternalID struct {
+	ItemID     uuid.UUID
+	Provider   string
+	ExternalID string
+}
+
+type ItemPerson struct {
+	ItemID    uuid.UUID
+	PersonID  uuid.UUID
+	Role      string
+	Character string
+	SortOrder int32
+}
+
+type ItemTag struct {
+	ItemID uuid.UUID
+	TagID  uuid.UUID
 }
 
 type Job struct {
@@ -181,6 +241,18 @@ type MediaVersion struct {
 	CreatedAt  int64
 }
 
+type Person struct {
+	ID        uuid.UUID
+	Name      string
+	NameNorm  string
+	TmdbID    *string
+	ImdbID    string
+	Birthday  string
+	Biography string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
 type ScheduledTask struct {
 	Key        string
 	IntervalMs int64
@@ -193,6 +265,13 @@ type Setting struct {
 	Key       string
 	Value     string
 	UpdatedAt int64
+}
+
+type Tag struct {
+	ID       uuid.UUID
+	Kind     string
+	Name     string
+	NameNorm string
 }
 
 type User struct {

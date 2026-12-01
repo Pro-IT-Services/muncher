@@ -69,6 +69,67 @@ type Repos interface {
 	Items() ItemRepo
 	Media() MediaRepo
 	UserData() UserDataRepo
+	Metadata() MetadataRepo
+}
+
+// MetadataRepo stores descriptive metadata, people, tags, collections and
+// images, and answers searches.
+type MetadataRepo interface {
+	// UpdateItem stores every descriptive field, the lock list, match state,
+	// search text and refresh time.
+	UpdateItem(ctx context.Context, it *domain.Item) error
+	SetSearchText(ctx context.Context, itemID, text string) error
+	ItemsMissingSearchText(ctx context.Context, limit int) ([]*domain.Item, error)
+	// ItemsNeedingRefresh lists movies and shows never refreshed or refreshed before.
+	ItemsNeedingRefresh(ctx context.Context, libraryID string, before time.Time, limit int) ([]string, error)
+	Children(ctx context.Context, parentID string) ([]*domain.Item, error)
+	ShowEpisodes(ctx context.Context, showID string) ([]*domain.Item, error)
+
+	// SetExternalIDs replaces an item's ids (provider → id).
+	SetExternalIDs(ctx context.Context, itemID string, ids map[string]string) error
+	ExternalIDs(ctx context.Context, itemID string) (map[string]string, error)
+	// FindByExternalID finds another item of the same kind in the library with the id.
+	FindByExternalID(ctx context.Context, libraryID string, kind domain.ItemKind, provider, id, excludeItemID string) (string, error)
+
+	// UpsertPerson finds a person by TMDb id (or, without one, by name) and
+	// creates or updates them. The returned person has its id set.
+	UpsertPerson(ctx context.Context, p *domain.Person) (*domain.Person, error)
+	GetPerson(ctx context.Context, id string) (*domain.Person, error)
+	SetItemCredits(ctx context.Context, itemID string, credits []domain.Credit) error
+	ItemCredits(ctx context.Context, itemID string) ([]domain.Credit, error)
+	DeleteOrphanPeople(ctx context.Context) (int64, error)
+	SearchPeople(ctx context.Context, query string, limit int) ([]domain.PersonHit, error)
+	PersonCards(ctx context.Context, userID, personID string) ([]*domain.ItemCard, error)
+
+	SetItemTags(ctx context.Context, itemID, kind string, names []string) error
+	ItemTags(ctx context.Context, itemID string) ([]domain.Tag, error)
+	LibraryGenres(ctx context.Context, libraryID string) ([]domain.GenreCount, error)
+
+	// UpsertCollection finds a collection by library and TMDb id, creating or updating it.
+	UpsertCollection(ctx context.Context, c *domain.Collection) (*domain.Collection, error)
+	GetCollection(ctx context.Context, id string) (*domain.Collection, error)
+	SetItemCollections(ctx context.Context, itemID string, collectionIDs []string) error
+	ItemCollections(ctx context.Context, itemID string) ([]*domain.Collection, error)
+	CollectionCards(ctx context.Context, userID, collectionID string) ([]*domain.ItemCard, error)
+	DeleteEmptyCollections(ctx context.Context) (int64, error)
+
+	// ReplaceItemImages swaps the images one provider supplied for an item.
+	ReplaceItemImages(ctx context.Context, itemID, provider string, images []*domain.Image) error
+	ReplacePersonImages(ctx context.Context, personID string, images []*domain.Image) error
+	ReplaceCollectionImages(ctx context.Context, collectionID string, images []*domain.Image) error
+	GetImage(ctx context.Context, id string) (*domain.Image, error)
+	ItemImages(ctx context.Context, itemID string) ([]*domain.Image, error)
+	PersonImages(ctx context.Context, personID string) ([]*domain.Image, error)
+	CollectionImages(ctx context.Context, collectionID string) ([]*domain.Image, error)
+	// SelectImage makes imageID the chosen image of its kind for the item.
+	SelectImage(ctx context.Context, itemID, kind, imageID string) error
+	SetImagePath(ctx context.Context, id, path string) error
+	// MoveVersions gives every version of one item to another (merging duplicates).
+	MoveVersions(ctx context.Context, fromItemID, toItemID string) error
+
+	// Search finds available movies, shows and episodes whose title words
+	// start with every word of query, best matches first.
+	Search(ctx context.Context, userID, query string, limit int) ([]*domain.ItemCard, error)
 }
 
 // LibraryRepo stores libraries and their folders.
@@ -86,9 +147,10 @@ type LibraryRepo interface {
 
 // Sort orders for browsing.
 const (
-	SortTitle = "title"
-	SortAdded = "added"
-	SortYear  = "year"
+	SortTitle  = "title"
+	SortAdded  = "added"
+	SortYear   = "year"
+	SortRating = "rating"
 )
 
 // ItemRepo stores the catalogue.
@@ -107,8 +169,8 @@ type ItemRepo interface {
 	// shows left empty. Only ever called on an explicit admin request.
 	DeleteUnavailable(ctx context.Context, libraryID string) (int64, error)
 
-	TopCards(ctx context.Context, userID, libraryID, sort string, limit, offset int) ([]*domain.ItemCard, error)
-	CountTop(ctx context.Context, libraryID string) (int64, error)
+	TopCards(ctx context.Context, userID, libraryID, sort, genre string, limit, offset int) ([]*domain.ItemCard, error)
+	CountTop(ctx context.Context, libraryID, genre string) (int64, error)
 	ChildCards(ctx context.Context, userID, parentID string) ([]*domain.ItemCard, error)
 	ContinueWatching(ctx context.Context, userID string, limit int) ([]*domain.ItemCard, error)
 	RecentlyAdded(ctx context.Context, limit int) ([]*domain.ItemCard, error)

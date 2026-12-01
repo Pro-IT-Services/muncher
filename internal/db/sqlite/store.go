@@ -165,18 +165,18 @@ func (s *Store) InTx(ctx context.Context, fn func(db.Repos) error) error {
 		return err
 	}
 	q := s.qw.WithTx(tx)
-	if err := fn(repos{w: q, r: q}); err != nil {
+	if err := fn(repos{w: q, r: q, raw: tx}); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	return tx.Commit()
 }
 
-func (s *Store) Settings() db.SettingsRepo { return repos{w: s.qw, r: s.qr}.Settings() }
-func (s *Store) Users() db.UserRepo        { return repos{w: s.qw, r: s.qr}.Users() }
-func (s *Store) Devices() db.DeviceRepo    { return repos{w: s.qw, r: s.qr}.Devices() }
-func (s *Store) Tokens() db.TokenRepo      { return repos{w: s.qw, r: s.qr}.Tokens() }
-func (s *Store) Activity() db.ActivityRepo { return repos{w: s.qw, r: s.qr}.Activity() }
+func (s *Store) Settings() db.SettingsRepo { return s.rp().Settings() }
+func (s *Store) Users() db.UserRepo        { return s.rp().Users() }
+func (s *Store) Devices() db.DeviceRepo    { return s.rp().Devices() }
+func (s *Store) Tokens() db.TokenRepo      { return s.rp().Tokens() }
+func (s *Store) Activity() db.ActivityRepo { return s.rp().Activity() }
 
 // mapErr converts driver errors into db sentinel errors.
 func mapErr(err error) error {

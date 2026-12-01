@@ -41,6 +41,22 @@ type Chapter struct {
 	Title   string
 }
 
+type Collection struct {
+	ID        string
+	LibraryID string
+	Title     string
+	SortTitle string
+	Overview  string
+	TmdbID    string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+type CollectionItem struct {
+	CollectionID string
+	ItemID       string
+}
+
 type Device struct {
 	ID             string
 	UserID         string
@@ -54,29 +70,78 @@ type Device struct {
 	LastIp         string
 }
 
+type Image struct {
+	ID           string
+	ItemID       sql.NullString
+	PersonID     sql.NullString
+	CollectionID sql.NullString
+	Kind         string
+	Source       string
+	Url          string
+	Path         string
+	Provider     string
+	Language     string
+	Width        sql.NullInt64
+	Height       sql.NullInt64
+	IsSelected   int64
+	SortOrder    int64
+	CreatedAt    int64
+}
+
 type Item struct {
-	ID                string
-	LibraryID         string
-	Kind              string
-	ParentID          sql.NullString
-	ShowID            sql.NullString
-	GroupKey          string
-	Title             string
-	SortTitle         string
-	OriginalTitle     string
-	IndexNumber       sql.NullInt64
-	IndexNumberEnd    sql.NullInt64
-	ParentIndexNumber sql.NullInt64
-	Year              sql.NullInt64
-	PremiereDate      string
-	RuntimeMs         sql.NullInt64
-	Overview          string
-	Extra             string
-	LockedFields      string
-	MatchState        string
-	Available         int64
-	AddedAt           int64
-	UpdatedAt         int64
+	ID                  string
+	LibraryID           string
+	Kind                string
+	ParentID            sql.NullString
+	ShowID              sql.NullString
+	GroupKey            string
+	Title               string
+	SortTitle           string
+	OriginalTitle       string
+	IndexNumber         sql.NullInt64
+	IndexNumberEnd      sql.NullInt64
+	ParentIndexNumber   sql.NullInt64
+	Year                sql.NullInt64
+	PremiereDate        string
+	RuntimeMs           sql.NullInt64
+	Overview            string
+	Extra               string
+	LockedFields        string
+	MatchState          string
+	Available           int64
+	AddedAt             int64
+	UpdatedAt           int64
+	Tagline             string
+	ContentRating       string
+	CommunityRating     sql.NullFloat64
+	Status              string
+	OriginalLanguage    string
+	MetadataRefreshedAt sql.NullInt64
+	SearchText          string
+}
+
+type ItemExternalID struct {
+	ItemID     string
+	Provider   string
+	ExternalID string
+}
+
+type ItemPerson struct {
+	ItemID    string
+	PersonID  string
+	Role      string
+	Character string
+	SortOrder int64
+}
+
+type ItemTag struct {
+	ItemID string
+	TagID  string
+}
+
+type ItemsFt struct {
+	ItemID     string
+	SearchText string
 }
 
 type Job struct {
@@ -181,6 +246,18 @@ type MediaVersion struct {
 	CreatedAt  int64
 }
 
+type Person struct {
+	ID        string
+	Name      string
+	NameNorm  string
+	TmdbID    sql.NullString
+	ImdbID    string
+	Birthday  string
+	Biography string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
 type ScheduledTask struct {
 	Key        string
 	IntervalMs int64
@@ -193,6 +270,13 @@ type Setting struct {
 	Key       string
 	Value     string
 	UpdatedAt int64
+}
+
+type Tag struct {
+	ID       string
+	Kind     string
+	Name     string
+	NameNorm string
 }
 
 type User struct {

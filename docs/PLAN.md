@@ -139,6 +139,33 @@ Implementation notes (Phase 1):
 - Deleting a library deletes its watch history (warned in the UI). Keeping history across library
   re-creation needs external ids (Phase 2, section 6.4).
 
+Implementation notes (Phase 2):
+
+- Precedence per field: hand edits (locked fields) > NFO > TMDb. Local artwork (`poster.jpg`,
+  `<name>-fanart.jpg`, `season01-poster.jpg`, `<episode>-thumb.jpg` …) beats provider artwork; an
+  admin's artwork choice survives refreshes. Without a TMDb key only files and NFO are used.
+- Matching scores folded-title similarity, year (exact +25, ±1 +12, else −25) and popularity.
+  Accepted at 80 with a year; without a year only an exact title with a margin of 8 over the
+  runner-up. Anything less stays unmatched rather than guessed ("Halloween" has three films).
+  Country hints such as "The Office (US)" filter shows by origin country. The corpus test (22
+  real-world movie names plus shows) matches 100 % with no wrong matches; that is the agreed rate.
+- A manual match is stored as `match_state = manual` and never changed automatically; "Remove
+  match" resets the item to what its file name and NFO say.
+- Two items that turn out to be the same TMDb film are merged: the older survives, the newer one's
+  versions and everyone's watch state move to it.
+- New titles get metadata right after the scan that found them; a show with new episodes is
+  refreshed too. Everything is refreshed weekly if older than 30 days, and fully when the key,
+  language or country changes.
+- Remote artwork is downloaded on first view into `<cache>/images`, only from the TMDb image host,
+  only if it is really an image, at most 15 MB. Local artwork is served only from inside the library
+  folders (symlinks resolved).
+- The TMDb key is checked with TMDb before it is stored, stored encrypted (AES-GCM with
+  `<data dir>/secret.key`) and never returned by the API. `MUNCHER_TMDB_KEY` overrides it.
+- Search: SQLite FTS5 and a PostgreSQL GIN index over accent-folded titles; every word matches a word
+  start ("bla run" finds Blade Runner, "amelie" finds Amélie). People are searched by name.
+- Not done in Phase 2 (moved to Phase 5, the manager): OMDb and fanart.tv providers, and caching
+  provider responses in `cache.db`. TMDb answers are rate-limited (20/s) and retried instead.
+
 ### 4.2 Dependency policy
 
 - Before every build: `govulncheck ./...` and `npm audit`. CI fails on known vulnerabilities.
@@ -471,7 +498,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 |---|---|---|
 | 0. Foundations | Repo, CI, config, logging, `Store` with both adapters and conformance suite, migrations, jobs, events, auth, setup mode and wizard, empty web UI shell | Fresh start reaches a signed-in empty dashboard on SQLite and on PostgreSQL; backup round trip passes. **Status 2026-12-01: done.** Both criteria met and covered by automated tests (setup-to-dashboard on both backends; SQLite → PostgreSQL → SQLite backup round trip with identical data). Open: license (D3) |
 | 1. Library core | Libraries, scanner, watcher, filename parser, ffprobe, four-layer model, browse UI, direct play in the browser, resume | A movie and a TV library scan correctly; moves and unreachable drives lose nothing; direct play and resume work. **Status 2026-12-01: done.** All three criteria covered by automated tests and checked in the browser (see notes below) |
-| 2. Metadata | TMDb, OMDb, fanart, local NFO and artwork reading, people, genres, collections, images, search | Corpus libraries match at an agreed rate; manual match and locked fields work; search works on both backends |
+| 2. Metadata | TMDb, OMDb, fanart, local NFO and artwork reading, people, genres, collections, images, search | Corpus libraries match at an agreed rate; manual match and locked fields work; search works on both backends. **Status 2026-12-01: done** for TMDb, NFO and local artwork; all three criteria covered by automated tests on both backends and checked in the browser against a stand-in TMDb. OMDb and fanart.tv moved to Phase 5 (see notes) |
 | 3. Playback engine | Decision function, device profiles, HLS transcoding, hardware acceleration, subtitles, trickplay, markers | Fixture matrix passes; software and at least Quick Sync, NVENC and VA-API transcodes verified on real hardware |
 | 4. Household | Roles, library access, parental limits, device management, device-code sign-in, play history and stats, notifications, scheduled backups | Multi-user household scenario passes end to end |
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly |

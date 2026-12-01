@@ -12,8 +12,8 @@ import (
 func (x repos) Jobs() db.JobRepo   { return jobRepo(x) }
 func (x repos) Tasks() db.TaskRepo { return taskRepo(x) }
 
-func (s *Store) Jobs() db.JobRepo   { return repos{q: s.q}.Jobs() }
-func (s *Store) Tasks() db.TaskRepo { return repos{q: s.q}.Tasks() }
+func (s *Store) Jobs() db.JobRepo   { return s.rp().Jobs() }
+func (s *Store) Tasks() db.TaskRepo { return s.rp().Tasks() }
 
 type jobRepo repos
 
