@@ -52,6 +52,6 @@ export function App() {
     case "login":
       return <Login info={state.info} notice={state.notice} onSignedIn={() => void load()} />;
     case "ready":
-      return <Shell info={state.info} user={state.user} onSignedOut={() => void load()} />;
+      return <Shell info={state.info} user={state.user} onSignedOut={() => void load()} onUserChanged={() => void load()} />;
   }
 }

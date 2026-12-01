@@ -33,6 +33,7 @@ import (
 	"muncher/internal/jobs"
 	"muncher/internal/library"
 	"muncher/internal/metadata"
+	"muncher/internal/notify"
 	"muncher/internal/playback"
 	"muncher/internal/playback/hls"
 	"muncher/internal/playback/markers"
@@ -275,7 +276,14 @@ func (a *App) enterNormal(store db.Store) {
 	libs := &library.Service{Store: store, Runner: runner, Activity: act, Bus: bus, Log: a.log, Scanner: scanner}
 	libs.Register(runner, sched)
 
+	notifier := &notify.Service{Store: store, Bus: bus, Log: a.log}
+	go notifier.Run(a.ctx)
 	refresher := &metadata.Refresher{Store: store, Box: a.box, Log: a.log, Bus: bus}
+	refresher.Announce = func(ctx context.Context, libraryID string, since time.Time) {
+		if err := notifier.NewTitles(ctx, libraryID, since); err != nil {
+			a.log.Warn("notifying about new titles", "err", err)
+		}
+	}
 	refresher.Register(runner, sched)
 	// New titles get their metadata right after the scan that found them.
 	// Playback: decisions, HLS sessions, thumbnails, markers.
@@ -302,11 +310,24 @@ func (a *App) enterNormal(store db.Store) {
 		go pb.Detect(a.ctx)
 	}
 
+	go func() {
+		if n, err := backfillContentAges(a.ctx, store); err != nil {
+			a.log.Warn("working out content ages", "err", err)
+		} else if n > 0 {
+			a.log.Info("content ages worked out", "items", n)
+		}
+	}()
+
 	libs.AfterScan = func(ctx context.Context, libraryID string, res library.Result) {
 		if res.Added+res.Changed+res.Restored == 0 {
 			return
 		}
-		if _, err := metadata.QueueLibrary(ctx, runner, metadata.LibraryPayload{LibraryID: libraryID, NewOnly: true}); err != nil {
+		p := metadata.LibraryPayload{LibraryID: libraryID, NewOnly: true}
+		if res.Added > 0 {
+			started := res.Started
+			p.NotifySince = &started
+		}
+		if _, err := metadata.QueueLibrary(ctx, runner, p); err != nil {
 			a.log.Warn("could not queue a metadata refresh", "library", libraryID, "err", err)
 		}
 		if ffmpegPath != "" {
@@ -381,4 +402,25 @@ func findFFmpeg() (string, error) {
 func fileExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.Mode().IsRegular()
+}
+
+// backfillContentAges works out the minimum age of items rated before ages
+// were kept (or rated in a format understood only since).
+func backfillContentAges(ctx context.Context, store db.Store) (int, error) {
+	n, after := 0, ""
+	for {
+		items, err := store.Metadata().ItemsMissingContentAge(ctx, after, 500)
+		if err != nil || len(items) == 0 {
+			return n, err
+		}
+		for _, it := range items {
+			after = it.ID
+			if age := db.ContentAge(it.ContentRating); age != nil {
+				if err := store.Metadata().SetContentAge(ctx, it.ID, age); err != nil {
+					return n, err
+				}
+				n++
+			}
+		}
+	}
 }

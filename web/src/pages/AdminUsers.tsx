@@ -1,0 +1,401 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { api, type Library } from "../api";
+import { Alert, Field } from "../components";
+import { relative } from "../format";
+import { Link } from "../router";
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+type AdminUser = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: "owner" | "admin" | "user" | "child";
+  disabled: boolean;
+  allLibraries: boolean;
+  libraryIds: string[];
+  maxAge: number | null;
+  maxContentRating?: string;
+  blockUnrated: boolean;
+  lastLoginAt?: string;
+  devices: number;
+};
+type AgeLimit = { age: number; label: string };
+
+const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", user: "Adult", child: "Child" };
+
+export function PeoplePanel({ libraries, me }: { libraries: Library[]; me: { id: string; role: string } }) {
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [limits, setLimits] = useState<AgeLimit[]>([]);
+  const [editing, setEditing] = useState<AdminUser | "new" | null>(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    api
+      .get<{ users: AdminUser[]; ageLimits: AgeLimit[] }>("/api/v1/admin/users")
+      .then((r) => {
+        setUsers(r.users);
+        setLimits(r.ageLimits);
+      })
+      .catch((e) => setError(message(e)));
+  }, []);
+  useEffect(load, [load]);
+
+  const libName = (id: string) => libraries.find((l) => l.id === id)?.name ?? "?";
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>People</h2>
+        <button className="small primary" onClick={() => setEditing("new")}>
+          Add person
+        </button>
+      </div>
+      <Alert>{error}</Alert>
+      <ul className="list">
+        {(users ?? []).map((u) => (
+          <li key={u.id}>
+            <div className="grow">
+              <strong>{u.displayName || u.username}</strong>
+              <span className={u.role === "child" ? "badge" : "badge muted-badge"}>{ROLE[u.role]}</span>
+              {u.disabled && <span className="badge warn-badge">Disabled</span>}
+              <div className="muted small">
+                {u.role === "owner" || u.role === "admin"
+                  ? "Sees everything"
+                  : [
+                      u.allLibraries ? "All libraries" : u.libraryIds.map(libName).join(", ") || "No libraries",
+                      u.maxAge !== null ? `up to ${u.maxContentRating || `age ${u.maxAge}`}` : "",
+                      u.maxAge !== null && u.blockUnrated ? "no unrated titles" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                {" · "}
+                {u.lastLoginAt ? `last signed in ${relative(u.lastLoginAt)}` : "never signed in"}
+                {u.devices > 0 ? ` · ${u.devices} device${u.devices > 1 ? "s" : ""}` : ""}
+              </div>
+            </div>
+            <button className="small" onClick={() => setEditing(u)}>
+              Edit
+            </button>
+          </li>
+        ))}
+      </ul>
+      {editing && (
+        <UserDialog
+          user={editing === "new" ? null : editing}
+          me={me}
+          libraries={libraries}
+          limits={limits}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            load();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function UserDialog(props: {
+  user: AdminUser | null;
+  me: { id: string; role: string };
+  libraries: Library[];
+  limits: AgeLimit[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const u = props.user;
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState(u?.displayName ?? "");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState(u?.role ?? "user");
+  const [disabled, setDisabled] = useState(u?.disabled ?? false);
+  const [allLibraries, setAllLibraries] = useState(u?.allLibraries ?? true);
+  const [libraryIds, setLibraryIds] = useState<string[]>(u?.libraryIds ?? []);
+  const [maxAge, setMaxAge] = useState<string>(u?.maxAge != null ? String(u.maxAge) : role === "child" ? "10" : "");
+  const [blockUnrated, setBlockUnrated] = useState(u?.blockUnrated ?? role === "child");
+  const [devices, setDevices] = useState<{ id: string; name: string; client: string; lastSeenAt: string }[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const isOwner = props.me.role === "owner";
+  const self = u?.id === props.me.id;
+  const admin = role === "owner" || role === "admin";
+  const lockedRole = u?.role === "owner" || self || (u?.role === "admin" && !isOwner);
+
+  useEffect(() => {
+    if (u) {
+      api
+        .get<typeof devices>(`/api/v1/admin/users/${u.id}/devices`)
+        .then(setDevices)
+        .catch(() => undefined);
+    }
+  }, [u]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const body: Record<string, unknown> = {
+      displayName,
+      allLibraries,
+      libraryIds: allLibraries ? [] : libraryIds,
+      maxAge: maxAge === "" ? null : Number(maxAge),
+      blockUnrated,
+    };
+    if (!lockedRole) body.role = role;
+    if (u && !self && u.role !== "owner") body.disabled = disabled;
+    if (password) body.password = password;
+    try {
+      if (u) await api.patch(`/api/v1/admin/users/${u.id}`, body);
+      else await api.post("/api/v1/admin/users", { ...body, username, password });
+      props.onSaved();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!u || !confirm(`Delete ${u.username}? Their watch history and devices go with them. This cannot be undone.`)) return;
+    try {
+      await api.del(`/api/v1/admin/users/${u.id}`);
+      props.onSaved();
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+
+  async function signOut(id: string) {
+    await api.del(`/api/v1/admin/users/${u!.id}/devices/${id}`).catch((e) => setError(message(e)));
+    setDevices(devices.filter((d) => d.id !== id));
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={props.onClose}>
+      <form className="card modal modal-wide" onSubmit={submit} onClick={(e) => e.stopPropagation()} aria-label="Person">
+        <h2>{u ? `Edit ${u.username}` : "Add a person"}</h2>
+        <div className="grid2">
+          {!u && (
+            <Field label="Username" hint="Used to sign in">
+              <input value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="off" />
+            </Field>
+          )}
+          <Field label="Display name">
+            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={100} />
+          </Field>
+          <Field label={u ? "New password" : "Password"} hint={u ? "Leave empty to keep it. Setting one signs them out everywhere." : "At least 10 characters"}>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required={!u} minLength={10} />
+          </Field>
+          <Field label="Kind of account">
+            <select
+              value={role}
+              disabled={lockedRole}
+              onChange={(e) => {
+                const r = e.target.value as AdminUser["role"];
+                setRole(r);
+                if (r === "child" && !u) {
+                  setMaxAge("10");
+                  setBlockUnrated(true);
+                }
+              }}
+            >
+              {u?.role === "owner" && <option value="owner">Owner</option>}
+              {(isOwner || u?.role === "admin") && <option value="admin">Admin: manages the server</option>}
+              <option value="user">Adult</option>
+              <option value="child">Child</option>
+            </select>
+          </Field>
+        </div>
+
+        {admin ? (
+          <p className="muted small">Admins see every library without limits.</p>
+        ) : (
+          <>
+            <h3 className="subhead">Libraries</h3>
+            <label className="check">
+              <input type="checkbox" checked={allLibraries} onChange={(e) => setAllLibraries(e.target.checked)} /> All libraries, including ones
+              added later
+            </label>
+            {!allLibraries &&
+              props.libraries.map((l) => (
+                <label key={l.id} className="check indent">
+                  <input
+                    type="checkbox"
+                    checked={libraryIds.includes(l.id)}
+                    onChange={(e) => setLibraryIds(e.target.checked ? [...libraryIds, l.id] : libraryIds.filter((x) => x !== l.id))}
+                  />{" "}
+                  {l.name}
+                </label>
+              ))}
+            <h3 className="subhead">Age limit</h3>
+            <div className="grid2">
+              <Field label="Titles rated for">
+                <select value={maxAge} onChange={(e) => setMaxAge(e.target.value)}>
+                  <option value="">Any age (no limit)</option>
+                  {props.limits.map((l) => (
+                    <option key={l.age} value={String(l.age)}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            {maxAge !== "" && (
+              <label className="check">
+                <input type="checkbox" checked={blockUnrated} onChange={(e) => setBlockUnrated(e.target.checked)} /> Also hide titles without a
+                rating
+              </label>
+            )}
+          </>
+        )}
+
+        {u && !self && u.role !== "owner" && (
+          <label className="check">
+            <input type="checkbox" checked={disabled} onChange={(e) => setDisabled(e.target.checked)} /> Disabled: cannot sign in, and is signed
+            out everywhere
+          </label>
+        )}
+
+        {devices.length > 0 && (
+          <>
+            <h3 className="subhead">Devices</h3>
+            <ul className="list compact">
+              {devices.map((d) => (
+                <li key={d.id}>
+                  <span className="grow">
+                    {d.name} <span className="muted small">· {d.client} · {relative(d.lastSeenAt)}</span>
+                  </span>
+                  <button type="button" className="small" onClick={() => void signOut(d.id)}>
+                    Sign out
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        <Alert>{error}</Alert>
+        <div className="actions">
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? "Saving…" : u ? "Save" : "Add"}
+          </button>
+          <button type="button" onClick={props.onClose}>
+            Cancel
+          </button>
+          <span className="spacer" />
+          {u && !self && u.role !== "owner" && (
+            <button type="button" className="danger" onClick={() => void remove()}>
+              Delete
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ── statistics ───────────────────────────────────────────────────────────
+
+type Stats = {
+  days: number;
+  plays: number;
+  hours: number;
+  methods: Record<string, number>;
+  reasons: Record<string, number>;
+  byDay: { date: string; plays: number }[];
+  topTitles: { id: string; name: string; plays: number; hours: number }[];
+  users: { id: string; name: string; plays: number; hours: number }[];
+};
+
+const METHOD: Record<string, string> = { direct: "Direct play", remux: "Direct stream", transcode: "Converted" };
+
+export function StatsPanel() {
+  const [days, setDays] = useState(30);
+  const [s, setS] = useState<Stats | null>(null);
+  useEffect(() => {
+    api
+      .get<Stats>(`/api/v1/admin/stats?days=${days}`)
+      .then(setS)
+      .catch(() => undefined);
+  }, [days]);
+  if (!s) return null;
+  const peak = Math.max(1, ...s.byDay.map((d) => d.plays));
+  const total = Math.max(1, s.plays);
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Statistics</h2>
+        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">
+          <option value={7}>Last 7 days</option>
+          <option value={30}>Last 30 days</option>
+          <option value={90}>Last 90 days</option>
+          <option value={365}>Last year</option>
+        </select>
+      </div>
+      <div className="stat-row">
+        <div>
+          <div className="stat-big">{s.plays}</div>
+          <div className="muted small">plays</div>
+        </div>
+        <div>
+          <div className="stat-big">{s.hours}</div>
+          <div className="muted small">hours watched</div>
+        </div>
+        <div className="grow">
+          {["direct", "remux", "transcode"].map((m) => (
+            <div key={m} className="bar-line">
+              <span className="small">{METHOD[m]}</span>
+              <div className="bar">
+                <div style={{ width: `${((s.methods[m] ?? 0) / total) * 100}%` }} className={`bar-${m}`} />
+              </div>
+              <span className="small muted">{s.methods[m] ?? 0}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="spark" aria-label="Plays per day">
+        {s.byDay.map((d) => (
+          <div key={d.date} title={`${d.date}: ${d.plays}`} style={{ height: `${(d.plays / peak) * 100}%` }} />
+        ))}
+      </div>
+      <div className="grid2 stat-lists">
+        <div>
+          <h3 className="subhead">Most watched</h3>
+          {s.topTitles.length === 0 && <p className="muted small">Nothing played in this period.</p>}
+          <ol className="small">
+            {s.topTitles.map((t) => (
+              <li key={t.id}>
+                <Link to={`/item/${t.id}`}>{t.name || "Removed title"}</Link> <span className="muted">· {t.plays}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div>
+          <h3 className="subhead">People</h3>
+          <ul className="small plain-list">
+            {s.users.map((u) => (
+              <li key={u.id}>
+                {u.name} <span className="muted">· {u.plays} plays, {u.hours} h</span>
+              </li>
+            ))}
+          </ul>
+          {Object.keys(s.reasons).length > 0 && (
+            <>
+              <h3 className="subhead">Why videos were converted</h3>
+              <ul className="small plain-list">
+                {Object.entries(s.reasons)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([r, n]) => (
+                    <li key={r}>
+                      {r.replace(/_/g, " ")} <span className="muted">· {n}</span>
+                    </li>
+                  ))}
+              </ul>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

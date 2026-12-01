@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -128,6 +129,9 @@ func seed(t *testing.T, s db.Store) {
 		{PersonID: kate.ID, Role: "actor", Character: "Kate Austen", Order: 1},
 	}))
 	must(t, md.SetItemTags(ctx, showID, "genre", []string{"Drama", "Mystery"}))
+	must(t, s.Users().SetLibraries(ctx, kid.ID, []string{lib.ID}))
+	must(t, s.Notifications().Add(ctx, &domain.Notification{UserID: owner.ID, Kind: "library.new", Title: "3 new movies",
+		Body: "Alien, Heat, Arrival", Link: "/library/x"}))
 	must(t, s.Playback().SetMarker(ctx, &domain.Marker{VersionID: v.ID, Kind: domain.MarkerIntro, StartMs: 61_000,
 		EndMs: 112_500, Source: domain.MarkerManual}))
 	must(t, s.Playback().StartPlay(ctx, &domain.Play{UserID: owner.ID, ItemID: epID, VersionID: v.ID, DeviceID: dev.ID,
@@ -205,7 +209,7 @@ func TestWriteManifest(t *testing.T) {
 		"scheduled_tasks": 2, "libraries": 1, "library_paths": 2, "items": 3, "media_versions": 1, "media_files": 1,
 		"media_streams": 2, "chapters": 1, "user_item_data": 1, "people": 2, "tags": 2, "collections": 1,
 		"item_external_ids": 2, "item_people": 2, "item_tags": 2, "collection_items": 1, "images": 2,
-		"markers": 1, "play_history": 1}
+		"markers": 1, "play_history": 1, "user_libraries": 1, "notifications": 1}
 	if !reflect.DeepEqual(counts, want) {
 		t.Fatalf("row counts %v, want %v", counts, want)
 	}
@@ -307,10 +311,18 @@ func TestRestoreRefusesDataAndNewerBackups(t *testing.T) {
 
 func TestRestoreOlderSchema(t *testing.T) {
 	// A database at schema 1 (before the jobs tables existed).
-	old := openSQLite(t)
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := sqlite.Open(ctx, path)
+	must(t, err)
+	t.Cleanup(func() { old.Close() })
 	must(t, old.MigrateTo(ctx, 1))
-	must(t, old.Users().Create(ctx, &domain.User{ID: db.NewID(), Username: "old", PasswordHash: "h",
-		Role: domain.RoleOwner, CreatedAt: db.Now()}))
+	// Today's queries expect today's columns, so the old row goes in by hand.
+	raw, err := sql.Open("sqlite", path)
+	must(t, err)
+	_, err = raw.Exec(`INSERT INTO users (id, username, username_norm, password_hash, role, created_at)
+		VALUES (?, 'old', 'old', 'h', 'owner', ?)`, db.NewID(), db.Millis(db.Now()))
+	raw.Close()
+	must(t, err)
 	p := backupTo(t, old, "old.zip")
 	m, _ := ReadManifest(p)
 	if m.SchemaVersion != 1 {
@@ -322,7 +334,7 @@ func TestRestoreOlderSchema(t *testing.T) {
 		}
 	}
 	target := openSQLite(t)
-	_, err := Restore(ctx, target, p)
+	_, err = Restore(ctx, target, p)
 	must(t, err)
 	v, _ := target.SchemaVersion(ctx)
 	latest, _ := target.LatestSchemaVersion()

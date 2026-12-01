@@ -81,7 +81,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out["items"] = toCards(cards)
-	people, err := s.Store.Metadata().SearchPeople(r.Context(), q, 12)
+	people, err := s.Store.Metadata().SearchPeople(r.Context(), principal(r).User.ID, q, 12)
 	if err != nil {
 		s.internalError(w, "search people", err)
 		return
@@ -152,7 +152,7 @@ func (s *server) libraryGenres(w http.ResponseWriter, r *http.Request) {
 		s.libraryError(w, "get library", err)
 		return
 	}
-	list, err := s.Store.Metadata().LibraryGenres(r.Context(), id)
+	list, err := s.Store.Metadata().LibraryGenres(r.Context(), principal(r).User.ID, id)
 	if err != nil {
 		s.internalError(w, "genres", err)
 		return

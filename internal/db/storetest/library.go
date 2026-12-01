@@ -191,12 +191,12 @@ func testCatalogue(t *testing.T, s db.Store) {
 	if len(cw) != 1 || cw[0].ID != eps[1].ID || cw[0].ShowTitle != "Lost" || cw[0].LastPlayedAt == nil {
 		t.Fatalf("continue watching: %+v", cw)
 	}
-	recent, err := s.Items().RecentlyAdded(ctx(), 10)
+	recent, err := s.Items().RecentlyAdded(ctx(), user.ID, 10)
 	must(t, err)
 	if len(recent) != 3 {
 		t.Fatalf("recently added = %d", len(recent))
 	}
-	n, _ := s.Items().CountTop(ctx(), movies.ID, "")
+	n, _ := s.Items().CountTop(ctx(), user.ID, movies.ID, "")
 	if n != 1 {
 		t.Fatalf("CountTop = %d", n)
 	}

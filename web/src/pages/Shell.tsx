@@ -10,8 +10,10 @@ import { Player } from "./Player";
 import { AccountPage } from "./Account";
 import { AdminPage } from "./AdminPage";
 import { CollectionPage, PersonPage, SearchBox, SearchPage } from "./Browse";
+import { LinkPage } from "./Link";
+import { NotificationBell } from "./Notifications";
 
-export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => void }) {
+export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => void; onUserChanged: () => void }) {
   const { user } = props;
   const isAdmin = user.role === "owner" || user.role === "admin";
   const { path, search } = useLocation();
@@ -44,8 +46,9 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   else if ((m = match("/person/:id", path))) page = <PersonPage key={m.id} id={m.id} />;
   else if ((m = match("/collection/:id", path))) page = <CollectionPage key={m.id} id={m.id} />;
   else if (match("/search", path)) page = <SearchPage query={params.get("q") ?? ""} />;
-  else if (match("/account", path)) page = <AccountPage />;
-  else if (match("/admin", path) && isAdmin) page = <AdminPage isOwner={user.role === "owner"} libraries={libraries} />;
+  else if (match("/account", path)) page = <AccountPage user={user} onChanged={props.onUserChanged} />;
+  else if (match("/link", path)) page = <LinkPage />;
+  else if (match("/admin", path) && isAdmin) page = <AdminPage me={user} libraries={libraries} />;
   else page = <Home libraries={libraries} isAdmin={isAdmin} />;
 
   return (
@@ -66,6 +69,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
         </nav>
         <span className="spacer" />
         <SearchBox initial={path === "/search" ? (params.get("q") ?? "") : ""} />
+        <NotificationBell />
         {isAdmin && (
           <Link to="/admin" className={path === "/admin" ? "nav-btn active" : "nav-btn"}>
             Server

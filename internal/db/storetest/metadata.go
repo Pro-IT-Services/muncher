@@ -114,7 +114,7 @@ func testPeopleTagsCollections(t *testing.T, s db.Store) {
 	if len(cards) != 2 {
 		t.Fatalf("person cards: %d", len(cards))
 	}
-	hits, err := md.SearchPeople(ctx(), "weav", 10)
+	hits, err := md.SearchPeople(ctx(), user.ID, "weav", 10)
 	must(t, err)
 	if len(hits) != 1 || hits[0].Credits != 2 || hits[0].ImageID == "" {
 		t.Fatalf("people search: %+v", hits)
@@ -137,14 +137,14 @@ func testPeopleTagsCollections(t *testing.T, s db.Store) {
 	if len(tags) != 3 {
 		t.Fatalf("tags (deduplicated): %+v", tags)
 	}
-	genres, err := md.LibraryGenres(ctx(), lib.ID)
+	genres, err := md.LibraryGenres(ctx(), user.ID, lib.ID)
 	must(t, err)
 	if len(genres) != 3 || genres[2].Name != "Science Fiction" || genres[2].Items != 2 {
 		t.Fatalf("genres: %+v", genres)
 	}
 	horror, err := s.Items().TopCards(ctx(), user.ID, lib.ID, db.SortTitle, "Horror", 10, 0)
 	must(t, err)
-	total, _ := s.Items().CountTop(ctx(), lib.ID, "Horror")
+	total, _ := s.Items().CountTop(ctx(), user.ID, lib.ID, "Horror")
 	if len(horror) != 1 || horror[0].ID != alien.ID || total != 1 {
 		t.Fatalf("genre filter: %d", len(horror))
 	}

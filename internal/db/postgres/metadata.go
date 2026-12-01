@@ -31,7 +31,7 @@ func (x metadataRepo) UpdateItem(ctx context.Context, it *domain.Item) error {
 	}
 	return mapErr(x.q.UpdateItemMetadata(ctx, gen.UpdateItemMetadataParams{
 		Title: it.Title, SortTitle: it.SortTitle, OriginalTitle: it.OriginalTitle, Year: i32(it.Year),
-		PremiereDate: it.PremiereDate, Overview: it.Overview, Tagline: it.Tagline, ContentRating: it.ContentRating,
+		PremiereDate: it.PremiereDate, Overview: it.Overview, Tagline: it.Tagline, ContentRating: it.ContentRating, ContentAge: i32(db.ContentAge(it.ContentRating)),
 		CommunityRating: it.CommunityRating, Status: it.Status, OriginalLanguage: it.OriginalLanguage,
 		RuntimeMs: it.RuntimeMs, LockedFields: it.LockedFields, MatchState: it.MatchState,
 		SearchText: it.SearchText, MetadataRefreshedAt: optMs(it.MetadataRefreshedAt),
@@ -268,13 +268,17 @@ func (x metadataRepo) DeleteOrphanPeople(ctx context.Context) (int64, error) {
 	return n, mapErr(err)
 }
 
-func (x metadataRepo) SearchPeople(ctx context.Context, query string, limit int) ([]domain.PersonHit, error) {
+func (x metadataRepo) SearchPeople(ctx context.Context, userID, query string, limit int) ([]domain.PersonHit, error) {
+	uid, ok := pid(userID)
+	if !ok {
+		return []domain.PersonHit{}, nil
+	}
 	q := naming.Fold(query)
 	if q == "" {
 		return []domain.PersonHit{}, nil
 	}
 	q = strings.NewReplacer("%", "", "_", "").Replace(q)
-	rows, err := x.q.SearchPeople(ctx, gen.SearchPeopleParams{Pattern: "%" + q + "%", RowLimit: int32(limit)})
+	rows, err := x.q.SearchPeople(ctx, gen.SearchPeopleParams{Pattern: "%" + q + "%", RowLimit: int32(limit), UserID: uid})
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -351,12 +355,16 @@ func (x metadataRepo) ItemTags(ctx context.Context, itemID string) ([]domain.Tag
 	return out, nil
 }
 
-func (x metadataRepo) LibraryGenres(ctx context.Context, libraryID string) ([]domain.GenreCount, error) {
+func (x metadataRepo) LibraryGenres(ctx context.Context, userID, libraryID string) ([]domain.GenreCount, error) {
+	uid, ok := pid(userID)
+	if !ok {
+		return []domain.GenreCount{}, nil
+	}
 	lid, err := mustID(libraryID)
 	if err != nil {
 		return []domain.GenreCount{}, nil
 	}
-	rows, err := x.q.ListLibraryGenres(ctx, lid)
+	rows, err := x.q.ListLibraryGenres(ctx, gen.ListLibraryGenresParams{LibraryID: lid, UserID: uid})
 	if err != nil {
 		return nil, mapErr(err)
 	}

@@ -1,0 +1,246 @@
+// Package notify sends in-app notifications: new titles to everyone allowed
+// to see them, and problems (failed background tasks, unreachable library
+// folders) to admins. Notifications are stored and pushed live.
+package notify
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"muncher/internal/activity"
+	"muncher/internal/db"
+	"muncher/internal/domain"
+	"muncher/internal/events"
+	"muncher/internal/jobs"
+)
+
+// Kinds.
+const (
+	KindNewTitles = "library.new"
+	KindProblem   = "server.problem"
+)
+
+// Keep is how long notifications are kept.
+const Keep = 60 * 24 * time.Hour
+
+// View is a notification for the API and live events.
+type View struct {
+	ID        string     `json:"id"`
+	Kind      string     `json:"kind"`
+	Title     string     `json:"title"`
+	Body      string     `json:"body,omitempty"`
+	Link      string     `json:"link,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ReadAt    *time.Time `json:"readAt,omitempty"`
+}
+
+// ToView converts a stored notification.
+func ToView(n *domain.Notification) View {
+	return View{n.ID, n.Kind, n.Title, n.Body, n.Link, n.CreatedAt, n.ReadAt}
+}
+
+// Service sends notifications.
+type Service struct {
+	Store db.Store
+	Bus   *events.Bus
+	Log   *slog.Logger
+
+	mu     sync.Mutex
+	recent map[string]time.Time // admin alerts already sent, by text
+}
+
+// Send stores a notification for one user and pushes it to their open pages.
+func (s *Service) Send(ctx context.Context, userID, kind, title, body, link string) error {
+	n := &domain.Notification{UserID: userID, Kind: kind, Title: title, Body: body, Link: link}
+	if err := s.Store.Notifications().Add(ctx, n); err != nil {
+		return err
+	}
+	if s.Bus != nil {
+		s.Bus.Publish(events.Event{Type: "notification", Data: ToView(n), UserID: userID})
+	}
+	return nil
+}
+
+// ToAdmins tells every enabled admin about a problem, at most once an hour
+// for the same text.
+func (s *Service) ToAdmins(ctx context.Context, title, body, link string) {
+	s.mu.Lock()
+	if s.recent == nil {
+		s.recent = map[string]time.Time{}
+	}
+	key := title + "\x00" + body
+	if t, ok := s.recent[key]; ok && time.Since(t) < time.Hour {
+		s.mu.Unlock()
+		return
+	}
+	s.recent[key] = time.Now()
+	s.mu.Unlock()
+	users, err := s.Store.Users().List(ctx)
+	if err != nil {
+		s.warn("listing admins", err)
+		return
+	}
+	for _, u := range users {
+		if u.Role.IsAdmin() && !u.Disabled {
+			if err := s.Send(ctx, u.ID, KindProblem, title, body, link); err != nil {
+				s.warn("notify admin", err)
+			}
+		}
+	}
+}
+
+func (s *Service) warn(msg string, err error) {
+	if s.Log != nil {
+		s.Log.Warn(msg, "err", err)
+	}
+}
+
+// NewTitles tells each user about the movies and episodes a scan added that
+// they may see: one notification per user per scan.
+func (s *Service) NewTitles(ctx context.Context, libraryID string, since time.Time) error {
+	added, err := s.Store.Items().AddedSince(ctx, libraryID, since)
+	if err != nil || len(added) == 0 {
+		return err
+	}
+	if len(added) > 500 {
+		added = added[:500] // a first scan of a big library: the summary is enough
+	}
+	type news struct {
+		movies []string
+		shows  map[string][]*domain.NewItem
+		order  []string
+	}
+	perUser := map[string]*news{}
+	showTitles := map[string]string{}
+	for _, it := range added {
+		viewers, err := s.Store.Items().ViewersOf(ctx, it.ID)
+		if err != nil {
+			return err
+		}
+		for _, uid := range viewers {
+			n := perUser[uid]
+			if n == nil {
+				n = &news{shows: map[string][]*domain.NewItem{}}
+				perUser[uid] = n
+			}
+			if it.Kind == domain.ItemEpisode && it.ShowID != "" {
+				if _, ok := showTitles[it.ShowID]; !ok {
+					if show, err := s.Store.Items().Get(ctx, it.ShowID); err == nil {
+						showTitles[it.ShowID] = show.Title
+					}
+				}
+				if len(n.shows[it.ShowID]) == 0 {
+					n.order = append(n.order, it.ShowID)
+				}
+				n.shows[it.ShowID] = append(n.shows[it.ShowID], it)
+			} else {
+				n.movies = append(n.movies, it.Title)
+			}
+		}
+	}
+	for uid, n := range perUser {
+		title, body, link := summary(n.movies, n.order, n.shows, showTitles, libraryID)
+		if err := s.Send(ctx, uid, KindNewTitles, title, body, link); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func summary(movies, order []string, shows map[string][]*domain.NewItem, showTitles map[string]string, libraryID string) (title, body, link string) {
+	link = "/library/" + libraryID
+	var parts []string
+	for _, id := range order {
+		eps := shows[id]
+		name := showTitles[id]
+		if len(eps) == 1 {
+			e := eps[0]
+			code := ""
+			if e.ParentIndexNumber != nil && e.IndexNumber != nil {
+				code = fmt.Sprintf(" S%02dE%02d", *e.ParentIndexNumber, *e.IndexNumber)
+			}
+			parts = append(parts, fmt.Sprintf("%s%s", name, code))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s (%d episodes)", name, len(eps)))
+		}
+	}
+	sort.Strings(movies)
+	switch {
+	case len(movies) == 1 && len(order) == 0:
+		return "New: " + movies[0], "", link
+	case len(movies) == 0 && len(order) == 1:
+		eps := shows[order[0]]
+		if len(eps) == 1 {
+			return "New episode: " + parts[0], eps[0].Title, "/item/" + eps[0].ID
+		}
+		return fmt.Sprintf("%d new episodes of %s", len(eps), showTitles[order[0]]), "", "/item/" + order[0]
+	}
+	var counts []string
+	if len(movies) > 0 {
+		counts = append(counts, plural(len(movies), "movie", "movies"))
+	}
+	if n := countEpisodes(shows); n > 0 {
+		counts = append(counts, plural(n, "episode", "episodes"))
+	}
+	all := append(append([]string{}, movies...), parts...)
+	if len(all) > 6 {
+		all = append(all[:6], fmt.Sprintf("and %d more", len(all)-6))
+	}
+	return "New on the server: " + strings.Join(counts, " and "), strings.Join(all, ", "), link
+}
+
+func countEpisodes(shows map[string][]*domain.NewItem) int {
+	n := 0
+	for _, eps := range shows {
+		n += len(eps)
+	}
+	return n
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// Run turns events into admin alerts and removes old notifications.
+func (s *Service) Run(ctx context.Context) {
+	if s.Bus == nil {
+		return
+	}
+	sub := s.Bus.Subscribe(64)
+	defer sub.Close()
+	prune := time.NewTicker(6 * time.Hour)
+	defer prune.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-prune.C:
+			if _, err := s.Store.Notifications().DeleteBefore(ctx, db.Now().Add(-Keep)); err != nil {
+				s.warn("removing old notifications", err)
+			}
+		case e, ok := <-sub.C:
+			if !ok {
+				return
+			}
+			switch v := e.Data.(type) {
+			case jobs.JobView:
+				// Only when it has given up (no retries left).
+				if v.State == "failed" && v.Attempts >= v.MaxAttempts {
+					s.ToAdmins(ctx, "A background task failed: "+v.Kind, v.LastError, "/admin")
+				}
+			case activity.ActivityView:
+				if v.Kind == "library.scanned" && v.Severity == "warn" {
+					s.ToAdmins(ctx, "A library folder could not be reached", v.Message, "/admin")
+				}
+			}
+		}
+	}
+}

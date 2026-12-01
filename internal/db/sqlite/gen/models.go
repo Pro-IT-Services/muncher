@@ -118,6 +118,7 @@ type Item struct {
 	OriginalLanguage    string
 	MetadataRefreshedAt sql.NullInt64
 	SearchText          string
+	ContentAge          sql.NullInt64
 }
 
 type ItemExternalID struct {
@@ -256,6 +257,17 @@ type MediaVersion struct {
 	CreatedAt  int64
 }
 
+type Notification struct {
+	ID        string
+	UserID    string
+	Kind      string
+	Title     string
+	Body      string
+	Link      string
+	CreatedAt int64
+	ReadAt    sql.NullInt64
+}
+
 type Person struct {
 	ID        string
 	Name      string
@@ -330,6 +342,9 @@ type User struct {
 	Prefs            string
 	CreatedAt        int64
 	LastLoginAt      sql.NullInt64
+	AllLibraries     int64
+	MaxAge           sql.NullInt64
+	BlockUnrated     int64
 }
 
 type UserItemDatum struct {
@@ -341,4 +356,9 @@ type UserItemDatum struct {
 	LastPlayedAt sql.NullInt64
 	IsFavorite   int64
 	UpdatedAt    int64
+}
+
+type UserLibrary struct {
+	UserID    string
+	LibraryID string
 }

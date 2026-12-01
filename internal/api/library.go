@@ -110,6 +110,16 @@ func (s *server) listLibraries(w http.ResponseWriter, r *http.Request) {
 	admin := principal(r).User.Role.IsAdmin()
 	out := make([]libraryJSON, 0, len(libs))
 	for _, l := range libs {
+		if !admin {
+			ok, err := s.Store.Users().LibraryVisible(r.Context(), principal(r).User.ID, l.ID)
+			if err != nil {
+				s.internalError(w, "library access", err)
+				return
+			}
+			if !ok {
+				continue
+			}
+		}
 		j, err := s.libraryJSON(r, l, admin)
 		if err != nil {
 			s.internalError(w, "library counts", err)
@@ -271,7 +281,7 @@ func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "list items", err)
 		return
 	}
-	total, err := s.Store.Items().CountTop(r.Context(), id, genre)
+	total, err := s.Store.Items().CountTop(r.Context(), user, id, genre)
 	if err != nil {
 		s.internalError(w, "count items", err)
 		return
@@ -286,7 +296,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "continue watching", err)
 		return
 	}
-	recent, err := s.Store.Items().RecentlyAdded(r.Context(), 60)
+	recent, err := s.Store.Items().RecentlyAdded(r.Context(), user, 60)
 	if err != nil {
 		s.internalError(w, "recently added", err)
 		return

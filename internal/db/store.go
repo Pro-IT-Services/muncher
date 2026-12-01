@@ -71,6 +71,7 @@ type Repos interface {
 	UserData() UserDataRepo
 	Metadata() MetadataRepo
 	Playback() PlaybackRepo
+	Notifications() NotificationRepo
 }
 
 // MetadataRepo stores descriptive metadata, people, tags, collections and
@@ -99,12 +100,16 @@ type MetadataRepo interface {
 	SetItemCredits(ctx context.Context, itemID string, credits []domain.Credit) error
 	ItemCredits(ctx context.Context, itemID string) ([]domain.Credit, error)
 	DeleteOrphanPeople(ctx context.Context) (int64, error)
-	SearchPeople(ctx context.Context, query string, limit int) ([]domain.PersonHit, error)
+	// SearchPeople finds people credited in something the user may see.
+	SearchPeople(ctx context.Context, userID, query string, limit int) ([]domain.PersonHit, error)
 	PersonCards(ctx context.Context, userID, personID string) ([]*domain.ItemCard, error)
 
 	SetItemTags(ctx context.Context, itemID, kind string, names []string) error
 	ItemTags(ctx context.Context, itemID string) ([]domain.Tag, error)
-	LibraryGenres(ctx context.Context, libraryID string) ([]domain.GenreCount, error)
+	LibraryGenres(ctx context.Context, userID, libraryID string) ([]domain.GenreCount, error)
+	// ItemsMissingContentAge lists rated items whose age is not worked out yet.
+	ItemsMissingContentAge(ctx context.Context, after string, limit int) ([]*domain.Item, error)
+	SetContentAge(ctx context.Context, itemID string, age *int) error
 
 	// UpsertCollection finds a collection by library and TMDb id, creating or updating it.
 	UpsertCollection(ctx context.Context, c *domain.Collection) (*domain.Collection, error)
@@ -171,10 +176,17 @@ type ItemRepo interface {
 	DeleteUnavailable(ctx context.Context, libraryID string) (int64, error)
 
 	TopCards(ctx context.Context, userID, libraryID, sort, genre string, limit, offset int) ([]*domain.ItemCard, error)
-	CountTop(ctx context.Context, libraryID, genre string) (int64, error)
+	CountTop(ctx context.Context, userID, libraryID, genre string) (int64, error)
 	ChildCards(ctx context.Context, userID, parentID string) ([]*domain.ItemCard, error)
 	ContinueWatching(ctx context.Context, userID string, limit int) ([]*domain.ItemCard, error)
-	RecentlyAdded(ctx context.Context, limit int) ([]*domain.ItemCard, error)
+	RecentlyAdded(ctx context.Context, userID string, limit int) ([]*domain.ItemCard, error)
+	// Visible reports whether the user may see the item (library access and
+	// age limit; admins see everything).
+	Visible(ctx context.Context, userID, itemID string) (bool, error)
+	// ViewersOf lists enabled users who may see the item.
+	ViewersOf(ctx context.Context, itemID string) ([]string, error)
+	// AddedSince lists movies and episodes of a library added from since on.
+	AddedSince(ctx context.Context, libraryID string, since time.Time) ([]*domain.NewItem, error)
 }
 
 // MediaRepo stores versions, files, streams and chapters.
@@ -271,6 +283,15 @@ type UserRepo interface {
 	CountByRole(ctx context.Context, role domain.Role) (int64, error)
 	SetLastLogin(ctx context.Context, id string, at time.Time) error
 	SetPasswordHash(ctx context.Context, id, hash string) error
+	// Update stores display name, role, disabled flag and viewing limits.
+	Update(ctx context.Context, u *domain.User) error
+	SetPrefs(ctx context.Context, id, prefs string) error
+	Delete(ctx context.Context, id string) error
+	// SetLibraries replaces the libraries granted to a user.
+	SetLibraries(ctx context.Context, userID string, libraryIDs []string) error
+	Libraries(ctx context.Context, userID string) ([]string, error)
+	// LibraryVisible reports whether the user may see a library.
+	LibraryVisible(ctx context.Context, userID, libraryID string) (bool, error)
 }
 
 // DeviceRepo stores signed-in client installations.
@@ -291,6 +312,7 @@ type TokenRepo interface {
 	Touch(ctx context.Context, id string, at time.Time) error
 	Revoke(ctx context.Context, id string, at time.Time) error
 	RevokeForDevice(ctx context.Context, deviceID string, at time.Time) error
+	RevokeForUser(ctx context.Context, userID string, at time.Time) error
 	ListByUser(ctx context.Context, userID string) ([]*domain.Token, error)
 }
 
@@ -331,4 +353,15 @@ type PlaybackRepo interface {
 	// StopPlay closes one of the user's open plays; others are left alone.
 	StopPlay(ctx context.Context, id, userID string, at time.Time, endPositionMs *int64, backend string) error
 	RecentPlays(ctx context.Context, limit int) ([]*domain.Play, error)
+	PlaysByUser(ctx context.Context, userID string, limit int) ([]*domain.Play, error)
+	PlaysSince(ctx context.Context, since time.Time) ([]*domain.Play, error)
+}
+
+// NotificationRepo stores messages for users.
+type NotificationRepo interface {
+	Add(ctx context.Context, n *domain.Notification) error
+	List(ctx context.Context, userID string, limit int) ([]*domain.Notification, error)
+	Unread(ctx context.Context, userID string) (int64, error)
+	MarkAllRead(ctx context.Context, userID string, at time.Time) error
+	DeleteBefore(ctx context.Context, before time.Time) (int64, error)
 }

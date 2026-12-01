@@ -134,6 +134,9 @@ func toUser(u gen.User) *domain.User {
 		Prefs:            u.Prefs,
 		CreatedAt:        db.FromMillis(u.CreatedAt),
 		LastLoginAt:      tptr(u.LastLoginAt),
+		AllLibraries:     u.AllLibraries,
+		MaxAge:           fromI32(u.MaxAge),
+		BlockUnrated:     u.BlockUnrated,
 	}
 }
 
@@ -156,6 +159,9 @@ func (x userRepo) Create(ctx context.Context, u *domain.User) error {
 		MaxContentRating: optStr(u.MaxContentRating),
 		Prefs:            u.Prefs,
 		CreatedAt:        db.Millis(u.CreatedAt),
+		AllLibraries:     u.AllLibraries,
+		MaxAge:           i32(u.MaxAge),
+		BlockUnrated:     u.BlockUnrated,
 	}))
 }
 

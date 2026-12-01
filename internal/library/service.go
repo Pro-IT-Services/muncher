@@ -99,6 +99,7 @@ func (s *Service) runScan(ctx context.Context, libraryID string, progress func(f
 	if err != nil {
 		return err
 	}
+	res.Started = started
 	s.Log.Info("library scanned", "library", lib.Name, "found", res.Found, "added", res.Added,
 		"changed", res.Changed, "moved", res.Moved, "missing", res.Missing, "restored", res.Restored,
 		"probed", res.Probed, "probe_errors", res.ProbeErrors, "unparsed", len(res.Unparsed),

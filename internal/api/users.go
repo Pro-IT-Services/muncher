@@ -1,0 +1,718 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"muncher/internal/auth"
+	"muncher/internal/db"
+	"muncher/internal/domain"
+	"muncher/internal/notify"
+	"muncher/internal/ratings"
+)
+
+// ── admin: users ─────────────────────────────────────────────────────────
+
+type adminUserJSON struct {
+	ID               string     `json:"id"`
+	Username         string     `json:"username"`
+	DisplayName      string     `json:"displayName"`
+	Role             string     `json:"role"`
+	Disabled         bool       `json:"disabled"`
+	AllLibraries     bool       `json:"allLibraries"`
+	LibraryIDs       []string   `json:"libraryIds"`
+	MaxAge           *int       `json:"maxAge"`
+	MaxContentRating string     `json:"maxContentRating,omitempty"`
+	BlockUnrated     bool       `json:"blockUnrated"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	LastLoginAt      *time.Time `json:"lastLoginAt,omitempty"`
+	Devices          int        `json:"devices"`
+}
+
+func (s *server) adminUser(r *http.Request, u *domain.User) (adminUserJSON, error) {
+	libs, err := s.Store.Users().Libraries(r.Context(), u.ID)
+	if err != nil {
+		return adminUserJSON{}, err
+	}
+	devs, err := s.Store.Devices().ListByUser(r.Context(), u.ID)
+	if err != nil {
+		return adminUserJSON{}, err
+	}
+	return adminUserJSON{u.ID, u.Username, u.DisplayName, string(u.Role), u.Disabled, u.AllLibraries, libs, u.MaxAge,
+		u.MaxContentRating, u.BlockUnrated, u.CreatedAt, u.LastLoginAt, len(devs)}, nil
+}
+
+func (s *server) listUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := s.Store.Users().List(r.Context())
+	if err != nil {
+		s.internalError(w, "list users", err)
+		return
+	}
+	out := make([]adminUserJSON, 0, len(users))
+	for _, u := range users {
+		j, err := s.adminUser(r, u)
+		if err != nil {
+			s.internalError(w, "user details", err)
+			return
+		}
+		out = append(out, j)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": out, "ageLimits": ratings.Limits})
+}
+
+// userChange is what an admin may set. Absent fields are left alone.
+type userChange struct {
+	Username     *string   `json:"username"` // creation only
+	Password     *string   `json:"password"`
+	DisplayName  *string   `json:"displayName"`
+	Role         *string   `json:"role"`
+	Disabled     *bool     `json:"disabled"`
+	AllLibraries *bool     `json:"allLibraries"`
+	LibraryIDs   *[]string `json:"libraryIds"`
+	// MaxAge: a number sets the limit; null removes it; absent keeps it.
+	MaxAge       json.RawMessage `json:"maxAge"`
+	BlockUnrated *bool           `json:"blockUnrated"`
+}
+
+func changeError(w http.ResponseWriter, status int, msg string) {
+	code := "forbidden"
+	if status == http.StatusUnprocessableEntity {
+		code = "invalid"
+	}
+	writeError(w, status, code, msg)
+}
+
+// applyChange validates and applies a change. me is the admin making it.
+func (s *server) applyChange(r *http.Request, me, u *domain.User, c userChange, creating bool) (libs []string, status int, msg string) {
+	if c.DisplayName != nil {
+		name := strings.TrimSpace(*c.DisplayName)
+		if utf8.RuneCountInString(name) > 100 {
+			return nil, http.StatusUnprocessableEntity, "the display name is too long"
+		}
+		u.DisplayName = name
+	}
+	if c.Role != nil {
+		role := domain.Role(*c.Role)
+		switch role {
+		case domain.RoleAdmin, domain.RoleUser, domain.RoleChild:
+		case domain.RoleOwner:
+			return nil, http.StatusUnprocessableEntity, "there is only one owner; the role cannot be given"
+		default:
+			return nil, http.StatusUnprocessableEntity, "role must be admin, user or child"
+		}
+		if !creating && u.ID == me.ID && role != u.Role {
+			return nil, http.StatusForbidden, "you cannot change your own role"
+		}
+		if u.Role == domain.RoleOwner && role != domain.RoleOwner {
+			return nil, http.StatusForbidden, "the owner's role cannot be changed"
+		}
+		// Making or unmaking admins is the owner's decision.
+		if (role == domain.RoleAdmin || u.Role == domain.RoleAdmin) && role != u.Role && me.Role != domain.RoleOwner {
+			return nil, http.StatusForbidden, "only the owner can make or remove admins"
+		}
+		u.Role = role
+	}
+	if c.Disabled != nil && *c.Disabled != u.Disabled {
+		if u.ID == me.ID || u.Role == domain.RoleOwner {
+			return nil, http.StatusForbidden, "the owner and your own account cannot be disabled"
+		}
+		u.Disabled = *c.Disabled
+	}
+	if c.AllLibraries != nil {
+		u.AllLibraries = *c.AllLibraries
+	}
+	if len(c.MaxAge) > 0 {
+		if string(c.MaxAge) == "null" {
+			u.MaxAge, u.MaxContentRating = nil, ""
+		} else {
+			var age int
+			if err := json.Unmarshal(c.MaxAge, &age); err != nil || age < 0 || age > 21 {
+				return nil, http.StatusUnprocessableEntity, "the age limit must be 0 to 21, or null for none"
+			}
+			u.MaxAge = &age
+			u.MaxContentRating = ""
+			for _, l := range ratings.Limits {
+				if l.Age == age {
+					u.MaxContentRating = l.Label
+				}
+			}
+		}
+	}
+	if c.BlockUnrated != nil {
+		u.BlockUnrated = *c.BlockUnrated
+	}
+	if c.LibraryIDs != nil {
+		all, err := s.Store.Libraries().List(r.Context())
+		if err != nil {
+			return nil, http.StatusInternalServerError, "libraries"
+		}
+		for _, id := range *c.LibraryIDs {
+			if !slices.ContainsFunc(all, func(l *domain.Library) bool { return l.ID == id }) {
+				return nil, http.StatusUnprocessableEntity, "unknown library " + id
+			}
+			if !slices.Contains(libs, id) {
+				libs = append(libs, id)
+			}
+		}
+		if libs == nil {
+			libs = []string{}
+		}
+	}
+	// Admins' limits would have no effect; keep them clean.
+	if u.Role.IsAdmin() {
+		u.AllLibraries, u.MaxAge, u.MaxContentRating, u.BlockUnrated = true, nil, "", false
+	}
+	return libs, 0, ""
+}
+
+func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
+	var c userChange
+	if !decodeJSON(w, r, &c) {
+		return
+	}
+	me := principal(r).User
+	if c.Username == nil || c.Password == nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", "username and password are required")
+		return
+	}
+	name := strings.TrimSpace(*c.Username)
+	if err := domain.ValidateUsername(name); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		return
+	}
+	if err := auth.ValidatePassword(*c.Password, name); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		return
+	}
+	if c.Role == nil {
+		role := string(domain.RoleUser)
+		c.Role = &role
+	}
+	u := &domain.User{ID: db.NewID(), Username: name, DisplayName: name, Role: domain.RoleUser, AllLibraries: true, CreatedAt: db.Now()}
+	libs, status, msg := s.applyChange(r, me, u, c, true)
+	if status != 0 {
+		changeError(w, status, msg)
+		return
+	}
+	hash, err := auth.HashPassword(*c.Password)
+	if err != nil {
+		s.internalError(w, "hash password", err)
+		return
+	}
+	u.PasswordHash = hash
+	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
+		if err := tx.Users().Create(r.Context(), u); err != nil {
+			return err
+		}
+		if libs != nil {
+			return tx.Users().SetLibraries(r.Context(), u.ID, libs)
+		}
+		return nil
+	})
+	if errors.Is(err, db.ErrConflict) {
+		writeError(w, http.StatusConflict, "conflict", "that username is taken")
+		return
+	}
+	if err != nil {
+		s.internalError(w, "create user", err)
+		return
+	}
+	s.Activity.Add(r.Context(), me.ID, "info", "user.created", me.Username+" created the account "+u.Username, map[string]any{"user": u.ID})
+	j, _ := s.adminUser(r, u)
+	writeJSON(w, http.StatusCreated, j)
+}
+
+func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
+	var c userChange
+	if !decodeJSON(w, r, &c) {
+		return
+	}
+	if c.Username != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", "usernames cannot be changed")
+		return
+	}
+	me := principal(r).User
+	u, err := s.Store.Users().Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.libraryError(w, "get user", err)
+		return
+	}
+	// Admins do not manage the owner or (unless owner) other admins.
+	if u.ID != me.ID && (u.Role == domain.RoleOwner || (u.Role == domain.RoleAdmin && me.Role != domain.RoleOwner)) {
+		writeError(w, http.StatusForbidden, "forbidden", "only the owner can change this account")
+		return
+	}
+	wasDisabled := u.Disabled
+	libs, status, msg := s.applyChange(r, me, u, c, false)
+	if status != 0 {
+		changeError(w, status, msg)
+		return
+	}
+	var hash string
+	if c.Password != nil {
+		if err := auth.ValidatePassword(*c.Password, u.Username); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+			return
+		}
+		if hash, err = auth.HashPassword(*c.Password); err != nil {
+			s.internalError(w, "hash password", err)
+			return
+		}
+	}
+	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
+		if err := tx.Users().Update(r.Context(), u); err != nil {
+			return err
+		}
+		if libs != nil {
+			if err := tx.Users().SetLibraries(r.Context(), u.ID, libs); err != nil {
+				return err
+			}
+		}
+		if hash != "" {
+			if err := tx.Users().SetPasswordHash(r.Context(), u.ID, hash); err != nil {
+				return err
+			}
+		}
+		// Disabling or a new password signs the account out everywhere.
+		if (u.Disabled && !wasDisabled) || hash != "" {
+			return tx.Tokens().RevokeForUser(r.Context(), u.ID, db.Now())
+		}
+		return nil
+	})
+	if err != nil {
+		s.internalError(w, "update user", err)
+		return
+	}
+	s.Activity.Add(r.Context(), me.ID, "info", "user.updated", me.Username+" changed the account "+u.Username, map[string]any{"user": u.ID})
+	j, err := s.adminUser(r, u)
+	if err != nil {
+		s.internalError(w, "user details", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, j)
+}
+
+func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
+	me := principal(r).User
+	u, err := s.Store.Users().Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.libraryError(w, "get user", err)
+		return
+	}
+	if u.ID == me.ID || u.Role == domain.RoleOwner || (u.Role == domain.RoleAdmin && me.Role != domain.RoleOwner) {
+		writeError(w, http.StatusForbidden, "forbidden", "this account cannot be deleted by you")
+		return
+	}
+	if err := s.Store.Users().Delete(r.Context(), u.ID); err != nil {
+		s.libraryError(w, "delete user", err)
+		return
+	}
+	s.Activity.Add(r.Context(), me.ID, "warn", "user.deleted", me.Username+" deleted the account "+u.Username, map[string]any{"user": u.ID})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) userDevices(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Store.Devices().ListByUser(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.internalError(w, "devices", err)
+		return
+	}
+	type deviceJSON struct {
+		ID         string    `json:"id"`
+		Name       string    `json:"name"`
+		Client     string    `json:"client"`
+		Platform   string    `json:"platform"`
+		LastSeenAt time.Time `json:"lastSeenAt"`
+		LastIP     string    `json:"lastIp"`
+	}
+	out := []deviceJSON{}
+	for _, d := range list {
+		out = append(out, deviceJSON{d.ID, d.Name, d.Client, d.Platform, d.LastSeenAt, d.LastIP})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) deleteUserDevice(w http.ResponseWriter, r *http.Request) {
+	err := s.Store.Devices().Delete(r.Context(), r.PathValue("device"), r.PathValue("id"))
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "no such device")
+	case err != nil:
+		s.internalError(w, "delete device", err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// ── the signed-in user ───────────────────────────────────────────────────
+
+func (s *server) updateMe(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		DisplayName *string `json:"displayName"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	u := principal(r).User
+	if req.DisplayName != nil {
+		name := strings.TrimSpace(*req.DisplayName)
+		if utf8.RuneCountInString(name) > 100 {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", "the display name is too long")
+			return
+		}
+		u.DisplayName = name
+	}
+	if err := s.Store.Users().Update(r.Context(), u); err != nil {
+		s.internalError(w, "update me", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toUserJSON(u))
+}
+
+func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Current string `json:"currentPassword"`
+		New     string `json:"newPassword"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	p := principal(r)
+	ok, err := auth.VerifyPassword(req.Current, p.User.PasswordHash)
+	if err != nil || !ok {
+		writeError(w, http.StatusUnprocessableEntity, "wrong_password", "the current password is wrong")
+		return
+	}
+	if err := auth.ValidatePassword(req.New, p.User.Username); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		return
+	}
+	hash, err := auth.HashPassword(req.New)
+	if err != nil {
+		s.internalError(w, "hash password", err)
+		return
+	}
+	// Every other device is signed out; this one stays.
+	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
+		if err := tx.Users().SetPasswordHash(r.Context(), p.User.ID, hash); err != nil {
+			return err
+		}
+		toks, err := tx.Tokens().ListByUser(r.Context(), p.User.ID)
+		if err != nil {
+			return err
+		}
+		for _, t := range toks {
+			if t.ID != p.Token.ID && t.RevokedAt == nil {
+				if err := tx.Tokens().Revoke(r.Context(), t.ID, db.Now()); err != nil && !errors.Is(err, db.ErrNotFound) {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		s.internalError(w, "change password", err)
+		return
+	}
+	s.Activity.Add(r.Context(), p.User.ID, "info", "auth.password_changed", p.User.Username+" changed their password", nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Prefs are the viewer's playback preferences.
+type Prefs struct {
+	AudioLanguage    string `json:"audioLanguage"`    // ISO 639 code; "" for the file's default
+	SubtitleLanguage string `json:"subtitleLanguage"` // "" for none
+	SubtitleMode     string `json:"subtitleMode"`     // off, forced, always
+}
+
+func (s *server) getPrefs(w http.ResponseWriter, r *http.Request) {
+	var p Prefs
+	_ = json.Unmarshal([]byte(principal(r).User.Prefs), &p)
+	if p.SubtitleMode == "" {
+		p.SubtitleMode = "forced"
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
+	var p Prefs
+	if !decodeJSON(w, r, &p) {
+		return
+	}
+	if len(p.AudioLanguage) > 8 || len(p.SubtitleLanguage) > 8 || !slices.Contains([]string{"off", "forced", "always"}, p.SubtitleMode) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", "languages are short codes; subtitle mode is off, forced or always")
+		return
+	}
+	p.AudioLanguage, p.SubtitleLanguage = strings.ToLower(p.AudioLanguage), strings.ToLower(p.SubtitleLanguage)
+	// Keep keys of the prefs object that other clients may have stored.
+	all := map[string]any{}
+	_ = json.Unmarshal([]byte(principal(r).User.Prefs), &all)
+	all["audioLanguage"], all["subtitleLanguage"], all["subtitleMode"] = p.AudioLanguage, p.SubtitleLanguage, p.SubtitleMode
+	raw, _ := json.Marshal(all)
+	if len(raw) > 16<<10 {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", "preferences too large")
+		return
+	}
+	if err := s.Store.Users().SetPrefs(r.Context(), principal(r).User.ID, string(raw)); err != nil {
+		s.internalError(w, "save preferences", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+type historyJSON struct {
+	ID            string     `json:"id"`
+	ItemID        string     `json:"itemId"`
+	ItemTitle     string     `json:"itemTitle"`
+	ShowTitle     string     `json:"showTitle,omitempty"`
+	StartedAt     time.Time  `json:"startedAt"`
+	StoppedAt     *time.Time `json:"stoppedAt,omitempty"`
+	EndPositionMs *int64     `json:"endPositionMs,omitempty"`
+	Method        string     `json:"method"`
+}
+
+func (s *server) myHistory(w http.ResponseWriter, r *http.Request) {
+	limit, ok := queryLimit(w, r, 50, 500)
+	if !ok {
+		return
+	}
+	plays, err := s.Store.Playback().PlaysByUser(r.Context(), principal(r).User.ID, limit)
+	if err != nil {
+		s.internalError(w, "history", err)
+		return
+	}
+	out := make([]historyJSON, 0, len(plays))
+	for _, p := range plays {
+		h := historyJSON{ID: p.ID, ItemID: p.ItemID, StartedAt: p.StartedAt, StoppedAt: p.StoppedAt, EndPositionMs: p.EndPositionMs, Method: p.Method}
+		if it, err := s.Store.Items().Get(r.Context(), p.ItemID); err == nil {
+			h.ItemTitle = it.Title
+			if it.ShowID != "" {
+				if show, err := s.Store.Items().Get(r.Context(), it.ShowID); err == nil {
+					h.ShowTitle = show.Title
+				}
+			}
+		}
+		out = append(out, h)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ── notifications ────────────────────────────────────────────────────────
+
+func (s *server) myNotifications(w http.ResponseWriter, r *http.Request) {
+	limit, ok := queryLimit(w, r, 30, 200)
+	if !ok {
+		return
+	}
+	uid := principal(r).User.ID
+	list, err := s.Store.Notifications().List(r.Context(), uid, limit)
+	if err != nil {
+		s.internalError(w, "notifications", err)
+		return
+	}
+	unread, err := s.Store.Notifications().Unread(r.Context(), uid)
+	if err != nil {
+		s.internalError(w, "notifications", err)
+		return
+	}
+	out := make([]notify.View, len(list))
+	for i, n := range list {
+		out[i] = notify.ToView(n)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"unread": unread, "items": out})
+}
+
+func (s *server) readNotifications(w http.ResponseWriter, r *http.Request) {
+	if err := s.Store.Notifications().MarkAllRead(r.Context(), principal(r).User.ID, db.Now()); err != nil {
+		s.internalError(w, "notifications", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ── device-code sign-in ──────────────────────────────────────────────────
+
+func (s *server) deviceCodeStart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Device auth.DeviceInfo `json:"device"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	dc, code, err := s.Auth.StartDeviceCode(req.Device, clientIP(r))
+	if err != nil {
+		w.Header().Set("Retry-After", "120")
+		writeError(w, http.StatusTooManyRequests, "rate_limited", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deviceCode": dc, "userCode": auth.FormatUserCode(code), "verificationPath": "/link",
+		"expiresIn": int(auth.DeviceCodeTTL.Seconds()), "interval": int(auth.PollInterval.Seconds()),
+	})
+}
+
+func (s *server) deviceCodePoll(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		DeviceCode string `json:"deviceCode"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	raw, p, err := s.Auth.PollDeviceCode(r.Context(), req.DeviceCode, clientIP(r))
+	switch {
+	case errors.Is(err, auth.ErrAuthorizationPending):
+		writeError(w, http.StatusBadRequest, "authorization_pending", err.Error())
+	case errors.Is(err, auth.ErrSlowDown):
+		writeError(w, http.StatusBadRequest, "slow_down", err.Error())
+	case errors.Is(err, auth.ErrDeniedCode):
+		writeError(w, http.StatusBadRequest, "access_denied", err.Error())
+	case errors.Is(err, auth.ErrExpiredCode), errors.Is(err, auth.ErrUnknownCode):
+		writeError(w, http.StatusBadRequest, "expired_token", err.Error())
+	case errors.Is(err, auth.ErrAccountDisabled):
+		writeError(w, http.StatusForbidden, "account_disabled", err.Error())
+	case err != nil:
+		s.internalError(w, "device code", err)
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"token": raw, "user": toUserJSON(p.User), "deviceId": p.Token.DeviceID})
+	}
+}
+
+func (s *server) deviceCodeDecide(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		UserCode string `json:"userCode"`
+		Approve  *bool  `json:"approve"` // absent: only look the code up
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	p := principal(r)
+	var dev auth.DeviceInfo
+	var err error
+	if req.Approve == nil {
+		dev, err = s.Auth.LookupDeviceCode(p.User.ID, req.UserCode)
+	} else {
+		dev, err = s.Auth.DecideDeviceCode(r.Context(), p.User, req.UserCode, *req.Approve)
+	}
+	switch {
+	case errors.Is(err, auth.ErrTooManyAttempts):
+		writeError(w, http.StatusTooManyRequests, "rate_limited", err.Error())
+	case errors.Is(err, auth.ErrUnknownCode):
+		writeError(w, http.StatusNotFound, "unknown_code", err.Error())
+	case err != nil:
+		s.internalError(w, "device code", err)
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"device": map[string]string{
+			"name": dev.Name, "client": dev.Client, "platform": dev.Platform}})
+	}
+}
+
+// ── admin: statistics ────────────────────────────────────────────────────
+
+func (s *server) stats(w http.ResponseWriter, r *http.Request) {
+	days := 30
+	if v := r.URL.Query().Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 365 {
+			writeError(w, http.StatusBadRequest, "bad_request", "days must be 1 to 365")
+			return
+		}
+		days = n
+	}
+	since := db.Now().Add(-time.Duration(days) * 24 * time.Hour)
+	plays, err := s.Store.Playback().PlaysSince(r.Context(), since)
+	if err != nil {
+		s.internalError(w, "stats", err)
+		return
+	}
+	type count struct {
+		ID    string  `json:"id"`
+		Name  string  `json:"name"`
+		Plays int     `json:"plays"`
+		Hours float64 `json:"hours"`
+	}
+	byDay := map[string]int{}
+	methods := map[string]int{}
+	reasons := map[string]int{}
+	users := map[string]*count{}
+	titles := map[string]*count{}
+	var hours float64
+	for _, p := range plays {
+		byDay[p.StartedAt.Format("2006-01-02")]++
+		methods[p.Method]++
+		var rs []string
+		_ = json.Unmarshal([]byte(p.TranscodeReasons), &rs)
+		for _, x := range rs {
+			reasons[x]++
+		}
+		watched := 0.0
+		if p.EndPositionMs != nil && *p.EndPositionMs > p.StartPositionMs {
+			watched = float64(*p.EndPositionMs-p.StartPositionMs) / 3_600_000
+		}
+		hours += watched
+		u := users[p.UserID]
+		if u == nil {
+			u = &count{ID: p.UserID}
+			if usr, err := s.Store.Users().Get(r.Context(), p.UserID); err == nil {
+				u.Name = usr.Username
+			}
+			users[p.UserID] = u
+		}
+		u.Plays++
+		u.Hours += watched
+		// Episodes count towards their show.
+		key, name := p.ItemID, ""
+		if it, err := s.Store.Items().Get(r.Context(), p.ItemID); err == nil {
+			name = it.Title
+			if it.ShowID != "" {
+				if show, err := s.Store.Items().Get(r.Context(), it.ShowID); err == nil {
+					key, name = show.ID, show.Title
+				}
+			}
+		}
+		t := titles[key]
+		if t == nil {
+			t = &count{ID: key, Name: name}
+			titles[key] = t
+		}
+		t.Plays++
+		t.Hours += watched
+	}
+	sorted := func(m map[string]*count, n int) []count {
+		out := make([]count, 0, len(m))
+		for _, c := range m {
+			c.Hours = float64(int(c.Hours*10+0.5)) / 10
+			out = append(out, *c)
+		}
+		sort.Slice(out, func(i, j int) bool {
+			if out[i].Plays != out[j].Plays {
+				return out[i].Plays > out[j].Plays
+			}
+			return out[i].Name < out[j].Name
+		})
+		if len(out) > n {
+			out = out[:n]
+		}
+		return out
+	}
+	type day struct {
+		Date  string `json:"date"`
+		Plays int    `json:"plays"`
+	}
+	series := []day{}
+	for d := 0; d < days; d++ {
+		date := since.Add(time.Duration(d+1) * 24 * time.Hour).Format("2006-01-02")
+		series = append(series, day{date, byDay[date]})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"days": days, "plays": len(plays), "hours": float64(int(hours*10+0.5)) / 10,
+		"methods": methods, "reasons": reasons, "byDay": series,
+		"topTitles": sorted(titles, 10), "users": sorted(users, 50),
+	})
+}

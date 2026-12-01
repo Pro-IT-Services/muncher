@@ -50,6 +50,7 @@ func Run(t *testing.T, open Opener) {
 		{"ImagesAndCardArt", testImagesAndCardArt},
 		{"Search", testSearch},
 		{"Playback", testPlayback},
+		{"Access", testAccess},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,6 +89,7 @@ func newUser(name string, role domain.Role) *domain.User {
 		PasswordHash: "hash-" + name,
 		Role:         role,
 		CreatedAt:    db.Now(),
+		AllLibraries: true,
 	}
 }
 

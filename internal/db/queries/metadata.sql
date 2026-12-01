@@ -2,7 +2,7 @@
 UPDATE items
 SET title = sqlc.arg(title), sort_title = sqlc.arg(sort_title), original_title = sqlc.arg(original_title),
     year = sqlc.narg(year), premiere_date = sqlc.arg(premiere_date), overview = sqlc.arg(overview),
-    tagline = sqlc.arg(tagline), content_rating = sqlc.arg(content_rating),
+    tagline = sqlc.arg(tagline), content_rating = sqlc.arg(content_rating), content_age = sqlc.narg(content_age),
     community_rating = sqlc.narg(community_rating), status = sqlc.arg(status),
     original_language = sqlc.arg(original_language), runtime_ms = sqlc.narg(runtime_ms),
     locked_fields = sqlc.arg(locked_fields), match_state = sqlc.arg(match_state),
@@ -120,6 +120,13 @@ SELECT t.name, COUNT(*) AS items FROM tags t
 JOIN item_tags it ON it.tag_id = t.id
 JOIN items i ON i.id = it.item_id
 WHERE t.kind = 'genre' AND i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show') AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 GROUP BY t.name ORDER BY t.name;
 
 -- Collections
@@ -200,6 +207,16 @@ SELECT p.id, p.name,
        (SELECT COUNT(*) FROM item_people ip WHERE ip.person_id = p.id) AS credits
 FROM people p
 WHERE p.name_norm LIKE sqlc.arg(pattern)
+  -- Only people in something the viewer may see.
+  AND EXISTS (SELECT 1 FROM item_people ip JOIN items i ON i.id = ip.item_id
+              WHERE ip.person_id = p.id AND i.available = TRUE
+  -- Viewer access: admins see everything; others their libraries, within their age limit.
+      AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+            AND (v.role IN ('owner', 'admin') OR (
+                 (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                    WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+                 AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                        CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age)))))
 ORDER BY credits DESC, p.name
 LIMIT sqlc.arg(row_limit);
 

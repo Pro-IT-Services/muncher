@@ -34,10 +34,11 @@ func (q *Queries) CountUsersByRole(ctx context.Context, role string) (int64, err
 
 const createUser = `-- name: CreateUser :exec
 INSERT INTO users (id, username, username_norm, display_name, password_hash, role,
-                   is_disabled, max_content_rating, prefs, created_at)
+                   is_disabled, max_content_rating, prefs, created_at, all_libraries, max_age, block_unrated)
 VALUES (?1, ?2, ?3, ?4,
         ?5, ?6, ?7,
-        ?8, ?9, ?10)
+        ?8, ?9, ?10,
+        ?11, ?12, ?13)
 `
 
 type CreateUserParams struct {
@@ -51,6 +52,9 @@ type CreateUserParams struct {
 	MaxContentRating sql.NullString
 	Prefs            string
 	CreatedAt        int64
+	AllLibraries     int64
+	MaxAge           sql.NullInt64
+	BlockUnrated     int64
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
@@ -65,12 +69,36 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
 		arg.MaxContentRating,
 		arg.Prefs,
 		arg.CreatedAt,
+		arg.AllLibraries,
+		arg.MaxAge,
+		arg.BlockUnrated,
 	)
 	return err
 }
 
+const deleteUser = `-- name: DeleteUser :execrows
+DELETE FROM users WHERE id = ?1
+`
+
+func (q *Queries) DeleteUser(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteUserLibraries = `-- name: DeleteUserLibraries :exec
+DELETE FROM user_libraries WHERE user_id = ?1
+`
+
+func (q *Queries) DeleteUserLibraries(ctx context.Context, userID string) error {
+	_, err := q.db.ExecContext(ctx, deleteUserLibraries, userID)
+	return err
+}
+
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at FROM users WHERE id = ?1
+SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated FROM users WHERE id = ?1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -88,12 +116,15 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.Prefs,
 		&i.CreatedAt,
 		&i.LastLoginAt,
+		&i.AllLibraries,
+		&i.MaxAge,
+		&i.BlockUnrated,
 	)
 	return i, err
 }
 
 const getUserByUsernameNorm = `-- name: GetUserByUsernameNorm :one
-SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at FROM users WHERE username_norm = ?1
+SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated FROM users WHERE username_norm = ?1
 `
 
 func (q *Queries) GetUserByUsernameNorm(ctx context.Context, usernameNorm string) (User, error) {
@@ -111,12 +142,99 @@ func (q *Queries) GetUserByUsernameNorm(ctx context.Context, usernameNorm string
 		&i.Prefs,
 		&i.CreatedAt,
 		&i.LastLoginAt,
+		&i.AllLibraries,
+		&i.MaxAge,
+		&i.BlockUnrated,
 	)
 	return i, err
 }
 
+const insertUserLibrary = `-- name: InsertUserLibrary :exec
+INSERT INTO user_libraries (user_id, library_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING
+`
+
+type InsertUserLibraryParams struct {
+	UserID    string
+	LibraryID string
+}
+
+func (q *Queries) InsertUserLibrary(ctx context.Context, arg InsertUserLibraryParams) error {
+	_, err := q.db.ExecContext(ctx, insertUserLibrary, arg.UserID, arg.LibraryID)
+	return err
+}
+
+const itemVisible = `-- name: ItemVisible :one
+SELECT COUNT(*) FROM items i
+WHERE i.id = ?1
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = ?2
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
+`
+
+type ItemVisibleParams struct {
+	ItemID string
+	UserID string
+}
+
+// The same rule as the card queries, for one item of any kind.
+func (q *Queries) ItemVisible(ctx context.Context, arg ItemVisibleParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, itemVisible, arg.ItemID, arg.UserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const libraryVisible = `-- name: LibraryVisible :one
+SELECT COUNT(*) FROM users v
+WHERE v.id = ?1
+  AND (v.role IN ('owner', 'admin') OR v.all_libraries = TRUE
+       OR EXISTS (SELECT 1 FROM user_libraries vl WHERE vl.user_id = v.id AND vl.library_id = ?2))
+`
+
+type LibraryVisibleParams struct {
+	UserID    string
+	LibraryID string
+}
+
+func (q *Queries) LibraryVisible(ctx context.Context, arg LibraryVisibleParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, libraryVisible, arg.UserID, arg.LibraryID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const listUserLibraries = `-- name: ListUserLibraries :many
+SELECT library_id FROM user_libraries WHERE user_id = ?1 ORDER BY library_id
+`
+
+func (q *Queries) ListUserLibraries(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listUserLibraries, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var library_id string
+		if err := rows.Scan(&library_id); err != nil {
+			return nil, err
+		}
+		items = append(items, library_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at FROM users ORDER BY username_norm
+SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated FROM users ORDER BY username_norm
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -140,6 +258,9 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.Prefs,
 			&i.CreatedAt,
 			&i.LastLoginAt,
+			&i.AllLibraries,
+			&i.MaxAge,
+			&i.BlockUnrated,
 		); err != nil {
 			return nil, err
 		}
@@ -183,4 +304,88 @@ func (q *Queries) SetUserPasswordHash(ctx context.Context, arg SetUserPasswordHa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setUserPrefs = `-- name: SetUserPrefs :exec
+UPDATE users SET prefs = ?1 WHERE id = ?2
+`
+
+type SetUserPrefsParams struct {
+	Prefs string
+	ID    string
+}
+
+func (q *Queries) SetUserPrefs(ctx context.Context, arg SetUserPrefsParams) error {
+	_, err := q.db.ExecContext(ctx, setUserPrefs, arg.Prefs, arg.ID)
+	return err
+}
+
+const updateUser = `-- name: UpdateUser :execrows
+UPDATE users SET display_name = ?1, role = ?2, is_disabled = ?3,
+                 max_content_rating = ?4, max_age = ?5,
+                 block_unrated = ?6, all_libraries = ?7
+WHERE id = ?8
+`
+
+type UpdateUserParams struct {
+	DisplayName      string
+	Role             string
+	IsDisabled       int64
+	MaxContentRating sql.NullString
+	MaxAge           sql.NullInt64
+	BlockUnrated     int64
+	AllLibraries     int64
+	ID               string
+}
+
+func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateUser,
+		arg.DisplayName,
+		arg.Role,
+		arg.IsDisabled,
+		arg.MaxContentRating,
+		arg.MaxAge,
+		arg.BlockUnrated,
+		arg.AllLibraries,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const usersSeeingItem = `-- name: UsersSeeingItem :many
+SELECT v.id FROM users v, items i
+WHERE i.id = ?1 AND v.is_disabled = FALSE
+  AND (v.role IN ('owner', 'admin') OR (
+       (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                          WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+       AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+              CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age)))
+ORDER BY v.id
+`
+
+// Enabled users who may see an item (for notifications).
+func (q *Queries) UsersSeeingItem(ctx context.Context, itemID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, usersSeeingItem, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

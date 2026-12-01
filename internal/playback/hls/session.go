@@ -102,6 +102,7 @@ type Manager struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
+	reserved int // transcode slots taken by sessions still starting
 }
 
 func (m *Manager) defaults() {
@@ -135,10 +136,13 @@ func (m *Manager) CleanRoot() error {
 
 // Start creates a session and starts FFmpeg at the requested position.
 func (m *Manager) Start(p Params) (*Session, error) {
+	// Checking the limit and taking a slot happen under one lock, so
+	// simultaneous requests cannot all slip past the limit.
+	transcoding := p.Plan.Video != nil
 	m.mu.Lock()
 	m.defaults()
-	if p.Plan.Video != nil && m.MaxTranscodes > 0 {
-		n := 0
+	if transcoding && m.MaxTranscodes > 0 {
+		n := m.reserved
 		for _, s := range m.sessions {
 			if s.Params.Plan.Video != nil && !s.isClosed() {
 				n++
@@ -149,7 +153,18 @@ func (m *Manager) Start(p Params) (*Session, error) {
 			return nil, ErrBusy
 		}
 	}
+	if transcoding {
+		m.reserved++
+	}
 	m.mu.Unlock()
+	// Released on every failure below; on success the session takes over.
+	defer func() {
+		if transcoding {
+			m.mu.Lock()
+			m.reserved--
+			m.mu.Unlock()
+		}
+	}()
 
 	var chunks []Chunk
 	if p.Plan.Video == nil && p.Src.Video != nil {
@@ -180,8 +195,13 @@ func (m *Manager) Start(p Params) (*Session, error) {
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
+	// The slot passes from the reservation to the session in one step.
 	m.mu.Lock()
 	m.sessions[id] = s
+	if transcoding {
+		m.reserved--
+		transcoding = false // the deferred release must not count it again
+	}
 	m.mu.Unlock()
 	return s, nil
 }

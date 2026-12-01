@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -441,4 +442,42 @@ func TestHDRToneMapAndBurnNVENC(t *testing.T) {
 		t.Skip("no working NVENC here")
 	}
 	hdrTest(t, hw)
+}
+
+// Simultaneous requests must not get past the transcode limit together.
+func TestTranscodeLimitUnderConcurrency(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	in := clip(t, ffmpeg)
+	chrome, _ := decision.BuiltIn("chrome")
+	source := src(in, t, ffprobe)
+	plan := decision.Decide(source, chrome, decision.Request{AudioIndex: -1, ForceTranscode: true})
+	m := manager(t, ffmpeg)
+	m.MaxTranscodes = 2
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	started, busy := 0, 0
+	for range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := m.Start(Params{Input: in, Plan: plan, Src: source, Duration: 40})
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				started++
+			case err == ErrBusy:
+				busy++
+			default:
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if started != 2 || busy != 10 {
+		t.Fatalf("started %d, refused %d; the limit is 2", started, busy)
+	}
+	if m.reserved != 0 {
+		t.Fatalf("%d slots still reserved", m.reserved)
+	}
 }
