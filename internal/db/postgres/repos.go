@@ -137,6 +137,7 @@ func toUser(u gen.User) *domain.User {
 		AllLibraries:     u.AllLibraries,
 		MaxAge:           fromI32(u.MaxAge),
 		BlockUnrated:     u.BlockUnrated,
+		Language:         u.Language,
 	}
 }
 

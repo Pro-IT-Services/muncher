@@ -653,7 +653,12 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { type: object, properties: { name: { type: string }, items: { type: integer } } }
+                items:
+                  type: object
+                  properties:
+                    name: { type: string, description: "As stored, in the server's language; filter by this" }
+                    label: { type: string, description: "In the viewer's language" }
+                    items: { type: integer }
         "404": { $ref: "#/components/responses/Error" }
 
   /api/v1/admin/settings/metadata:
@@ -1137,12 +1142,20 @@ paths:
 
   /api/v1/me:
     patch:
-      summary: Change your display name
+      summary: Change your display name, language or top bar
+      description: >
+        Only the fields sent change. A language no one used before queues a metadata refresh of
+        every library, so its titles and overviews are fetched.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { displayName: { type: string } } }
+            schema:
+              type: object
+              properties:
+                displayName: { type: string }
+                language: { type: string, description: "Two-letter code from SystemInfo.languages", example: sk }
+                nav: { $ref: "#/components/schemas/Nav" }
       responses:
         "200":
           description: You
@@ -2294,6 +2307,33 @@ paths:
       responses:
         "204": { description: Allowed }
 
+  /api/v1/admin/settings/features:
+    get:
+      summary: Which optional parts of Muncher the server offers (admins)
+      responses:
+        "200":
+          description: The switches
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Features" }
+    put:
+      summary: Switch optional parts on or off for everyone (admins)
+      description: >
+        Fields left out keep their value. A part switched off disappears from the apps and its API
+        answers 404 with the code feature_off. Requests and Discover have their own switch in the
+        request settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Features" }
+      responses:
+        "200":
+          description: The saved switches
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Features" }
+
   /api/v1/admin/settings/cast:
     get:
       summary: Whether casting to Chromecast is on, and the address Chromecasts use (admins)
@@ -2795,6 +2835,22 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    Features:
+      type: object
+      properties:
+        issues: { type: boolean, description: People report problems with titles }
+        playlists: { type: boolean, description: Music playlists }
+
+    Nav:
+      type: object
+      description: >
+        How a user arranges the web app's top bar. Place ids are home, library:<id>, playlists,
+        discover, requests and issues; places missing from order keep their usual position after
+        the ordered ones.
+      properties:
+        order: { type: array, items: { type: string } }
+        hidden: { type: array, items: { type: string } }
+
     CastSettings:
       type: object
       properties:
@@ -3384,6 +3440,18 @@ components:
         name: { type: string }
         version: { type: string }
         mode: { type: string, enum: [setup, normal] }
+        languages:
+          type: array
+          description: The languages the apps and metadata are offered in, English first
+          items:
+            type: object
+            required: [code, name, english]
+            properties:
+              code: { type: string, example: sk }
+              name: { type: string, description: In the language itself, example: Slovenčina }
+              english: { type: string, example: Slovak }
+        defaultLanguage: { type: string, description: "The server's metadata language (normal mode)", example: en-US }
+        features: { $ref: "#/components/schemas/Features" }
         setup:
           type: object
           properties:
@@ -3435,6 +3503,8 @@ components:
         username: { type: string }
         displayName: { type: string }
         role: { type: string, enum: [owner, admin, user, child] }
+        language: { type: string, description: "Two-letter code; empty until the user has chosen one" }
+        nav: { $ref: "#/components/schemas/Nav" }
         lastLoginAt: { type: string, format: date-time }
 
     Device:
@@ -3563,6 +3633,7 @@ components:
         useBuiltIn: { type: boolean, description: Built-in keys stand in where there is no own key }
         tmdbIsBuiltIn: { type: boolean, description: The TMDb key in use is Muncher's own }
         fanartIsBuiltIn: { type: boolean, description: The fanart.tv key in use is Muncher's own }
+        standIns: { type: array, items: { type: string }, description: "Providers reached at another address than the real service (MUNCHER_TMDB_URL and the like; development)" }
 
     MetadataChoice:
       type: object
@@ -3635,6 +3706,16 @@ components:
         originalTitle: { type: string }
         sortTitle: { type: string, description: Admins only }
         tagline: { type: string }
+        ownText:
+          type: object
+          description: >
+            Admins only: title, overview and tagline in the server's language, for editing.
+            title, overview and tagline above are in the viewer's language (falling back from
+            Slovak to Czech and back, then English, then the server's text).
+          properties:
+            title: { type: string }
+            overview: { type: string }
+            tagline: { type: string }
         contentRating: { type: string }
         communityRating: { type: number }
         ratings:
@@ -3653,6 +3734,10 @@ components:
         logoId: { type: string }
         stillId: { type: string }
         genres: { type: array, items: { type: string } }
+        genreNames:
+          type: object
+          description: Genres in the viewer's language, by stored name (only when the viewer's language differs from the server's)
+          additionalProperties: { type: string }
         studios: { type: array, items: { type: string } }
         networks: { type: array, items: { type: string } }
         cast: { type: array, items: { $ref: "#/components/schemas/Credit" } }

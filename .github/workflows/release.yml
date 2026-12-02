@@ -1,8 +1,10 @@
 name: Release
 
 # A release is made by pushing a version tag (git tag v0.1.0 && git push origin v0.1.0).
-# Its downloads: muncher-<platform>.tar.xz / .zip with FFmpeg (jellyfin-ffmpeg)
-# bundled, and the plain muncher-<platform> binaries for systems with FFmpeg.
+# Its downloads: installers that set Muncher up as a service (Windows .msi,
+# Linux .deb and .rpm), each with FFmpeg (jellyfin-ffmpeg) bundled, the
+# container image ghcr.io/pro-it-services/muncher, and the plain
+# muncher-<platform> binaries (macOS, and systems with their own FFmpeg).
 # Release binaries carry Muncher's own TMDb and fanart.tv keys, from the
 # repository secrets THEMOVIEDB and FANART; they are never in the repository.
 # Pull requests and the CI workflow build without them.
@@ -86,16 +88,100 @@ jobs:
           make -s cross
 
       # Downloads with jellyfin-ffmpeg bundled, each file checked against the
-      # checksums pinned in packaging/ffmpeg/ffmpeg.lock.
+      # checksums pinned in packaging/ffmpeg/ffmpeg.lock, and the Linux
+      # packages (.deb, .rpm) with a systemd service.
+      - name: Install nfpm (pinned)
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
       - name: Package downloads with FFmpeg
         run: |
           scripts/package.sh
           cp bin/muncher-* dist/
-          cd dist && sha256sum muncher-* > SHA256SUMS
 
+      - name: Keep the downloads for the next jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          retention-days: 3
+          compression-level: 0 # already compressed
+
+  # The Windows installer (MSI with the service), built with WiX on Windows.
+  windows:
+    needs: release
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Build the MSI
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Version "$env:GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi
+          path: dist/muncher-windows-amd64.msi
+          retention-days: 3
+
+  # The container image, ghcr.io/pro-it-services/muncher, for amd64 and arm64.
+  docker:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Image tags
+        id: tags
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          img=ghcr.io/pro-it-services/muncher
+          tags="$img:$v"
+          # Pre-releases (v1.2.0-rc.1) do not move latest.
+          [[ $v == *-* ]] || tags="$tags,$img:latest"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packaging/docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          sbom: true
+          tags: ${{ steps.tags.outputs.tags }}
+
+  publish:
+    needs: [release, windows, docker]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist/
+          merge-multiple: true
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/muncher-* dist/SHA256SUMS \
+          # The archives were only the installers' input; the release has the
+          # installers (.msi, .deb, .rpm), the image and the plain binaries.
+          rm -f dist/*.tar.xz dist/*.zip
+          cd dist && sha256sum muncher* > SHA256SUMS && cd ..
+          gh release create "$GITHUB_REF_NAME" dist/muncher* dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --title "Muncher $GITHUB_REF_NAME" --generate-notes --verify-tag

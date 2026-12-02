@@ -346,7 +346,7 @@ func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "count items", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"total": total, "items": toCards(cards)})
+	writeJSON(w, http.StatusOK, map[string]any{"total": total, "items": s.cards(r.Context(), principal(r).User, cards)})
 }
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) {
@@ -381,7 +381,16 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	if len(out) > 20 {
 		out = out[:20]
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"continueWatching": toCards(cw), "recentlyAdded": out})
+	ids := make([]string, len(out))
+	for i := range out {
+		ids[i] = out[i].ID
+	}
+	if l := s.localizer(r.Context(), principal(r).User, ids...); l != nil {
+		for i := range out {
+			out[i].Title = l.title(out[i].ID, out[i].Title)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"continueWatching": s.cards(r.Context(), principal(r).User, cw), "recentlyAdded": out})
 }
 
 func (s *server) itemChildren(w http.ResponseWriter, r *http.Request) {
@@ -390,7 +399,7 @@ func (s *server) itemChildren(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "children", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toCards(cards))
+	writeJSON(w, http.StatusOK, s.cards(r.Context(), principal(r).User, cards))
 }
 
 type streamJSON struct {
@@ -493,6 +502,32 @@ func (s *server) itemDetail(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "item metadata", err)
 		return
 	}
+	// Genres stay stored names (links filter by them); genreNames shows them.
+	if g := s.genreNames(ctx, p.User); g != nil {
+		if gs, ok := out["genres"].([]string); ok && len(gs) > 0 {
+			shown := map[string]string{}
+			for _, name := range gs {
+				shown[name] = g.name(name)
+			}
+			out["genreNames"] = shown
+		}
+	}
+	// The viewer's language. Admins also get the item's own text, which is
+	// what editing changes.
+	if l := s.localizer(ctx, p.User, it.ID, it.ShowID, it.ParentID); l != nil {
+		if admin {
+			out["ownText"] = map[string]any{"title": it.Title, "overview": it.Overview, "tagline": it.Tagline}
+		}
+		out["title"] = l.title(it.ID, it.Title)
+		out["overview"] = l.overview(it.ID, it.Overview)
+		out["tagline"] = l.tagline(it.ID, it.Tagline)
+		if show, ok := out["show"].(map[string]any); ok {
+			show["title"] = l.title(it.ShowID, show["title"].(string))
+		}
+		if season, ok := out["season"].(map[string]any); ok {
+			season["title"] = l.title(it.ParentID, season["title"].(string))
+		}
+	}
 	ud, err := s.Store.UserData().Get(ctx, p.User.ID, it.ID)
 	switch {
 	case err == nil:
@@ -518,9 +553,9 @@ func (s *server) itemDetail(w http.ResponseWriter, r *http.Request) {
 			s.internalError(w, "children", err)
 			return
 		}
-		out["children"] = toCards(children)
+		out["children"] = s.cards(ctx, p.User, children)
 		if next, err := s.nextUp(r, it, children); err == nil && next != nil {
-			out["nextUp"] = toCard(next)
+			out["nextUp"] = s.cards(ctx, p.User, []*domain.ItemCard{next})[0]
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

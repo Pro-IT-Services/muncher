@@ -4,7 +4,9 @@ import type HlsType from "hls.js";
 import { api, ApiError, type Card, type ItemDetail, type MediaFile, type MediaStream, type SystemInfo } from "../api";
 import { loadCast, loadMedia, pickDevice, remote, type CastStart } from "../cast";
 import { browserProfile, preferNativeHLS } from "../capabilities";
-import { clock, episodeCode } from "../media";
+import { N_, t } from "../i18n";
+import { reasonName } from "../format";
+import { clock, displayTitle, episodeCode } from "../media";
 import { pauseMusic } from "../music";
 import { navigate, useLocation } from "../router";
 import { TogetherBar, useTogether } from "./Together";
@@ -29,39 +31,24 @@ type Started = {
 };
 
 const QUALITIES = [
-  { label: "Original", maxBitrate: 0, maxWidth: 0 },
-  { label: "1080p · 8 Mbit/s", maxBitrate: 9_000_000, maxWidth: 1920 },
-  { label: "720p · 4 Mbit/s", maxBitrate: 4_500_000, maxWidth: 1280 },
-  { label: "720p · 2 Mbit/s", maxBitrate: 2_200_000, maxWidth: 1280 },
-  { label: "480p · 1 Mbit/s", maxBitrate: 1_100_000, maxWidth: 854 },
+  { label: N_("Original"), maxBitrate: 0, maxWidth: 0 },
+  { label: N_("1080p · 8 Mbit/s"), maxBitrate: 9_000_000, maxWidth: 1920 },
+  { label: N_("720p · 4 Mbit/s"), maxBitrate: 4_500_000, maxWidth: 1280 },
+  { label: N_("720p · 2 Mbit/s"), maxBitrate: 2_200_000, maxWidth: 1280 },
+  { label: N_("480p · 1 Mbit/s"), maxBitrate: 1_100_000, maxWidth: 854 },
 ];
 
-const REASONS: Record<string, string> = {
-  container: "file format",
-  video_codec: "video format",
-  video_profile: "video profile",
-  video_level: "video level",
-  video_bit_depth: "10-bit video",
-  video_hdr: "HDR",
-  video_resolution: "resolution",
-  bitrate: "quality limit",
-  audio_codec: "audio format",
-  audio_channels: "audio channels",
-  audio_track: "audio track",
-  subtitle_burn: "picture subtitles",
-  forced: "requested",
-  keyframes_unavailable: "file index",
-};
-
 function methodLabel(s: Started): string {
-  const why = s.reasons.map((r) => REASONS[r] ?? r).join(", ");
+  const why = s.reasons.map(reasonName).join(", ");
   switch (s.method) {
     case "direct":
-      return "Direct play";
+      return t("Direct play");
     case "remux":
-      return `Direct stream (${why})`;
+      return t("Direct stream ({reasons})", { reasons: why });
     default:
-      return `Converting${s.backend && s.backend !== "software" ? ` on ${s.backend.toUpperCase()}` : ""} (${why})`;
+      return s.backend && s.backend !== "software"
+        ? t("Converting on {backend} ({reasons})", { backend: s.backend.toUpperCase(), reasons: why })
+        : t("Converting ({reasons})", { reasons: why });
   }
 }
 
@@ -97,11 +84,11 @@ function back(item: ItemDetail | null) {
 function streamLabel(s: MediaStream): string {
   const lang = s.language ? s.language.toUpperCase() : "";
   if (s.kind === "audio") {
-    const ch = s.channelLayout || (s.channels ? `${s.channels} ch` : "");
-    return [lang || "Audio", s.codec.toUpperCase(), ch, s.title].filter(Boolean).join(" · ");
+    const ch = s.channelLayout || (s.channels ? t("{n} ch", { n: s.channels }) : "");
+    return [lang || t("Audio"), s.codec.toUpperCase(), ch, s.title].filter(Boolean).join(" · ");
   }
-  const pic = !s.webVtt && /pgs|dvd|dvb|xsub/.test(s.codec) ? "burned in" : "";
-  return [lang || "Subtitles", s.title, s.forced ? "forced" : "", s.external ? "external" : "", pic].filter(Boolean).join(" · ");
+  const pic = !s.webVtt && /pgs|dvd|dvb|xsub/.test(s.codec) ? t("burned in") : "";
+  return [lang || t("Subtitles"), s.title, s.forced ? t("forced") : "", s.external ? t("external") : "", pic].filter(Boolean).join(" · ");
 }
 
 export function Player({ itemId }: { itemId: string }) {
@@ -281,7 +268,7 @@ export function Player({ itemId }: { itemId: string }) {
               setGen((n) => n + 1);
               return;
             }
-            setError(`Playback failed (${data.details}).`);
+            setError(t("Playback failed ({details}).", { details: data.details }));
           });
           hls.loadSource(s.url);
           hls.attachMedia(v);
@@ -291,7 +278,7 @@ export function Player({ itemId }: { itemId: string }) {
       })
       .catch((e) => {
         if (cancelled) return;
-        if (e instanceof ApiError && e.code === "busy") setError("The server is busy converting other videos. Try again in a minute, or pick “Original” quality.");
+        if (e instanceof ApiError && e.code === "busy") setError(t("The server is busy converting other videos. Try again in a minute, or pick “Original” quality."));
         else setError(String(e.message ?? e));
       });
     return () => {
@@ -319,7 +306,7 @@ export function Player({ itemId }: { itemId: string }) {
         subtitleStreamId: subId,
         startMs: Math.max(0, pos - offsets[part]),
       });
-      await loadMedia(castBase, s, item.title, Math.max(0, (pos - offsets[part]) / 1000));
+      await loadMedia(castBase, s, displayTitle(item.title), Math.max(0, (pos - offsets[part]) / 1000));
       videoRef.current?.pause();
       setCasting({ device, start: s });
     } catch (e) {
@@ -377,8 +364,8 @@ export function Player({ itemId }: { itemId: string }) {
       navigate(`/play/${upNext.id}`, true);
       return;
     }
-    const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
   }, [upNext, countdown]);
 
   // Controls fade out while watching.
@@ -459,7 +446,7 @@ export function Player({ itemId }: { itemId: string }) {
       setQuality((q) => (q === 0 ? 1 : q));
       return;
     }
-    setError("Playback failed. The file may have been moved or the server is unreachable.");
+    setError(t("Playback failed. The file may have been moved or the server is unreachable."));
   }
 
   async function toggleFullscreen() {
@@ -483,11 +470,11 @@ export function Player({ itemId }: { itemId: string }) {
     return Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * duration;
   };
   function onBarPointer(e: RPointerEvent<HTMLDivElement>) {
-    const t = timeAt(e.clientX);
-    setHover({ x: e.clientX - barRef.current!.getBoundingClientRect().left, t });
+    const at = timeAt(e.clientX);
+    setHover({ x: e.clientX - barRef.current!.getBoundingClientRect().left, t: at });
     if (e.type === "pointerdown" || (e.buttons & 1) === 1) {
       const v = videoRef.current;
-      if (v) v.currentTime = t;
+      if (v) v.currentTime = at;
     }
   }
 
@@ -495,16 +482,16 @@ export function Player({ itemId }: { itemId: string }) {
     return (
       <div className="player-message">
         <p>{error}</p>
-        <button onClick={() => back(item)}>Back</button>
+        <button onClick={() => back(item)}>{t("Back")}</button>
       </div>
     );
   }
-  if (!item || !version) return <div className="player-message muted">Loading…</div>;
+  if (!item || !version) return <div className="player-message muted">{t("Loading…")}</div>;
   if (!file) {
     return (
       <div className="player-message">
-        <p>The file for this title is missing.</p>
-        <button onClick={() => back(item)}>Back</button>
+        <p>{t("The file for this title is missing.")}</p>
+        <button onClick={() => back(item)}>{t("Back")}</button>
       </div>
     );
   }
@@ -513,8 +500,8 @@ export function Player({ itemId }: { itemId: string }) {
   const subs = file.streams.filter((s) => s.kind === "subtitle");
   const title =
     item.kind === "episode"
-      ? `${item.show?.title ?? ""} · ${episodeCode(item.parentIndexNumber, item.indexNumber)} ${item.title}`
-      : item.title;
+      ? `${item.show?.title ?? ""} · ${episodeCode(item.parentIndexNumber, item.indexNumber)} ${displayTitle(item.title)}`
+      : displayTitle(item.title);
   const ms = time * 1000;
   const skippable = started?.markers.find(
     (m) => (m.kind === "intro" || m.kind === "recap") && ms >= m.startMs && ms < m.endMs - 1500,
@@ -552,32 +539,32 @@ export function Player({ itemId }: { itemId: string }) {
         onError={onVideoError}
       >
         {started?.subtitle?.mode === "vtt" && started.subtitle.url && (
-          <track key={started.subtitle.id} kind="subtitles" src={started.subtitle.url} default label="Subtitles" />
+          <track key={started.subtitle.id} kind="subtitles" src={started.subtitle.url} default label={t("Subtitles")} />
         )}
       </video>
 
-      {buffering && !paused && <div className="spinner" aria-label="Loading" />}
+      {buffering && !paused && <div className="spinner" aria-label={t("Loading")} />}
 
       <div className="player-top">
-        <button onClick={() => back(item)} aria-label="Back">
+        <button onClick={() => back(item)} aria-label={t("Back")}>
           <ArrowLeftIcon aria-hidden />
         </button>
         <span className="player-title">{title}</span>
-        {parts.length > 1 && <span className="muted small">part {part + 1} of {parts.length}</span>}
+        {parts.length > 1 && <span className="muted small">{t("part {n} of {total}", { n: part + 1, total: parts.length })}</span>}
       </div>
       {together.group && <TogetherBar group={together.group} memberId={together.memberId} onLeave={together.leave} />}
       {casting && (
         <div className="cast-overlay" role="status">
-          <div className="muted small">Playing on</div>
+          <div className="muted small">{t("Playing on")}</div>
           <strong>{casting.device}</strong>
           <div className="actions">
-            <button className="icon" onClick={() => remote().playOrPause()} aria-label={remoteState.paused ? "Play" : "Pause"}>
+            <button className="icon" onClick={() => remote().playOrPause()} aria-label={remoteState.paused ? t("Play") : t("Pause")}>
               {remoteState.paused ? <PlayIcon weight="fill" aria-hidden /> : <PauseIcon weight="fill" aria-hidden />}
             </button>
-            <button onClick={() => remote().seek(Math.max(0, remoteState.time - 10))}>−10 s</button>
+            <button onClick={() => remote().seek(Math.max(0, remoteState.time - 10))}>{t("−10 s")}</button>
             <span className="small">{clock(remoteState.time * 1000)}</span>
-            <button onClick={() => remote().seek(remoteState.time + 10)}>+10 s</button>
-            <button onClick={() => remote().stop()}>Stop casting</button>
+            <button onClick={() => remote().seek(remoteState.time + 10)}>{t("+10 s")}</button>
+            <button onClick={() => remote().stop()}>{t("Stop casting")}</button>
           </div>
         </div>
       )}
@@ -592,12 +579,12 @@ export function Player({ itemId }: { itemId: string }) {
             if (v) v.currentTime = skippable.endMs / 1000;
           }}
         >
-          Skip {skippable.kind === "intro" ? "intro" : "recap"}
+          {skippable.kind === "intro" ? t("Skip intro") : t("Skip recap")}
         </button>
       )}
       {credits && !upNext && item.kind === "episode" && (
         <button className="skip-button" onClick={() => void goNext()}>
-          Next episode
+          {t("Next episode")}
         </button>
       )}
 
@@ -609,7 +596,7 @@ export function Player({ itemId }: { itemId: string }) {
           onPointerMove={onBarPointer}
           onPointerLeave={() => setHover(null)}
           role="slider"
-          aria-label="Position"
+          aria-label={t("Position")}
           aria-valuemin={0}
           aria-valuemax={Math.round(duration)}
           aria-valuenow={Math.round(time)}
@@ -622,7 +609,7 @@ export function Player({ itemId }: { itemId: string }) {
               <div
                 key={m.kind}
                 className="seek-marker"
-                title={m.kind}
+                title={m.kind === "intro" ? t("intro") : t("credits")}
                 style={{ left: `${(m.startMs / 1000 / (duration || 1)) * 100}%`, width: `${((m.endMs - m.startMs) / 1000 / (duration || 1)) * 100}%` }}
               />
             ))}
@@ -641,11 +628,11 @@ export function Player({ itemId }: { itemId: string }) {
               if (v.paused) void v.play();
               else v.pause();
             }}
-            aria-label={paused ? "Play" : "Pause"}
+            aria-label={paused ? t("Play") : t("Pause")}
           >
             {paused ? <PlayIcon weight="fill" aria-hidden /> : <PauseIcon weight="fill" aria-hidden />}
           </button>
-          <button className="icon" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"}>
+          <button className="icon" onClick={() => setMuted(!muted)} aria-label={muted ? t("Unmute") : t("Mute")}>
             {muted ? <SpeakerSlashIcon aria-hidden /> : <SpeakerHighIcon aria-hidden />}
           </button>
           <span className="small">
@@ -653,25 +640,25 @@ export function Player({ itemId }: { itemId: string }) {
           </span>
           <span className="spacer" />
           {castBase && !casting && (
-            <button className="icon" onClick={() => void startCast()} aria-label="Cast to a Chromecast" title="Cast">
+            <button className="icon" onClick={() => void startCast()} aria-label={t("Cast to a Chromecast")} title={t("Cast to a Chromecast")}>
               <ScreencastIcon aria-hidden />
             </button>
           )}
-          <button className="icon" onClick={() => setMenu(!menu)} aria-label="Settings" aria-expanded={menu}>
+          <button className="icon" onClick={() => setMenu(!menu)} aria-label={t("Settings")} aria-expanded={menu}>
             <GearSixIcon aria-hidden />
           </button>
-          <button className="icon" onClick={() => void toggleFullscreen()} aria-label="Full screen">
+          <button className="icon" onClick={() => void toggleFullscreen()} aria-label={t("Full screen")}>
             <CornersOutIcon aria-hidden />
           </button>
         </div>
       </div>
 
       {menu && (
-        <div className="player-menu" role="dialog" aria-label="Playback settings">
+        <div className="player-menu" role="dialog" aria-label={t("Playback settings")}>
           {audios.length > 1 && (
             <label>
-              <span className="muted small">Audio</span>
-              <select aria-label="Audio track" value={audioId || (audios.find((a) => a.default) ?? audios[0]).id} onChange={(e) => changeTrack("audio", e.target.value)}>
+              <span className="muted small">{t("Audio")}</span>
+              <select aria-label={t("Audio track")} value={audioId || (audios.find((a) => a.default) ?? audios[0]).id} onChange={(e) => changeTrack("audio", e.target.value)}>
                 {audios.map((a) => (
                   <option key={a.id} value={a.id}>
                     {streamLabel(a)}
@@ -681,9 +668,9 @@ export function Player({ itemId }: { itemId: string }) {
             </label>
           )}
           <label>
-            <span className="muted small">Subtitles</span>
-            <select aria-label="Subtitles" value={subId} onChange={(e) => changeTrack("sub", e.target.value)}>
-              <option value="">Off</option>
+            <span className="muted small">{t("Subtitles")}</span>
+            <select aria-label={t("Subtitles")} value={subId} onChange={(e) => changeTrack("sub", e.target.value)}>
+              <option value="">{t("Off")}</option>
               {subs.map((s) => (
                 <option key={s.id} value={s.id}>
                   {streamLabel(s)}
@@ -692,40 +679,40 @@ export function Player({ itemId }: { itemId: string }) {
             </select>
           </label>
           <label>
-            <span className="muted small">Quality</span>
-            <select aria-label="Quality" value={quality} onChange={(e) => changeTrack("quality", Number(e.target.value))}>
+            <span className="muted small">{t("Quality")}</span>
+            <select aria-label={t("Quality")} value={quality} onChange={(e) => changeTrack("quality", Number(e.target.value))}>
               {QUALITIES.map((q, i) => (
                 <option key={q.label} value={i}>
-                  {q.label}
+                  {t(q.label)}
                 </option>
               ))}
             </select>
           </label>
           {!together.group && (
             <button className="small" onClick={() => void together.start()}>
-              Watch together…
+              {t("Watch together…")}
             </button>
           )}
           {started && (
             <p className="muted small method">
               {methodLabel(started)}
-              {started.video ? ` · ${started.video.width}×${started.video.height}${started.video.toneMap ? ", HDR to SDR" : ""}` : ""}
+              {started.video ? ` · ${started.video.width}×${started.video.height}${started.video.toneMap ? `, ${t("HDR to SDR")}` : ""}` : ""}
             </p>
           )}
         </div>
       )}
 
       {upNext && (
-        <div className="up-next" role="dialog" aria-label="Next episode">
-          <div className="muted small">Up next in {countdown} s</div>
+        <div className="up-next" role="dialog" aria-label={t("Next episode")}>
+          <div className="muted small">{t("Up next in {n} s", { n: countdown })}</div>
           <strong>
-            {episodeCode(upNext.parentIndexNumber, upNext.indexNumber)} · {upNext.title}
+            {episodeCode(upNext.parentIndexNumber, upNext.indexNumber)} · {displayTitle(upNext.title)}
           </strong>
           <div className="actions">
             <button className="primary" onClick={() => navigate(`/play/${upNext.id}`, true)}>
-              Play now
+              {t("Play now")}
             </button>
-            <button onClick={() => back(item)}>Stop</button>
+            <button onClick={() => back(item)}>{t("Stop")}</button>
           </div>
         </div>
       )}

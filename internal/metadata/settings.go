@@ -217,3 +217,24 @@ func SaveSettings(ctx context.Context, store db.Store, box *secrets.Box, s Setti
 		return nil
 	})
 }
+
+// standInVars are the environment variables that point a provider at
+// another address (a local stand-in, for development and tests).
+var standInVars = []struct{ env, name string }{
+	{"MUNCHER_TMDB_URL", "TMDb"}, {"MUNCHER_FANART_URL", "fanart.tv"}, {"MUNCHER_OMDB_URL", "OMDb"},
+	{"MUNCHER_MUSICBRAINZ_URL", "MusicBrainz"}, {"MUNCHER_COVERART_URL", "Cover Art Archive"},
+	{"MUNCHER_ANILIST_URL", "AniList"},
+}
+
+// StandIns lists the providers this server reaches at another address than
+// the real service, as "TMDb (MUNCHER_TMDB_URL)". Keys are then not checked
+// by the real service, and real titles do not match.
+func StandIns() []string {
+	var out []string
+	for _, v := range standInVars {
+		if os.Getenv(v.env) != "" {
+			out = append(out, v.name+" ("+v.env+")")
+		}
+	}
+	return out
+}

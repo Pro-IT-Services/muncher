@@ -3,6 +3,7 @@ import { Logo, useDismiss } from "../components";
 import { Link, useLocation } from "../router";
 import { SearchBox } from "./Browse";
 import { NotificationBell } from "./Notifications";
+import { t } from "../i18n";
 
 export type NavItem = { to: string; label: string; active: boolean };
 
@@ -27,7 +28,7 @@ export function TopBar(props: { items: NavItem[]; account: NavItem[]; userName: 
 
   return (
     <header className="topbar">
-      <Link to="/" className="plain topbar-logo" aria-label="Muncher home">
+      <Link to="/" className="plain topbar-logo" aria-label={t("Muncher home")}>
         <Logo size={28} />
       </Link>
       <PriorityNav items={props.items} />
@@ -45,27 +46,27 @@ export function TopBar(props: { items: NavItem[]; account: NavItem[]; userName: 
           aria-controls="topbar-sheet"
           onClick={() => setSheet((s) => !s)}
         >
-          {sheet ? "Close" : "Menu"}
+          {sheet ? t("Close") : t("Menu")}
         </button>
       </div>
       {sheet && (
         <div className="topbar-sheet" id="topbar-sheet">
           <SearchBox initial={props.search} />
-          <nav aria-label="Main">
+          <nav aria-label={t("Main")}>
             {props.items.map((i) => (
               <Link key={i.to} to={i.to} className={i.active ? "active" : ""} aria-current={i.active ? "page" : undefined}>
                 {i.label}
               </Link>
             ))}
           </nav>
-          <nav aria-label="Account" className="topbar-sheet-account">
-            <span className="muted small">Signed in as {props.userName}</span>
+          <nav aria-label={t("Account")} className="topbar-sheet-account">
+            <span className="muted small">{t("Signed in as {name}", { name: props.userName })}</span>
             {props.account.map((i) => (
               <Link key={i.to} to={i.to} className={i.active ? "active" : ""} aria-current={i.active ? "page" : undefined}>
                 {i.label}
               </Link>
             ))}
-            <button onClick={props.onSignOut}>Sign out</button>
+            <button onClick={props.onSignOut}>{t("Sign out")}</button>
           </nav>
         </div>
       )}
@@ -124,14 +125,14 @@ function PriorityNav({ items }: { items: NavItem[] }) {
   const restActive = rest.some((i) => i.active);
 
   return (
-    <nav className="nav" ref={navRef} aria-label="Main">
+    <nav className="nav" ref={navRef} aria-label={t("Main")}>
       <div className="nav-measure" ref={measureRef} aria-hidden>
         {items.map((i) => (
           <span key={i.to} className="nav-link">
             {i.label}
           </span>
         ))}
-        <span className="nav-link nav-more-btn">More</span>
+        <span className="nav-link nav-more-btn">{t("More")}</span>
       </div>
       {shown.map((i) => (
         <Link
@@ -151,7 +152,7 @@ function PriorityNav({ items }: { items: NavItem[] }) {
             aria-haspopup="true"
             onClick={() => setOpen((o) => !o)}
           >
-            More
+            {t("More")}
           </button>
           {open && (
             <div className="dropdown">
@@ -197,7 +198,7 @@ function AccountMenu(props: { name: string; items: NavItem[]; onSignOut: () => v
             </Link>
           ))}
           <hr />
-          <button onClick={props.onSignOut}>Sign out</button>
+          <button onClick={props.onSignOut}>{t("Sign out")}</button>
         </div>
       )}
     </div>

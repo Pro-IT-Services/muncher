@@ -3,12 +3,14 @@ import { PlayIcon } from "@phosphor-icons/react";
 import { api, imageUrl, type Credit, type ItemDetail, type MediaStream, type Version } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
-import { bytes, count, day } from "../format";
-import { clock, duration, episodeCode, Grid, Portrait, Poster } from "../media";
+import { bytes, count, day, showStatus } from "../format";
+import { N_, t } from "../i18n";
+import { clock, displayTitle, duration, episodeCode, Grid, Portrait, Poster } from "../media";
 import { Link, navigate } from "../router";
 import { ArtworkDialog, EditDialog, MatchDialog } from "./MetadataDialogs";
 import { SubtitleDialog } from "./Subtitles";
 import { ReportIssueDialog } from "./Issues";
+import { features } from "../features";
 import { DownloadDialog } from "./Downloads";
 import { MusicItem } from "./Music";
 import { BookItem } from "./Books";
@@ -17,11 +19,11 @@ import { PhotoItem } from "./Photos";
 const RATING_NAMES = { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic" } as const;
 
 const ROLE_NAMES: Record<string, string> = {
-  director: "Directed by",
-  creator: "Created by",
-  writer: "Written by",
-  composer: "Music by",
-  producer: "Produced by",
+  director: N_("Directed by"),
+  creator: N_("Created by"),
+  writer: N_("Written by"),
+  composer: N_("Music by"),
+  producer: N_("Produced by"),
 };
 
 function crewLines(crew: Credit[]) {
@@ -35,15 +37,15 @@ function crewLines(crew: Credit[]) {
     .map((r) => ({ role: r, people: by.get(r)!.slice(0, 4) }));
 }
 
-const lang = (l?: string) => (l ? l.toUpperCase() : "Unknown language");
+const lang = (l?: string) => (l ? l.toUpperCase() : t("Unknown language"));
 
 function audioLabel(s: MediaStream) {
-  const ch = s.channelLayout || (s.channels ? `${s.channels} ch` : "");
+  const ch = s.channelLayout || (s.channels ? t("{n} ch", { n: s.channels }) : "");
   return [lang(s.language), s.codec.toUpperCase(), ch, s.title].filter(Boolean).join(" · ");
 }
 
 function subLabel(s: MediaStream) {
-  return [lang(s.language), s.forced ? "forced" : "", s.external ? "external" : "", s.codec].filter(Boolean).join(" · ");
+  return [lang(s.language), s.forced ? t("forced") : "", s.external ? t("external") : "", s.codec].filter(Boolean).join(" · ");
 }
 
 export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
@@ -69,7 +71,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
     setNote("");
     try {
       await api.post(`/api/v1/admin/items/${id}/refresh`);
-      setNote("Fetching metadata. The page updates when it is done.");
+      setNote(t("Fetching metadata. The page updates when it is done."));
     } catch (e) {
       setError(String((e as Error).message ?? e));
     }
@@ -82,7 +84,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   }
 
   if (error) return <Alert>{error}</Alert>;
-  if (!item) return <p className="muted">Loading…</p>;
+  if (!item) return <p className="muted">{t("Loading…")}</p>;
   if (item.kind === "book" || item.kind === "audiobook") return <BookItem item={item} isAdmin={isAdmin} reload={load} />;
   if (item.kind === "photo" || item.kind === "homevideo" || item.kind === "photoalbum") return <PhotoItem item={item} />;
   if (item.kind === "artist" || item.kind === "album" || item.kind === "track")
@@ -111,7 +113,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
           <>
             {" · "}
             <Link to={`/item/${item.season.id}`} className="crumb">
-              {item.season.title}
+              {displayTitle(item.season.title)}
             </Link>
           </>
         )}
@@ -149,7 +151,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
                 {item.indexNumberEnd ? `-E${String(item.indexNumberEnd).padStart(2, "0")}` : ""}{" "}
               </span>
             )}
-            {item.title}
+            {displayTitle(item.title)}
           </h1>
           {item.originalTitle && item.originalTitle !== item.title && <div className="muted original">{item.originalTitle}</div>}
           {item.tagline && <p className="tagline">{item.tagline}</p>}
@@ -159,13 +161,13 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               duration(item.runtimeMs),
               item.contentRating,
               rating,
-              item.kind === "show" ? item.status : item.kind === "episode" && item.premiereDate ? day(item.premiereDate) : "",
+              item.kind === "show" && item.status ? showStatus(item.status) : item.kind === "episode" && item.premiereDate ? day(item.premiereDate) : "",
               version?.label,
               version?.edition,
             ]
               .filter(Boolean)
               .join(" · ")}
-            {item.userData.played && <span className="badge">Watched</span>}
+            {item.userData.played && <span className="badge">{t("Watched")}</span>}
           </div>
           {(item.ratings?.length ?? 0) > 0 && (
             <div className="ratings small">
@@ -181,7 +183,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
             <div className="chips">
               {item.genres!.map((g) => (
                 <Link key={g} to={`/library/${item.libraryId}?genre=${encodeURIComponent(g)}`} className="chip">
-                  {g}
+                  {item.genreNames?.[g] ?? g}
                 </Link>
               ))}
             </div>
@@ -191,7 +193,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
             <dl className="credits-line">
               {crew.map((c) => (
                 <div key={c.role}>
-                  <dt>{ROLE_NAMES[c.role]}</dt>
+                  <dt>{t(ROLE_NAMES[c.role])}</dt>
                   <dd>
                     {c.people.map((p, i) => (
                       <span key={p.personId}>
@@ -206,7 +208,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
           )}
           {(item.collections?.length ?? 0) > 0 && (
             <div className="muted small">
-              Part of{" "}
+              {t("Part of")}{" "}
               {item.collections!.map((c) => (
                 <Link key={c.id} to={`/collection/${c.id}`} className="crumb">
                   {c.title}
@@ -223,64 +225,70 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               {resume > 0 ? (
                 <>
                   <button className="primary" disabled={allMissing} onClick={() => navigate(playHref("resume"))}>
-                    <PlayIcon weight="fill" aria-hidden /> Resume from {clock(resume)}
+                    <PlayIcon weight="fill" aria-hidden /> {t("Resume from {time}", { time: clock(resume) })}
                   </button>
                   <button disabled={allMissing} onClick={() => navigate(playHref("start"))}>
-                    Play from start
+                    {t("Play from start")}
                   </button>
                 </>
               ) : (
                 <button className="primary" disabled={allMissing} onClick={() => navigate(playHref("start"))}>
-                  <PlayIcon weight="fill" aria-hidden /> Play
+                  <PlayIcon weight="fill" aria-hidden /> {t("Play")}
                 </button>
               )}
-              <button onClick={() => void togglePlayed()}>{item.userData.played ? "Mark unwatched" : "Mark watched"}</button>
-              {!allMissing && <button onClick={() => setDialog("download")}>Download</button>}
+              <button onClick={() => void togglePlayed()}>{item.userData.played ? t("Mark unwatched") : t("Mark watched")}</button>
+              {!allMissing && <button onClick={() => setDialog("download")}>{t("Download")}</button>}
             </div>
           )}
           {!playable && (
             <div className="actions">
               {item.nextUp && (
                 <button className="primary" onClick={() => navigate(`/play/${item.nextUp!.id}`)}>
-                  <PlayIcon weight="fill" aria-hidden /> {item.nextUp.positionMs > 0 ? "Continue" : "Play"}{" "}
-                  {episodeCode(item.nextUp.parentIndexNumber, item.nextUp.indexNumber)}
+                  <PlayIcon weight="fill" aria-hidden />{" "}
+                  {item.nextUp.positionMs > 0
+                    ? t("Continue {code}", { code: episodeCode(item.nextUp.parentIndexNumber, item.nextUp.indexNumber) })
+                    : t("Play {code}", { code: episodeCode(item.nextUp.parentIndexNumber, item.nextUp.indexNumber) })}
                 </button>
               )}
-              <button onClick={() => void togglePlayed()}>Mark all watched</button>
+              <button onClick={() => void togglePlayed()}>{t("Mark all watched")}</button>
             </div>
           )}
-          {allMissing && playable && <Alert>The file for this title is missing. It reappears when the file is back.</Alert>}
+          {allMissing && playable && <Alert>{t("The file for this title is missing. It reappears when the file is back.")}</Alert>}
 
-          <div className="report-line">
-            <button className="link small" onClick={() => setDialog("issue")}>
-              Report a problem
-            </button>
-          </div>
+          {features().issues && (
+            <div className="report-line">
+              <button className="link small" onClick={() => setDialog("issue")}>
+                {t("Report a problem")}
+              </button>
+            </div>
+          )}
           {isAdmin && (
             <div className="admin-tools">
               <button className="small" onClick={() => setDialog("edit")}>
-                Edit
+                {t("Edit")}
               </button>
               {matchable && (
                 <button className="small" onClick={() => setDialog("match")}>
-                  {item.matchState === "unmatched" ? "Match…" : "Fix match"}
+                  {item.matchState === "unmatched" ? t("Match…") : t("Fix match")}
                 </button>
               )}
               <button className="small" onClick={() => setDialog("art")}>
-                Artwork
+                {t("Artwork")}
               </button>
               <button className="small" onClick={() => void refresh()}>
-                Refresh metadata
+                {t("Refresh metadata")}
               </button>
               {playable && !allMissing && (
                 <button className="small" onClick={() => setDialog("subs")}>
-                  Find subtitles
+                  {t("Find subtitles")}
                 </button>
               )}
-              {matchable && item.matchState === "unmatched" && <span className="badge warn-badge">Not matched</span>}
-              {item.matchState === "manual" && <span className="badge muted-badge">Matched by hand</span>}
+              {matchable && item.matchState === "unmatched" && <span className="badge warn-badge">{t("Not matched")}</span>}
+              {item.matchState === "manual" && <span className="badge muted-badge">{t("Matched by hand")}</span>}
               {(item.lockedFields?.length ?? 0) > 0 && (
-                <span className="muted small">{count(item.lockedFields!.length, "edited field")} kept on refresh</span>
+                <span className="muted small">
+                  {t("{fields} kept on refresh", { fields: count(item.lockedFields!.length, "edited field") })}
+                </span>
               )}
             </div>
           )}
@@ -312,12 +320,12 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
           {playable && item.versions && item.versions.length > 1 && (
             <div className="field inline">
               <label className="field-label" htmlFor="version">
-                Version
+                {t("Version")}
               </label>
               <select id="version" value={versionIdx} onChange={(e) => setVersionIdx(Number(e.target.value))}>
                 {item.versions.map((v, i) => (
                   <option key={v.id} value={i}>
-                    {[v.label, v.edition].filter(Boolean).join(" · ") || `Version ${i + 1}`}
+                    {[v.label, v.edition].filter(Boolean).join(" · ") || t("Version {n}", { n: i + 1 })}
                   </option>
                 ))}
               </select>
@@ -328,25 +336,29 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
             <dl className="tech">
               {audio.length > 0 && (
                 <>
-                  <dt>Audio</dt>
+                  <dt>{t("Audio")}</dt>
                   <dd>{audio.map((s) => <div key={s.id}>{audioLabel(s)}</div>)}</dd>
                 </>
               )}
               {subs.length > 0 && (
                 <>
-                  <dt>Subtitles</dt>
+                  <dt>{t("Subtitles")}</dt>
                   <dd>{subs.map((s) => <div key={s.id}>{subLabel(s)}</div>)}</dd>
                 </>
               )}
-              <dt>File</dt>
+              <dt>{t("File")}</dt>
               <dd>
                 {version.files.map((f) => (
                   <div key={f.id} className={f.missing ? "error" : ""}>
-                    {[f.container.toUpperCase(), bytes(f.size), version.files.length > 1 ? `part ${f.part}` : "", f.missing ? "missing" : ""]
+                    {[f.container.toUpperCase(), bytes(f.size), version.files.length > 1 ? t("part {n}", { n: f.part }) : "", f.missing ? t("missing") : ""]
                       .filter(Boolean)
                       .join(" · ")}
                     {isAdmin && f.path && <div className="muted small path">{f.path}</div>}
-                    {(f.probeError || f.probeFailed) && <div className="error small">Could not be analysed{f.probeError ? `: ${f.probeError}` : ""}</div>}
+                    {(f.probeError || f.probeFailed) && (
+                      <div className="error small">
+                        {f.probeError ? t("Could not be analysed: {error}", { error: f.probeError }) : t("Could not be analysed")}
+                      </div>
+                    )}
                   </div>
                 ))}
               </dd>
@@ -357,7 +369,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
 
       {(item.cast?.length ?? 0) > 0 && (
         <section className="row">
-          <h2>{item.kind === "episode" ? "Cast and guests" : "Cast"}</h2>
+          <h2>{item.kind === "episode" ? t("Cast and guests") : t("Cast")}</h2>
           <div className="row-scroll people">
             {item.cast!.map((c) => (
               <Link key={c.personId + (c.character ?? "")} to={`/person/${c.personId}`} className="person-link">
@@ -385,7 +397,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
 
       {!playable && item.children && (
         <section className="row">
-          <h2>{item.kind === "show" ? "Seasons" : "Episodes"}</h2>
+          <h2>{item.kind === "show" ? t("Seasons") : t("Episodes")}</h2>
           {item.kind === "season" ? <EpisodeList episodes={item.children} /> : <Grid cards={item.children} />}
         </section>
       )}
@@ -403,7 +415,7 @@ function EpisodeList({ episodes }: { episodes: ItemDetail["children"] }) {
             <Link to={`/item/${e.id}`} className="episode">
               <span className="ep-num">{e.indexNumber ?? "•"}</span>
               <span className="grow">
-                <strong>{e.title}</strong>
+                <strong>{displayTitle(e.title)}</strong>
                 <span className="muted small"> {duration(e.runtimeMs)}</span>
                 {progress > 0 && (
                   <div className="progress small-bar">
@@ -411,9 +423,9 @@ function EpisodeList({ episodes }: { episodes: ItemDetail["children"] }) {
                   </div>
                 )}
               </span>
-              {e.played && <span className="badge">Watched</span>}
+              {e.played && <span className="badge">{t("Watched")}</span>}
             </Link>
-            <button className="small" onClick={() => navigate(`/play/${e.id}`)} aria-label={`Play ${e.title}`}>
+            <button className="small" onClick={() => navigate(`/play/${e.id}`)} aria-label={t("Play {title}", { title: displayTitle(e.title) })}>
               <PlayIcon weight="fill" aria-hidden />
             </button>
           </li>

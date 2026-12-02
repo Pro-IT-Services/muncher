@@ -3,33 +3,35 @@ import { api, type MediaRequest, type Target } from "../api";
 import { Alert, Backdrop, Field } from "../components";
 import { useLiveEvent } from "../events";
 import { relative, when } from "../format";
+import { N_, t } from "../i18n";
+import { features } from "../features";
 import { Poster } from "../media";
 import { Link, navigate } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const STATUS: Record<string, [string, string]> = {
-  pending: ["Waiting for approval", "warn-badge"],
-  approved: ["Approved", "muted-badge"],
-  declined: ["Declined", "danger-badge"],
-  processing: ["On its way", "muted-badge"],
-  partial: ["Partly here", "ok-badge"],
-  available: ["Here", "ok-badge"],
-  failed: ["Could not be sent", "danger-badge"],
+  pending: [N_("Waiting for approval"), "warn-badge"],
+  approved: [N_("Approved"), "muted-badge"],
+  declined: [N_("Declined"), "danger-badge"],
+  processing: [N_("On its way"), "muted-badge"],
+  partial: [N_("Partly here"), "ok-badge"],
+  available: [N_("Here"), "ok-badge"],
+  failed: [N_("Could not be sent"), "danger-badge"],
 };
 
 export function StatusBadge({ status, className = "" }: { status: string; className?: string }) {
   const [label, cls] = STATUS[status] ?? [status, "muted-badge"];
-  return <span className={`badge ${cls} ${className}`.trim()}>{label}</span>;
+  return <span className={`badge ${cls} ${className}`.trim()}>{STATUS[status] ? t(label) : label}</span>;
 }
 
 const FILTERS: [string, string][] = [
-  ["open", "Open"],
-  ["pending", "Waiting for approval"],
-  ["available", "Here"],
-  ["declined", "Declined"],
-  ["failed", "Could not be sent"],
-  ["", "All"],
+  ["open", N_("Open")],
+  ["pending", N_("Waiting for approval")],
+  ["available", N_("Here")],
+  ["declined", N_("Declined")],
+  ["failed", N_("Could not be sent")],
+  ["", N_("All")],
 ];
 
 export function RequestsPage({ isAdmin, status, mine }: { isAdmin: boolean; status: string; mine: boolean }) {
@@ -57,32 +59,32 @@ export function RequestsPage({ isAdmin, status, mine }: { isAdmin: boolean; stat
   return (
     <>
       <div className="page-head">
-        <h1>Requests</h1>
+        <h1>{t("Requests")}</h1>
         <span className="actions">
-          {!isAdmin && <Link to="/issues">Problems you reported</Link>}
-          <button onClick={() => navigate("/discover")}>Find something to request</button>
+          {!isAdmin && features().issues && <Link to="/issues">{t("Problems you reported")}</Link>}
+          <button onClick={() => navigate("/discover")}>{t("Find something to request")}</button>
         </span>
       </div>
-      <nav className="tabs" aria-label="Filter">
+      <nav className="tabs" aria-label={t("Filter")}>
         {FILTERS.map(([s, label]) => (
           <Link key={s || "all"} to={link(s, mine)} className={status === s ? "tab active" : "tab"}>
-            {label}
+            {t(label)}
           </Link>
         ))}
         {isAdmin && (
           <label className="check tab-check">
-            <input type="checkbox" checked={mine} onChange={(e) => navigate(link(status, e.target.checked))} /> Only mine
+            <input type="checkbox" checked={mine} onChange={(e) => navigate(link(status, e.target.checked))} /> {t("Only mine")}
           </label>
         )}
       </nav>
       <Alert>{error}</Alert>
-      {loaded && list.length === 0 && <p className="muted">No requests here.</p>}
+      {loaded && list.length === 0 && <p className="muted">{t("No requests here.")}</p>}
       <ul className="list requests">
         {list.map((r) => (
           <RequestRow key={r.id} r={r} isAdmin={isAdmin} onChanged={load} />
         ))}
       </ul>
-      {total > list.length && <p className="muted small">Showing the newest {list.length} of {total}.</p>}
+      {total > list.length && <p className="muted small">{t("Showing the newest {n} of {total}.", { n: list.length, total })}</p>}
     </>
   );
 }
@@ -108,13 +110,25 @@ export function RequestRow({ r, isAdmin, onChanged, compact = false }: { r: Medi
   }
 
   async function decline() {
-    const reason = prompt(`Decline the request for ${r.title}? You can tell ${r.requestedBy?.name ?? "them"} why (optional).`, "");
+    const reason = prompt(
+      r.requestedBy?.name
+        ? t("Decline the request for {title}? You can tell {name} why (optional).", { title: r.title, name: r.requestedBy.name })
+        : t("Decline the request for {title}? You can tell them why (optional).", { title: r.title }),
+      "",
+    );
     if (reason === null) return;
     await act("decline", { reason });
   }
 
   async function remove(own: boolean) {
-    if (!confirm(own ? `Withdraw your request for ${r.title}?` : `Remove the request for ${r.title}? This cannot be undone.`)) return;
+    if (
+      !confirm(
+        own
+          ? t("Withdraw your request for {title}?", { title: r.title })
+          : t("Remove the request for {title}? This cannot be undone.", { title: r.title }),
+      )
+    )
+      return;
     try {
       await api.del(`/api/v1/requests/${r.id}`);
       onChanged();
@@ -141,8 +155,12 @@ export function RequestRow({ r, isAdmin, onChanged, compact = false }: { r: Medi
         </div>
         <div className="muted small">
           {[
-            r.mediaType === "show" ? (seasons.length === 1 ? `Season ${seasons[0]}` : `Seasons ${seasons.join(", ")}`) : "Movie",
-            r.requestedBy && isAdmin ? `asked by ${r.requestedBy.name}` : "",
+            r.mediaType === "show"
+              ? seasons.length === 1
+                ? t("Season {n}", { n: seasons[0] })
+                : t("Seasons {list}", { list: seasons.join(", ") })
+              : t("Movie"),
+            r.requestedBy && isAdmin ? t("asked by {name}", { name: r.requestedBy.name }) : "",
           ]
             .filter(Boolean)
             .join(" · ")}{" "}
@@ -160,37 +178,37 @@ export function RequestRow({ r, isAdmin, onChanged, compact = false }: { r: Medi
       <div className="row-actions">
         {r.itemId && (
           <button className="small primary" onClick={() => navigate(`/item/${r.itemId}`)}>
-            Watch
+            {t("Watch")}
           </button>
         )}
         {isAdmin && (r.status === "pending" || r.status === "declined") && (
           <button className="small primary" disabled={busy} onClick={() => setApproving("approve")}>
-            Approve
+            {t("Approve")}
           </button>
         )}
         {isAdmin && r.status === "pending" && (
           <button className="small" disabled={busy} onClick={() => void decline()}>
-            Decline
+            {t("Decline")}
           </button>
         )}
         {isAdmin && (r.status === "failed" || r.status === "approved" || r.status === "processing") && (
           <button className="small" disabled={busy} onClick={() => setApproving("retry")}>
-            Send again
+            {t("Send again")}
           </button>
         )}
         {isAdmin && ["approved", "processing", "partial", "failed"].includes(r.status) && (
-          <button className="small" disabled={busy} onClick={() => void act("available", {}, `Mark ${r.title} as here? Do this when you added it by hand.`)}>
-            Mark as here
+          <button className="small" disabled={busy} onClick={() => void act("available", {}, t("Mark {title} as here? Do this when you added it by hand.", { title: r.title }))}>
+            {t("Mark as here")}
           </button>
         )}
         {own && r.status === "pending" && !isAdmin && (
           <button className="small" onClick={() => void remove(true)}>
-            Withdraw
+            {t("Withdraw")}
           </button>
         )}
         {isAdmin && (
           <button className="small danger" onClick={() => void remove(false)}>
-            Remove
+            {t("Remove")}
           </button>
         )}
       </div>
@@ -220,7 +238,7 @@ function ApproveDialog({ r, retry, onClose, onDone }: { r: MediaRequest; retry: 
   useEffect(() => {
     api
       .get<Target[]>("/api/v1/admin/request-targets")
-      .then((ts) => setTargets(ts.filter((t) => t.enabled && (t.kind === kind || t.kind === "webhook"))))
+      .then((ts) => setTargets(ts.filter((x) => x.enabled && (x.kind === kind || x.kind === "webhook"))))
       .catch((e) => setError(message(e)));
   }, [kind]);
 
@@ -238,36 +256,37 @@ function ApproveDialog({ r, retry, onClose, onDone }: { r: MediaRequest; retry: 
     }
   }
 
-  const fallback = targets?.find((t) => t.isDefault && t.kind === kind && t.is4k === is4k) ?? targets?.find((t) => t.isDefault && t.kind === "webhook");
+  const fallback = targets?.find((x) => x.isDefault && x.kind === kind && x.is4k === is4k) ?? targets?.find((x) => x.isDefault && x.kind === "webhook");
   return (
     <Backdrop onClose={onClose}>
-      <form className="card modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={`Approve ${r.title}`}>
-        <h2>
-          {retry ? "Send again" : "Approve"}: {r.title}
-        </h2>
+      <form className="card modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={t("Approve {title}", { title: r.title })}>
+        <h2>{retry ? t("Send again: {title}", { title: r.title }) : t("Approve: {title}", { title: r.title })}</h2>
         {targets && (
-          <Field label="Send to" hint={targets.length === 0 ? "Nothing is set up: add the title by hand; the request closes when it turns up." : undefined}>
+          <Field
+            label={t("Send to")}
+            hint={targets.length === 0 ? t("Nothing is set up: add the title by hand; the request closes when it turns up.") : undefined}
+          >
             <select value={target} onChange={(e) => setTarget(e.target.value)}>
-              <option value="">{fallback ? `Default (${fallback.name})` : "Nowhere: I add it by hand"}</option>
-              {targets.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                  {t.is4k ? " (4K)" : ""}
+              <option value="">{fallback ? t("Default ({name})", { name: fallback.name }) : t("Nowhere: I add it by hand")}</option>
+              {targets.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                  {x.is4k ? " (4K)" : ""}
                 </option>
               ))}
             </select>
           </Field>
         )}
         <label className="check">
-          <input type="checkbox" checked={is4k} onChange={(e) => setIs4k(e.target.checked)} /> In 4K
+          <input type="checkbox" checked={is4k} onChange={(e) => setIs4k(e.target.checked)} /> {t("In 4K")}
         </label>
         <Alert>{error}</Alert>
         <div className="actions">
           <button className="primary" disabled={busy || !targets}>
-            {retry ? "Send" : "Approve"}
+            {retry ? t("Send") : t("Approve")}
           </button>
           <button type="button" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
         </div>
       </form>

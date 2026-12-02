@@ -1,0 +1,61 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+)
+
+// keyFeatures holds which optional parts of Muncher the server offers.
+const keyFeatures = "features"
+
+// Features are the parts of Muncher an admin can switch off for everyone.
+// Requests (and Discover with them) have their own switch in the request
+// settings. Everything is on until switched off.
+type Features struct {
+	// Issues: people report problems with titles, and admins answer them.
+	Issues bool `json:"issues"`
+	// Playlists: music playlists in the web app.
+	Playlists bool `json:"playlists"`
+}
+
+func (s *server) loadFeatures(ctx context.Context) Features {
+	f := Features{Issues: true, Playlists: true}
+	if raw, err := s.Store.Settings().Get(ctx, keyFeatures); err == nil {
+		_ = json.Unmarshal([]byte(raw), &f)
+	}
+	return f
+}
+
+func (s *server) getFeatures(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.loadFeatures(r.Context()))
+}
+
+func (s *server) putFeatures(w http.ResponseWriter, r *http.Request) {
+	f := s.loadFeatures(r.Context())
+	if !decodeJSON(w, r, &f) {
+		return
+	}
+	b, _ := json.Marshal(f)
+	if err := s.Store.Settings().Set(r.Context(), keyFeatures, string(b)); err != nil {
+		s.internalError(w, "save features", err)
+		return
+	}
+	p := principal(r)
+	s.Activity.Add(r.Context(), p.User.ID, "info", "settings.features", "Features changed by "+p.User.Username, nil)
+	writeJSON(w, http.StatusOK, f)
+}
+
+// feature closes a handler while its feature is switched off.
+func (s *server) feature(on func(Features) bool, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !on(s.loadFeatures(r.Context())) {
+			writeError(w, http.StatusNotFound, "feature_off", "this is switched off on this server")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func issuesOn(f Features) bool    { return f.Issues }
+func playlistsOn(f Features) bool { return f.Playlists }

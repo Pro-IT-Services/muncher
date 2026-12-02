@@ -9,6 +9,8 @@
 // or a scored title and year search.
 package metadata
 
+import "muncher/internal/domain"
+
 // Candidate is a search result offered for matching.
 type Candidate struct {
 	Provider      string   `json:"provider"`
@@ -79,6 +81,9 @@ type ItemMeta struct {
 	Credits          []PersonCredit
 	Images           []ImageMeta
 	Seasons          []SeasonMeta // shows
+	// Translations are the title, description and tagline in other
+	// languages, by two-letter code.
+	Translations map[string]domain.Translation
 }
 
 // SeasonMeta describes one season of a show.

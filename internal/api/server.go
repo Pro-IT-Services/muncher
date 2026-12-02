@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"muncher/internal/events"
 	"muncher/internal/images"
 	"muncher/internal/jobs"
+	"muncher/internal/lang"
 	"muncher/internal/library"
 	"muncher/internal/manager"
 	"muncher/internal/metadata"
@@ -212,13 +214,13 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/admin/users/{id}/request-rules", s.admin(s.userRequestRules)},
 		{"PUT", "/api/v1/admin/users/{id}/request-rules", s.admin(s.putUserRequestRules)},
 		{"POST", "/api/v1/hooks/arr", http.HandlerFunc(s.arrHook)},
-		{"GET", "/api/v1/issues", s.authed(s.listIssues)},
-		{"POST", "/api/v1/items/{id}/issues", s.authed(s.itemScoped(s.reportIssue))},
-		{"GET", "/api/v1/issues/{id}", s.authed(s.getIssue)},
-		{"POST", "/api/v1/issues/{id}/comments", s.authed(s.commentIssue)},
-		{"POST", "/api/v1/issues/{id}/resolve", s.authed(s.resolveIssue(true))},
-		{"POST", "/api/v1/issues/{id}/reopen", s.authed(s.resolveIssue(false))},
-		{"DELETE", "/api/v1/admin/issues/{id}", s.admin(s.deleteIssue)},
+		{"GET", "/api/v1/issues", s.authed(s.feature(issuesOn, s.listIssues))},
+		{"POST", "/api/v1/items/{id}/issues", s.authed(s.itemScoped(s.feature(issuesOn, s.reportIssue)))},
+		{"GET", "/api/v1/issues/{id}", s.authed(s.feature(issuesOn, s.getIssue))},
+		{"POST", "/api/v1/issues/{id}/comments", s.authed(s.feature(issuesOn, s.commentIssue))},
+		{"POST", "/api/v1/issues/{id}/resolve", s.authed(s.feature(issuesOn, s.resolveIssue(true)))},
+		{"POST", "/api/v1/issues/{id}/reopen", s.authed(s.feature(issuesOn, s.resolveIssue(false)))},
+		{"DELETE", "/api/v1/admin/issues/{id}", s.admin(s.feature(issuesOn, s.deleteIssue))},
 		{"GET", "/api/v1/files/{id}/download", s.authed(s.fileScoped(s.downloadOriginal))},
 		{"POST", "/api/v1/items/{id}/downloads", s.authed(s.itemScoped(s.createDownload))},
 		{"GET", "/api/v1/me/downloads", s.authed(s.myDownloads)},
@@ -238,19 +240,21 @@ func (s *server) routes() []route {
 		{"OPTIONS", "/api/v1/cast/{token}/{rest...}", http.HandlerFunc(s.castPreflight)},
 		{"GET", "/api/v1/admin/settings/cast", s.admin(s.getCastSettings)},
 		{"PUT", "/api/v1/admin/settings/cast", s.admin(s.putCastSettings)},
+		{"GET", "/api/v1/admin/settings/features", s.admin(s.getFeatures)},
+		{"PUT", "/api/v1/admin/settings/features", s.admin(s.putFeatures)},
 		{"GET", "/api/v1/libraries/{id}/music/{view}", s.authed(s.libraryScoped(s.libraryMusic))},
 		{"GET", "/api/v1/items/{id}/tracks", s.authed(s.itemScoped(s.itemTracks))},
 		{"POST", "/api/v1/items/{id}/listened", s.authed(s.itemScoped(s.listened))},
 		{"POST", "/api/v1/items/{id}/favorite", s.authed(s.itemScoped(s.setFavorite))},
 		{"GET", "/api/v1/files/{id}/audio", s.authed(s.fileScoped(s.audioStream))},
-		{"GET", "/api/v1/playlists", s.authed(s.listPlaylists)},
-		{"POST", "/api/v1/playlists", s.authed(s.createPlaylist)},
-		{"GET", "/api/v1/playlists/{id}", s.authed(s.getPlaylist)},
-		{"PATCH", "/api/v1/playlists/{id}", s.authed(s.renamePlaylist)},
-		{"DELETE", "/api/v1/playlists/{id}", s.authed(s.deletePlaylist)},
-		{"POST", "/api/v1/playlists/{id}/entries", s.authed(s.addPlaylistEntries)},
-		{"DELETE", "/api/v1/playlists/{id}/entries/{entry}", s.authed(s.removePlaylistEntry)},
-		{"PUT", "/api/v1/playlists/{id}/order", s.authed(s.orderPlaylist)},
+		{"GET", "/api/v1/playlists", s.authed(s.feature(playlistsOn, s.listPlaylists))},
+		{"POST", "/api/v1/playlists", s.authed(s.feature(playlistsOn, s.createPlaylist))},
+		{"GET", "/api/v1/playlists/{id}", s.authed(s.feature(playlistsOn, s.getPlaylist))},
+		{"PATCH", "/api/v1/playlists/{id}", s.authed(s.feature(playlistsOn, s.renamePlaylist))},
+		{"DELETE", "/api/v1/playlists/{id}", s.authed(s.feature(playlistsOn, s.deletePlaylist))},
+		{"POST", "/api/v1/playlists/{id}/entries", s.authed(s.feature(playlistsOn, s.addPlaylistEntries))},
+		{"DELETE", "/api/v1/playlists/{id}/entries/{entry}", s.authed(s.feature(playlistsOn, s.removePlaylistEntry))},
+		{"PUT", "/api/v1/playlists/{id}/order", s.authed(s.feature(playlistsOn, s.orderPlaylist))},
 		{"GET", "/api/v1/libraries/{id}/books/{view}", s.authed(s.libraryScoped(s.libraryBooks))},
 		{"GET", "/api/v1/items/{id}/audiobook", s.authed(s.itemScoped(s.audiobook))},
 		{"PUT", "/api/v1/items/{id}/reading", s.authed(s.itemScoped(s.saveReading))},
@@ -383,7 +387,19 @@ func queryLimit(w http.ResponseWriter, r *http.Request, def, maxN int) (int, boo
 func (s *server) systemInfo(w http.ResponseWriter, r *http.Request) {
 	cast := s.loadCast(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{"name": "Muncher", "version": s.Version, "mode": "normal",
-		"cast": cast.Enabled, "castAddress": cast.Address})
+		"cast": cast.Enabled, "castAddress": cast.Address,
+		// The languages people can choose, and the server's default (for
+		// sign-in pages and users who have not chosen yet).
+		"languages": lang.Supported, "defaultLanguage": s.serverLanguage(r.Context()),
+		"features": s.loadFeatures(r.Context())})
+}
+
+// serverLanguage is the server's default language: the metadata language.
+func (s *server) serverLanguage(ctx context.Context) string {
+	if st, err := metadata.LoadSettings(ctx, s.Store, s.Metadata.Box); err == nil && lang.Valid(lang.Of(st.Language)) {
+		return lang.Of(st.Language)
+	}
+	return "en"
 }
 
 type userJSON struct {
@@ -392,10 +408,37 @@ type userJSON struct {
 	DisplayName string     `json:"displayName"`
 	Role        string     `json:"role"`
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
+	// Language is "" until the user chooses one (asked at first sign-in).
+	Language string `json:"language"`
+	Nav      Nav    `json:"nav"`
+}
+
+// Nav is how a user arranges the web app's top bar: place ids ("home",
+// "library:<id>", "playlists", "discover", "requests", "issues") in the order
+// wanted, and the ones hidden. Places missing from Order keep their usual
+// position after the ordered ones.
+type Nav struct {
+	Order  []string `json:"order"`
+	Hidden []string `json:"hidden"`
+}
+
+func navOf(prefs string) Nav {
+	var p struct {
+		Nav Nav `json:"nav"`
+	}
+	_ = json.Unmarshal([]byte(prefs), &p)
+	if p.Nav.Order == nil {
+		p.Nav.Order = []string{}
+	}
+	if p.Nav.Hidden == nil {
+		p.Nav.Hidden = []string{}
+	}
+	return p.Nav
 }
 
 func toUserJSON(u *domain.User) userJSON {
-	return userJSON{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: string(u.Role), LastLoginAt: u.LastLoginAt}
+	return userJSON{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: string(u.Role), LastLoginAt: u.LastLoginAt,
+		Language: u.Language, Nav: navOf(u.Prefs)}
 }
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) {

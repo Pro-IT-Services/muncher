@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
 import { Alert, Field } from "../components";
+import { t } from "../i18n";
 import { Link } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -44,37 +45,40 @@ export function LinkPage() {
   return (
     <div className="center-page">
       <section className="panel narrow-panel">
-        <h1>Link a device</h1>
+        <h1>{t("Link a device")}</h1>
         {done === "approved" ? (
           <>
-            <Alert kind="ok">{device?.name || "The device"} is signed in as you. It continues on its own in a few seconds.</Alert>
+            <Alert kind="ok">
+              {t("{device} is signed in as you. It continues on its own in a few seconds.", { device: device?.name || t("The device") })}
+            </Alert>
             <Link to="/account" className="button">
-              Back to your account
+              {t("Back to your account")}
             </Link>
           </>
         ) : done === "declined" ? (
-          <Alert kind="info">Declined. The device was not signed in.</Alert>
+          <Alert kind="info">{t("Declined. The device was not signed in.")}</Alert>
         ) : device ? (
           <>
             <p>
-              Sign in <strong>{device.name || "this device"}</strong>
-              {device.client ? ` (${device.client}${device.platform ? `, ${device.platform}` : ""})` : ""} as you?
+              {t("Sign in {device} as you?", {
+                device: (device.name || t("this device")) + (device.client ? ` (${device.client}${device.platform ? `, ${device.platform}` : ""})` : ""),
+              })}
             </p>
-            <p className="muted small">Only approve a device you are looking at. It will see what your account sees.</p>
+            <p className="muted small">{t("Only approve a device you are looking at. It will see what your account sees.")}</p>
             <Alert>{error}</Alert>
             <div className="actions">
               <button className="primary" disabled={busy} onClick={() => void decide(true)}>
-                Sign it in
+                {t("Sign it in")}
               </button>
               <button disabled={busy} onClick={() => void decide(false)}>
-                Decline
+                {t("Decline")}
               </button>
             </div>
           </>
         ) : (
           <form onSubmit={lookup}>
-            <p className="muted">Enter the code shown on the TV.</p>
-            <Field label="Code">
+            <p className="muted">{t("Enter the code shown on the TV.")}</p>
+            <Field label={t("Code")}>
               <input
                 className="code-input"
                 value={code}
@@ -90,7 +94,7 @@ export function LinkPage() {
             </Field>
             <Alert>{error}</Alert>
             <button type="submit" className="primary" disabled={busy}>
-              Continue
+              {t("Continue")}
             </button>
           </form>
         )}

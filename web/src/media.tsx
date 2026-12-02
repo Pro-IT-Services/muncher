@@ -3,14 +3,27 @@ import { CheckIcon } from "@phosphor-icons/react";
 import { imageUrl, type Card } from "./api";
 import { Link } from "./router";
 import { count } from "./format";
+import { t } from "./i18n";
 
 /** "1 h 52 min" */
 export function duration(ms?: number): string {
   if (!ms) return "";
-  if (ms < 60000) return `${Math.max(1, Math.round(ms / 1000))} sec`;
+  if (ms < 60000) return t("{n} sec", { n: Math.max(1, Math.round(ms / 1000)) });
   const min = Math.round(ms / 60000);
-  if (min < 60) return `${min} min`;
-  return `${Math.floor(min / 60)} h ${min % 60} min`;
+  if (min < 60) return t("{n} min", { n: min });
+  return t("{h} h {m} min", { h: Math.floor(min / 60), m: min % 60 });
+}
+
+/** A season's or episode's title in the viewer's language when the server
+ *  named it generically ("Season 1", "Specials", "Episode 3"); any other
+ *  title as it is. */
+export function displayTitle(title: string): string {
+  let m = /^Season (\d+)$/.exec(title);
+  if (m) return t("Season {n}", { n: Number(m[1]) });
+  if (title === "Specials") return t("Specials");
+  m = /^Episode (\d+)$/.exec(title);
+  if (m) return t("Episode {n}", { n: Number(m[1]) });
+  return title;
 }
 
 /** "0:46", "1:02:03" */
@@ -106,10 +119,10 @@ function href(c: Card): string {
 export function MediaCard({ card, wide = false }: { card: Card; wide?: boolean }) {
   const runtime = card.runtimeMs ?? 0;
   const progress = card.positionMs > 0 && runtime > 0 ? Math.min(1, card.positionMs / runtime) : 0;
-  const title = card.kind === "episode" && card.showTitle ? card.showTitle : card.title;
+  const title = card.kind === "episode" && card.showTitle ? card.showTitle : displayTitle(card.title);
   const subtitle =
     card.kind === "episode"
-      ? `${episodeCode(card.parentIndexNumber, card.indexNumber)} · ${card.title}`
+      ? `${episodeCode(card.parentIndexNumber, card.indexNumber)} · ${displayTitle(card.title)}`
       : card.kind === "show"
         ? card.newEpisodes
           ? count(card.newEpisodes, "new episode")
@@ -127,12 +140,12 @@ export function MediaCard({ card, wide = false }: { card: Card; wide?: boolean }
           imageId={wide ? card.backdropId : card.posterId}
         />
         {card.played && (
-          <span className="watched" title="Watched">
+          <span className="watched" title={t("Watched")}>
             <CheckIcon aria-hidden />
           </span>
         )}
         {!card.played && (card.unplayedCount ?? 0) > 0 && card.kind !== "movie" && (
-          <span className="unplayed" title={`${card.unplayedCount} unwatched`}>
+          <span className="unplayed" title={t("{n} unwatched", { n: card.unplayedCount ?? 0 })}>
             {card.unplayedCount}
           </span>
         )}

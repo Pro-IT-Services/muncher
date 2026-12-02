@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, imageUrl, type Track } from "./api";
+import { t } from "./i18n";
 
 // The music player: one <audio> element for the whole app, a queue, and the
 // controls the bar, the pages and the system (lock screen, media keys) use.
@@ -164,16 +165,16 @@ function setSource(t: Track, startMs: number, direct: boolean) {
 }
 
 function startTrack(index: number, startMs = 0, play = true) {
-  const t = state.queue[index];
-  if (!t) return;
+  const track = state.queue[index];
+  if (!track) return;
   furthestMs = startMs;
-  set({ index, positionMs: startMs, durationMs: t.runtimeMs ?? 0, error: "", buffering: play });
-  if (!t.fileId) {
-    set({ error: `${t.title} is not available right now.`, playing: false, buffering: false });
+  set({ index, positionMs: startMs, durationMs: track.runtimeMs ?? 0, error: "", buffering: play });
+  if (!track.fileId) {
+    set({ error: t("{title} is not available right now.", { title: track.title }), playing: false, buffering: false });
     return;
   }
-  setSource(t, startMs, playsDirectly(t));
-  updateSession(t);
+  setSource(track, startMs, playsDirectly(track));
+  updateSession(track);
   if (play) void playAudio();
 }
 
@@ -222,15 +223,15 @@ audio.addEventListener("ended", () => {
   advance(1, true);
 });
 audio.addEventListener("error", () => {
-  const t = current();
-  if (!t || !loadedId) return;
+  const track = current();
+  if (!track || !loadedId) return;
   if (triedDirect) {
     // The browser could not play it after all: let the server convert it.
-    setSource(t, state.positionMs, false);
+    setSource(track, state.positionMs, false);
     void playAudio();
     return;
   }
-  set({ error: `Could not play ${t.title}.`, playing: false, buffering: false });
+  set({ error: t("Could not play {title}.", { title: track.title }), playing: false, buffering: false });
 });
 
 function advance(step: number, auto = false) {

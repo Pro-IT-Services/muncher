@@ -174,6 +174,15 @@ func addTMDbExtras(meta, tm *ItemMeta) {
 	if meta.Tagline == "" {
 		meta.Tagline = tm.Tagline
 	}
+	for code, t := range tm.Translations {
+		if meta.Translations == nil {
+			meta.Translations = map[string]domain.Translation{}
+		}
+		t.Title = ""
+		if t.Overview != "" || t.Tagline != "" {
+			meta.Translations[code] = t
+		}
+	}
 	for _, im := range tm.Images {
 		switch im.Kind {
 		case "backdrop", "logo", "thumb":

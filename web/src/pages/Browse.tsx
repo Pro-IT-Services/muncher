@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, imageUrl, type Card, type PersonHit } from "../api";
 import { Alert } from "../components";
+import { count } from "../format";
+import { t } from "../i18n";
 import { Grid, Portrait, Poster } from "../media";
 import { Link, navigate } from "../router";
 
@@ -27,7 +29,7 @@ export function PersonPage({ id }: { id: string }) {
       .catch((e) => setError(message(e)));
   }, [id]);
   if (error) return <Alert>{error}</Alert>;
-  if (!p) return <p className="muted">Loading…</p>;
+  if (!p) return <p className="muted">{t("Loading…")}</p>;
   const bio = p.biography ?? "";
   const long = bio.length > 600;
   return (
@@ -36,18 +38,18 @@ export function PersonPage({ id }: { id: string }) {
         <Portrait name={p.name} imageId={p.imageId} />
         <div className="detail-body">
           <h1>{p.name}</h1>
-          {p.birthday && <div className="facts muted">Born {p.birthday}</div>}
+          {p.birthday && <div className="facts muted">{t("Born {date}", { date: p.birthday })}</div>}
           {bio && <p className="bio">{long && !more ? bio.slice(0, 600).replace(/\s+\S*$/, "") + "…" : bio}</p>}
           {long && (
             <button className="link" onClick={() => setMore(!more)}>
-              {more ? "Show less" : "Read more"}
+              {more ? t("Show less") : t("Read more")}
             </button>
           )}
         </div>
       </div>
       <section className="row">
-        <h2>In your libraries</h2>
-        {p.items.length === 0 ? <p className="muted">Nothing available right now.</p> : <Grid cards={p.items} />}
+        <h2>{t("In your libraries")}</h2>
+        {p.items.length === 0 ? <p className="muted">{t("Nothing available right now.")}</p> : <Grid cards={p.items} />}
       </section>
     </>
   );
@@ -72,7 +74,7 @@ export function CollectionPage({ id }: { id: string }) {
       .catch((e) => setError(message(e)));
   }, [id]);
   if (error) return <Alert>{error}</Alert>;
-  if (!c) return <p className="muted">Loading…</p>;
+  if (!c) return <p className="muted">{t("Loading…")}</p>;
   return (
     <>
       {c.backdropId && (
@@ -83,10 +85,10 @@ export function CollectionPage({ id }: { id: string }) {
       <div className="detail">
         <Poster title={c.title} imageId={c.posterId} />
         <div className="detail-body">
-          <div className="muted">Collection</div>
+          <div className="muted">{t("Collection")}</div>
           <h1>{c.title}</h1>
           <div className="facts muted">
-            {c.items.length} {c.items.length === 1 ? "movie" : "movies"} in your library
+            {t("{movies} in your library", { movies: count(c.items.length, "movie") })}
           </div>
           {c.overview && <p>{c.overview}</p>}
         </div>
@@ -102,8 +104,8 @@ export function SearchBox({ initial = "" }: { initial?: string }) {
   useEffect(() => setQ(initial), [initial]);
   function submit(e: FormEvent) {
     e.preventDefault();
-    const t = q.trim();
-    if (t) navigate(`/search?q=${encodeURIComponent(t)}`);
+    const term = q.trim();
+    if (term) navigate(`/search?q=${encodeURIComponent(term)}`);
   }
   return (
     <form className="searchbox" role="search" onSubmit={submit}>
@@ -111,8 +113,8 @@ export function SearchBox({ initial = "" }: { initial?: string }) {
         type="search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Search"
-        aria-label="Search titles and people"
+        placeholder={t("Search")}
+        aria-label={t("Search titles and people")}
         maxLength={200}
       />
     </form>
@@ -139,29 +141,29 @@ export function SearchPage({ query }: { query: string }) {
   return (
     <>
       <div className="page-head">
-        <h1>{query ? <>Results for “{query}”</> : "Search"}</h1>
+        <h1>{query ? t("Results for “{query}”", { query }) : t("Search")}</h1>
       </div>
       <Alert>{error}</Alert>
-      {res === null && !error && <p className="muted">Searching…</p>}
+      {res === null && !error && <p className="muted">{t("Searching…")}</p>}
       {res && res.items.length === 0 && res.people.length === 0 && (
-        <p className="muted">Nothing matches. Search looks at the start of words: “bla run” finds Blade Runner.</p>
+        <p className="muted">{t("Nothing matches. Search looks at the start of words: “bla run” finds Blade Runner.")}</p>
       )}
       {titles.length > 0 && (
         <section className="row">
-          <h2>Movies and shows</h2>
+          <h2>{t("Movies and shows")}</h2>
           <Grid cards={titles} />
         </section>
       )}
       {res && res.people.length > 0 && (
         <section className="row">
-          <h2>People</h2>
+          <h2>{t("Cast and crew")}</h2>
           <div className="row-scroll people">
             {res.people.map((p) => (
               <Link key={p.id} to={`/person/${p.id}`} className="person-link">
                 <Portrait name={p.name} imageId={p.imageId} />
                 <div className="card-title">{p.name}</div>
                 <div className="card-sub muted">
-                  {p.credits} {p.credits === 1 ? "title" : "titles"}
+                  {count(p.credits, "title")}
                 </div>
               </Link>
             ))}
@@ -170,7 +172,7 @@ export function SearchPage({ query }: { query: string }) {
       )}
       {episodes.length > 0 && (
         <section className="row">
-          <h2>Episodes</h2>
+          <h2>{t("Episodes")}</h2>
           <Grid cards={episodes} wide />
         </section>
       )}

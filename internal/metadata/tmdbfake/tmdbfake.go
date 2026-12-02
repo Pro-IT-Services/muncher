@@ -209,13 +209,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.searchMovies(w, q.Get("query"), q.Get("year"))
 	case path == "/search/tv":
 		s.searchShows(w, q.Get("query"), q.Get("first_air_date_year"))
+	case path == "/genre/movie/list", path == "/genre/tv/list":
+		writeJSON(w, genreList(parts[1], q.Get("language")))
 	case s.discover(w, path, q):
 	case len(parts) == 2 && parts[0] == "movie":
 		s.movie(w, parts[1])
 	case len(parts) == 2 && parts[0] == "tv":
 		s.show(w, parts[1])
 	case len(parts) == 4 && parts[0] == "tv" && parts[2] == "season":
-		s.season(w, parts[1], parts[3])
+		s.season(w, parts[1], parts[3], q.Get("language"))
 	case len(parts) == 2 && parts[0] == "find":
 		s.find(w, parts[1])
 	default:
@@ -334,6 +336,7 @@ func (s *Server) movie(w http.ResponseWriter, idStr string) {
 				"logos":     []map[string]any{{"file_path": s.poster("logo", m.ID), "iso_639_1": "en", "width": 500, "height": 200, "vote_average": 5}},
 			},
 		}
+		out["translations"] = translationsJSON(movieTranslations[m.ID], false)
 		if m.Collection != nil {
 			out["belongs_to_collection"] = map[string]any{"id": m.Collection.ID, "name": m.Collection.Name,
 				"poster_path": s.poster("collection", m.Collection.ID), "backdrop_path": s.poster("colbackdrop", m.Collection.ID)}
@@ -378,13 +381,14 @@ func (s *Server) show(w http.ResponseWriter, idStr string) {
 			"content_ratings": map[string]any{"results": []map[string]any{{"iso_3166_1": "US", "rating": sh.Cert}}},
 			"external_ids":    map[string]any{"imdb_id": sh.IMDb, "tvdb_id": sh.TVDB},
 			"images":          map[string]any{"posters": []any{}, "backdrops": []any{}, "logos": []any{}},
+			"translations":    translationsJSON(showTranslations[sh.ID], true),
 		})
 		return
 	}
 	http.Error(w, `{"status_code":34}`, http.StatusNotFound)
 }
 
-func (s *Server) season(w http.ResponseWriter, showStr, numStr string) {
+func (s *Server) season(w http.ResponseWriter, showStr, numStr, language string) {
 	id, _ := strconv.Atoi(showStr)
 	n, _ := strconv.Atoi(numStr)
 	for _, sh := range Shows {
@@ -397,7 +401,11 @@ func (s *Server) season(w http.ResponseWriter, showStr, numStr string) {
 		}
 		list := []map[string]any{}
 		for _, e := range eps {
-			list = append(list, map[string]any{"season_number": n, "episode_number": e.Number, "name": e.Name,
+			name := e.Name
+			if tn, ok := episodeName(sh.ID, n, e.Number, language); ok {
+				name = tn
+			}
+			list = append(list, map[string]any{"season_number": n, "episode_number": e.Number, "name": name,
 				"overview": e.Overview, "air_date": e.Date, "runtime": e.Runtime, "vote_average": 7.5,
 				"still_path": fmt.Sprintf("/still-%d-%d-%d.jpg", sh.ID, n, e.Number)})
 		}

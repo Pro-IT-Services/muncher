@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"muncher/internal/db"
+	"muncher/internal/domain"
+	"muncher/internal/lang"
 )
 
 // TMDb endpoints. MUNCHER_TMDB_URL and MUNCHER_TMDB_IMAGE_URL point them at
@@ -423,7 +425,8 @@ type tmdbMovie struct {
 			} `json:"release_dates"`
 		} `json:"results"`
 	} `json:"release_dates"`
-	Images tmdbImages `json:"images"`
+	Images       tmdbImages       `json:"images"`
+	Translations tmdbTranslations `json:"translations"`
 }
 
 func names(ns []tmdbNamed) []string {
@@ -506,7 +509,7 @@ func (t *TMDb) Movie(ctx context.Context, id string) (*ItemMeta, error) {
 	var m tmdbMovie
 	q := url.Values{
 		"language":               {t.language},
-		"append_to_response":     {"credits,release_dates,images"},
+		"append_to_response":     {"credits,release_dates,images,translations"},
 		"include_image_language": {t.imageLanguages()},
 	}
 	if err := t.get(ctx, "/movie/"+url.PathEscape(id), q, &m); err != nil {
@@ -539,6 +542,7 @@ func (t *TMDb) Movie(ctx context.Context, id string) (*ItemMeta, error) {
 		out.Studios = out.Studios[:3]
 	}
 	out.ContentRating = t.movieCertification(m)
+	out.Translations = m.Translations.byLanguage()
 	if m.Collection != nil {
 		out.Collection = &CollectionMeta{TmdbID: strconv.Itoa(m.Collection.ID), Name: m.Collection.Name,
 			PosterURL: t.img(posterSize, m.Collection.PosterPath), BackdropURL: t.img(backdropSize, m.Collection.BackdropPath)}
@@ -623,7 +627,8 @@ type tmdbShow struct {
 		IMDbID string `json:"imdb_id"`
 		TVDBID int    `json:"tvdb_id"`
 	} `json:"external_ids"`
-	Images tmdbImages `json:"images"`
+	Images       tmdbImages       `json:"images"`
+	Translations tmdbTranslations `json:"translations"`
 }
 
 // Show fetches a TV show's details and its season list (without episodes).
@@ -631,7 +636,7 @@ func (t *TMDb) Show(ctx context.Context, id string) (*ItemMeta, error) {
 	var s tmdbShow
 	q := url.Values{
 		"language":               {t.language},
-		"append_to_response":     {"credits,content_ratings,external_ids,images"},
+		"append_to_response":     {"credits,content_ratings,external_ids,images,translations"},
 		"include_image_language": {t.imageLanguages()},
 	}
 	if err := t.get(ctx, "/tv/"+url.PathEscape(id), q, &s); err != nil {
@@ -681,12 +686,95 @@ func (t *TMDb) Show(ctx context.Context, id string) (*ItemMeta, error) {
 		out.Seasons = append(out.Seasons, SeasonMeta{Number: se.Number, Name: se.Name, Overview: se.Overview,
 			AirDate: se.AirDate, PosterURL: t.img(posterSize, se.PosterPath), EpisodeCount: se.EpisodeCount})
 	}
+	out.Translations = s.Translations.byLanguage()
 	ensureMainImages(out, t.img(posterSize, s.PosterPath), t.img(backdropSize, s.BackdropPath))
 	return out, nil
 }
 
-// Season fetches one season with its episodes.
+// tmdbTranslations are TMDb's translations of a movie or show.
+type tmdbTranslations struct {
+	Translations []struct {
+		Region string `json:"iso_3166_1"`
+		Lang   string `json:"iso_639_1"`
+		Data   struct {
+			Title    string `json:"title"`
+			Name     string `json:"name"`
+			Overview string `json:"overview"`
+			Tagline  string `json:"tagline"`
+		} `json:"data"`
+	} `json:"translations"`
+}
+
+// byLanguage picks one translation per supported language: the language's
+// main region first ("pt" from Brazil), the other regions filling gaps.
+func (tr tmdbTranslations) byLanguage() map[string]domain.Translation {
+	out := map[string]domain.Translation{}
+	for _, l := range lang.Supported {
+		var t domain.Translation
+		for pass := 0; pass < 2; pass++ {
+			for _, x := range tr.Translations {
+				if x.Lang != l.Code || (pass == 0) != (x.Region == l.Region) {
+					continue
+				}
+				title := x.Data.Title
+				if title == "" {
+					title = x.Data.Name
+				}
+				if t.Title == "" {
+					t.Title = strings.TrimSpace(title)
+				}
+				if t.Overview == "" {
+					t.Overview = strings.TrimSpace(x.Data.Overview)
+				}
+				if t.Tagline == "" {
+					t.Tagline = strings.TrimSpace(x.Data.Tagline)
+				}
+			}
+		}
+		if t.Title != "" || t.Overview != "" || t.Tagline != "" {
+			t.Language = l.Code
+			out[l.Code] = t
+		}
+	}
+	return out
+}
+
+// Season fetches one season with its episodes, in the client's language.
 func (t *TMDb) Season(ctx context.Context, showID string, number int) (*SeasonMeta, error) {
+	return t.season(ctx, showID, number, t.language)
+}
+
+// SeasonIn fetches a season's names and descriptions in another language
+// (a two-letter code). Generic names ("Episode 5") come back empty, so that
+// the viewer's fallback language can fill them.
+func (t *TMDb) SeasonIn(ctx context.Context, showID string, number int, code string) (*SeasonMeta, error) {
+	sm, err := t.season(ctx, showID, number, lang.TMDb(code))
+	if err != nil || sm == nil {
+		return sm, err
+	}
+	if genericName(sm.Name, number) {
+		sm.Name = ""
+	}
+	for i := range sm.Episodes {
+		if genericName(sm.Episodes[i].Title, sm.Episodes[i].Episode) {
+			sm.Episodes[i].Title = ""
+		}
+	}
+	return sm, nil
+}
+
+// genericName reports whether a name only numbers its season or episode
+// ("Episode 5", "Epizóda 5", "Season 2", "第5話"), as TMDb fills in untranslated names.
+func genericName(name string, n int) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return true
+	}
+	num := strconv.Itoa(n)
+	return strings.Contains(name, num) && len([]rune(name)) <= 16 && len(strings.Fields(name)) <= 2
+}
+
+func (t *TMDb) season(ctx context.Context, showID string, number int, language string) (*SeasonMeta, error) {
 	var s struct {
 		Number     int    `json:"season_number"`
 		Name       string `json:"name"`
@@ -707,7 +795,7 @@ func (t *TMDb) Season(ctx context.Context, showID string, number int) (*SeasonMe
 		} `json:"episodes"`
 	}
 	path := "/tv/" + url.PathEscape(showID) + "/season/" + strconv.Itoa(number)
-	if err := t.get(ctx, path, url.Values{"language": {t.language}}, &s); err != nil {
+	if err := t.get(ctx, path, url.Values{"language": {language}}, &s); err != nil {
 		return nil, err
 	}
 	out := &SeasonMeta{Number: s.Number, Name: s.Name, Overview: s.Overview, AirDate: s.AirDate,
@@ -724,6 +812,29 @@ func (t *TMDb) Season(ctx context.Context, showID string, number int) (*SeasonMe
 				Character: g.Character, Order: i, ProfileURL: t.img(profileSize, g.ProfilePath)})
 		}
 		out.Episodes = append(out.Episodes, em)
+	}
+	return out, nil
+}
+
+// Genres gives TMDb's movie and TV genre names in a language ("sk-SK"), by
+// TMDb's genre id (the lists share ids for the genres both have).
+func (t *TMDb) Genres(ctx context.Context, language string) (map[int]string, error) {
+	out := map[int]string{}
+	for _, kind := range []string{"movie", "tv"} {
+		var list struct {
+			Genres []struct {
+				ID   int    `json:"id"`
+				Name string `json:"name"`
+			} `json:"genres"`
+		}
+		if err := t.get(ctx, "/genre/"+kind+"/list", url.Values{"language": {language}}, &list); err != nil {
+			return nil, err
+		}
+		for _, g := range list.Genres {
+			if g.Name != "" {
+				out[g.ID] = g.Name
+			}
+		}
 	}
 	return out, nil
 }

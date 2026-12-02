@@ -2,17 +2,18 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Issue, type ItemDetail } from "../api";
 import { Alert, Backdrop, Field } from "../components";
 import { useLiveEvent } from "../events";
-import { relative, when } from "../format";
+import { count, relative, when } from "../format";
+import { N_, t } from "../i18n";
 import { Link, navigate } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const ISSUE_KINDS: Record<Issue["kind"], string> = {
-  video: "Picture",
-  audio: "Sound",
-  subtitle: "Subtitles",
-  metadata: "Wrong details or artwork",
-  other: "Something else",
+  video: N_("Picture"),
+  audio: N_("Sound"),
+  subtitle: N_("Subtitles"),
+  metadata: N_("Wrong details or artwork"),
+  other: N_("Something else"),
 };
 
 const itemName = (i: Issue) => (i.showTitle ? `${i.showTitle}: ${i.itemTitle}` : i.itemTitle);
@@ -31,12 +32,12 @@ export function IssuesPage({ isAdmin, status }: { isAdmin: boolean; status: stri
 
   return (
     <>
-      <h1>{isAdmin ? "Reported problems" : "Problems you reported"}</h1>
-      <nav className="tabs" aria-label="Filter">
+      <h1>{isAdmin ? t("Reported problems") : t("Problems you reported")}</h1>
+      <nav className="tabs" aria-label={t("Filter")}>
         {[
-          ["open", "Open"],
-          ["resolved", "Solved"],
-          ["", "All"],
+          ["open", t("Open")],
+          ["resolved", t("Solved")],
+          ["", t("All")],
         ].map(([s, label]) => (
           <Link key={s || "all"} to={`/issues?status=${s}`} className={status === s ? "tab active" : "tab"}>
             {label}
@@ -45,7 +46,7 @@ export function IssuesPage({ isAdmin, status }: { isAdmin: boolean; status: stri
       </nav>
       <Alert>{error}</Alert>
       {list && list.length === 0 && (
-        <p className="muted">Nothing here. Problems with a title are reported from its page ("Report a problem").</p>
+        <p className="muted">{t("Nothing here. Problems with a title are reported from its page (\"Report a problem\").")}</p>
       )}
       <ul className="list">
         {(list ?? []).map((i) => (
@@ -54,10 +55,10 @@ export function IssuesPage({ isAdmin, status }: { isAdmin: boolean; status: stri
               <Link to={`/issues/${i.id}`}>
                 <strong>{itemName(i)}</strong>
               </Link>{" "}
-              <span className="badge muted-badge">{ISSUE_KINDS[i.kind]}</span>{" "}
-              {i.status === "resolved" ? <span className="badge ok-badge">Solved</span> : <span className="badge warn-badge">Open</span>}
+              <span className="badge muted-badge">{t(ISSUE_KINDS[i.kind])}</span>{" "}
+              {i.status === "resolved" ? <span className="badge ok-badge">{t("Solved")}</span> : <span className="badge warn-badge">{t("Open")}</span>}
               <div className="muted small">
-                {[isAdmin && i.reportedBy ? i.reportedBy.name : "", relative(i.updatedAt), i.commentCount ? `${i.commentCount} replies` : ""]
+                {[isAdmin && i.reportedBy ? i.reportedBy.name : "", relative(i.updatedAt), i.commentCount ? count(i.commentCount, "reply", "replies") : ""]
                   .filter(Boolean)
                   .join(" · ")}
               </div>
@@ -110,7 +111,7 @@ export function IssuePage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   }
 
   async function remove() {
-    if (!confirm("Remove this report and its replies?")) return;
+    if (!confirm(t("Remove this report and its replies?"))) return;
     try {
       await api.del(`/api/v1/admin/issues/${id}`);
       navigate("/issues", true);
@@ -119,58 +120,58 @@ export function IssuePage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
     }
   }
 
-  if (!issue) return <Alert>{error || "Loading…"}</Alert>;
+  if (!issue) return <Alert>{error || t("Loading…")}</Alert>;
   return (
     <>
       <div className="muted">
         <Link to="/issues" className="crumb">
-          Problems
+          {t("Problems")}
         </Link>
       </div>
       <h1>
         <Link to={`/item/${issue.itemId}`}>{itemName(issue)}</Link>
       </h1>
       <div className="facts muted">
-        {ISSUE_KINDS[issue.kind]} ·{" "}
-        {issue.status === "resolved" ? <span className="badge ok-badge">Solved</span> : <span className="badge warn-badge">Open</span>}
+        {t(ISSUE_KINDS[issue.kind])} ·{" "}
+        {issue.status === "resolved" ? <span className="badge ok-badge">{t("Solved")}</span> : <span className="badge warn-badge">{t("Open")}</span>}
       </div>
       <ol className="thread">
         <li>
           <div className="muted small">
-            {issue.reportedBy?.name ?? "Someone"} · <span title={when(issue.createdAt)}>{relative(issue.createdAt)}</span>
+            {issue.reportedBy?.name ?? t("Someone")} · <span title={when(issue.createdAt)}>{relative(issue.createdAt)}</span>
           </div>
           <p>{issue.body}</p>
         </li>
         {(issue.comments ?? []).map((c) => (
           <li key={c.id}>
             <div className="muted small">
-              {c.user?.name ?? "Someone"} · <span title={when(c.createdAt)}>{relative(c.createdAt)}</span>
+              {c.user?.name ?? t("Someone")} · <span title={when(c.createdAt)}>{relative(c.createdAt)}</span>
             </div>
             <p>{c.body}</p>
           </li>
         ))}
       </ol>
       <form onSubmit={send}>
-        <Field label="Reply">
+        <Field label={t("Reply")}>
           <textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={3} maxLength={2000} required />
         </Field>
         <Alert>{error}</Alert>
         <div className="actions">
           <button className="primary" disabled={busy || !reply.trim()}>
-            Send
+            {t("Send")}
           </button>
           {issue.status === "open" ? (
             <button type="button" onClick={() => void setResolved(true)}>
-              Mark as solved
+              {t("Mark as solved")}
             </button>
           ) : (
             <button type="button" onClick={() => void setResolved(false)}>
-              Open again
+              {t("Open again")}
             </button>
           )}
           {isAdmin && (
             <button type="button" className="danger" onClick={() => void remove()}>
-              Remove
+              {t("Remove")}
             </button>
           )}
         </div>
@@ -201,27 +202,27 @@ export function ReportIssueDialog({ item, onClose }: { item: ItemDetail; onClose
 
   return (
     <Backdrop onClose={onClose}>
-      <form className="card modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Report a problem">
-        <h2>Report a problem with {item.title}</h2>
-        <Field label="What is wrong">
+      <form className="card modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={t("Report a problem")}>
+        <h2>{t("Report a problem with {title}", { title: item.title })}</h2>
+        <Field label={t("What is wrong")}>
           <select value={kind} onChange={(e) => setKind(e.target.value as Issue["kind"])}>
             {Object.entries(ISSUE_KINDS).map(([k, label]) => (
               <option key={k} value={k}>
-                {label}
+                {t(label)}
               </option>
             ))}
           </select>
         </Field>
-        <Field label="Details" hint="Where in the title, on which device … The admins are told and can reply.">
+        <Field label={t("Details")} hint={t("Where in the title, on which device … The admins are told and can reply.")}>
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={2000} required />
         </Field>
         <Alert>{error}</Alert>
         <div className="actions">
           <button className="primary" disabled={busy || !body.trim()}>
-            Report
+            {t("Report")}
           </button>
           <button type="button" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
         </div>
       </form>

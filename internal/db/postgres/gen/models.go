@@ -218,6 +218,14 @@ type ItemTag struct {
 	TagID  uuid.UUID
 }
 
+type ItemTranslation struct {
+	ItemID   uuid.UUID
+	Language string
+	Title    string
+	Overview string
+	Tagline  string
+}
+
 type Job struct {
 	ID          uuid.UUID
 	Kind        string
@@ -490,6 +498,12 @@ type Tag struct {
 	NameNorm string
 }
 
+type TagTranslation struct {
+	TagID    uuid.UUID
+	Language string
+	Name     string
+}
+
 type Trickplay struct {
 	VersionID  uuid.UUID
 	Width      int32
@@ -517,6 +531,7 @@ type User struct {
 	AllLibraries     bool
 	MaxAge           *int32
 	BlockUnrated     bool
+	Language         string
 }
 
 type UserItemDatum struct {

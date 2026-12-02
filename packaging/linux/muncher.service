@@ -1,0 +1,29 @@
+# The Muncher service, installed by the .deb and .rpm packages.
+# Settings: /etc/default/muncher (Debian, Ubuntu) or /etc/sysconfig/muncher (Fedora, RHEL).
+# Local changes: systemctl edit muncher
+[Unit]
+Description=Muncher Media Server
+Documentation=https://github.com/Pro-IT-Services/muncher
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=muncher
+Group=muncher
+Environment=MUNCHER_DATA_DIR=/var/lib/muncher
+EnvironmentFile=-/etc/default/muncher
+EnvironmentFile=-/etc/sysconfig/muncher
+ExecStart=/usr/lib/muncher/muncher serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=40
+# Muncher writes only to its data directory (and, in managed libraries, the
+# media folders); /usr and /etc stay read-only for it.
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

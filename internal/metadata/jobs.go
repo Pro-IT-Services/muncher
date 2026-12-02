@@ -164,6 +164,7 @@ func (r *Refresher) RefreshLibrary(ctx context.Context, p LibraryPayload, progre
 	if _, err := r.Store.Metadata().DeleteOrphanPeople(ctx); err != nil {
 		r.Log.Warn("cleaning up people", "err", err)
 	}
+	r.translateGenres(ctx)
 	if r.Bus != nil {
 		r.Bus.Publish(events.Event{Type: "library.updated", Data: map[string]any{"libraryId": p.LibraryID}})
 	}

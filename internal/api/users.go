@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"muncher/internal/auth"
 	"muncher/internal/db"
 	"muncher/internal/domain"
+	"muncher/internal/lang"
+	"muncher/internal/metadata"
 	"muncher/internal/notify"
 	"muncher/internal/ratings"
 )
@@ -380,11 +383,24 @@ func (s *server) deleteUserDevice(w http.ResponseWriter, r *http.Request) {
 func (s *server) updateMe(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		DisplayName *string `json:"displayName"`
+		Language    *string `json:"language"`
+		Nav         *Nav    `json:"nav"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	u := principal(r).User
+	if req.Language != nil {
+		code := lang.Of(*req.Language)
+		if !lang.Valid(code) {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", "choose one of the languages Muncher speaks")
+			return
+		}
+		if code != u.Language {
+			s.setUserLanguage(r.Context(), u, code)
+		}
+		u.Language = code
+	}
 	if req.DisplayName != nil {
 		name := strings.TrimSpace(*req.DisplayName)
 		if utf8.RuneCountInString(name) > 100 {
@@ -393,13 +409,80 @@ func (s *server) updateMe(w http.ResponseWriter, r *http.Request) {
 		}
 		u.DisplayName = name
 	}
+	if req.Nav != nil {
+		if len(req.Nav.Order) > 200 || len(req.Nav.Hidden) > 200 {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", "too many places")
+			return
+		}
+		for _, id := range append(append([]string{}, req.Nav.Order...), req.Nav.Hidden...) {
+			if id == "" || len(id) > 80 {
+				writeError(w, http.StatusUnprocessableEntity, "invalid", "a place id is empty or too long")
+				return
+			}
+		}
+		if req.Nav.Order == nil {
+			req.Nav.Order = []string{}
+		}
+		if req.Nav.Hidden == nil {
+			req.Nav.Hidden = []string{}
+		}
+		// Keep the other keys of the prefs object.
+		all := map[string]any{}
+		_ = json.Unmarshal([]byte(u.Prefs), &all)
+		all["nav"] = req.Nav
+		raw, _ := json.Marshal(all)
+		if len(raw) > 16<<10 {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", "preferences too large")
+			return
+		}
+		if err := s.Store.Users().SetPrefs(r.Context(), u.ID, string(raw)); err != nil {
+			s.internalError(w, "save top bar", err)
+			return
+		}
+		u.Prefs = string(raw)
+	}
 	// Only the name: writing back the whole account as loaded at the start
 	// of the request could undo a restriction an admin made meanwhile.
+	if req.DisplayName == nil {
+		writeJSON(w, http.StatusOK, toUserJSON(u))
+		return
+	}
 	if err := s.Store.Users().SetDisplayName(r.Context(), u.ID, u.DisplayName); err != nil {
 		s.internalError(w, "update me", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toUserJSON(u))
+}
+
+// setUserLanguage stores a user's language. When that brings a language
+// the server does not keep metadata in yet, every library's details are
+// fetched again, now in that language too.
+func (s *server) setUserLanguage(ctx context.Context, u *domain.User, code string) {
+	server := s.serverLanguage(ctx)
+	before, _ := s.Store.Users().Languages(ctx)
+	if err := s.Store.Users().SetLanguage(ctx, u.ID, code); err != nil {
+		s.Log.Warn("save language", "user", u.ID, "err", err)
+		return
+	}
+	had := map[string]bool{}
+	for _, l := range lang.Wanted(server, before) {
+		had[l] = true
+	}
+	for _, l := range lang.Wanted(server, append(before, code)) {
+		if had[l] {
+			continue
+		}
+		libs, err := s.Store.Libraries().List(ctx)
+		if err != nil {
+			return
+		}
+		for _, lib := range libs {
+			if _, err := metadata.QueueLibrary(ctx, s.Runner, metadata.LibraryPayload{LibraryID: lib.ID, All: true}); err != nil {
+				s.Log.Warn("queue metadata refresh", "library", lib.ID, "err", err)
+			}
+		}
+		return
+	}
 }
 
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {

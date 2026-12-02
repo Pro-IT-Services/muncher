@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type RequestSettings, type RequestSettingsView, type Target, type TargetInfo, type TargetOptions } from "../api";
 import { Alert, Backdrop, Field } from "../components";
+import { N_, t } from "../i18n";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const KIND_NAMES: Record<Target["kind"], string> = { radarr: "Radarr", sonarr: "Sonarr", webhook: "Webhook" };
+const KIND_NAMES: Record<Target["kind"], string> = { radarr: N_("Radarr"), sonarr: N_("Sonarr"), webhook: N_("Webhook") };
 
 /** Request rules, where approved requests go, and Radarr's and Sonarr's way back in. */
 export function RequestsPanel() {
@@ -41,14 +42,14 @@ export function RequestsPanel() {
       const v = await api.put<RequestSettingsView>("/api/v1/admin/settings/requests", form);
       setView(v);
       setForm(v.settings);
-      setNote("Saved.");
+      setNote(t("Saved."));
     } catch (err) {
       setError(message(err));
     }
   }
 
   async function newPassword() {
-    if (!confirm("Make a new password? Radarr and Sonarr then need it before they can report imports again.")) return;
+    if (!confirm(t("Make a new password? Radarr and Sonarr then need it before they can report imports again."))) return;
     try {
       setView(await api.post<RequestSettingsView>("/api/v1/admin/settings/requests/hook-password"));
       setShowPass(true);
@@ -57,10 +58,10 @@ export function RequestsPanel() {
     }
   }
 
-  async function remove(t: Target) {
-    if (!confirm(`Remove ${t.name}? Requests sent to it keep their history.`)) return;
+  async function remove(target: Target) {
+    if (!confirm(t("Remove {name}? Requests sent to it keep their history.", { name: target.name }))) return;
     try {
-      await api.del(`/api/v1/admin/request-targets/${t.id}`);
+      await api.del(`/api/v1/admin/request-targets/${target.id}`);
       void loadTargets();
     } catch (err) {
       setError(message(err));
@@ -73,40 +74,40 @@ export function RequestsPanel() {
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Requests</h2>
-        {form.enabled ? <span className="badge ok-badge">On</span> : <span className="badge muted-badge">Off</span>}
+        <h2>{t("Requests")}</h2>
+        {form.enabled ? <span className="badge ok-badge">{t("On")}</span> : <span className="badge muted-badge">{t("Off")}</span>}
       </div>
       <p className="muted small">
-        People can browse what TMDb knows and ask for titles the server does not have. Approved requests go to Radarr (movies),
-        Sonarr (shows) or a webhook; Muncher never downloads anything itself. When a requested title turns up in a library, the
-        request closes and the person who asked is told. Admins can always request, also in 4K, without waiting for approval.
+        {t(
+          "People can browse what TMDb knows and ask for titles the server does not have. Approved requests go to Radarr (movies), Sonarr (shows) or a webhook; Muncher never downloads anything itself. When a requested title turns up in a library, the request closes and the person who asked is told. Admins can always request, also in 4K, without waiting for approval.",
+        )}
       </p>
       <form onSubmit={save}>
         <label className="check">
-          <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Let
-          people request titles
+          <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />{" "}
+          {t("Let people request titles")}
         </label>
         <div className="grid2">
-          <Field label="Movies per person" hint="0 is unlimited">
+          <Field label={t("Movies per person")} hint={t("0 is unlimited")}>
             <input type="number" min={0} max={1000} value={form.movieQuota} onChange={(e) => setForm({ ...form, movieQuota: num(e.target.value) })} />
           </Field>
-          <Field label="… every so many days">
+          <Field label={t("… every so many days")}>
             <input type="number" min={1} max={365} value={form.movieDays} onChange={(e) => setForm({ ...form, movieDays: num(e.target.value) })} />
           </Field>
-          <Field label="Seasons per person" hint="0 is unlimited">
+          <Field label={t("Seasons per person")} hint={t("0 is unlimited")}>
             <input type="number" min={0} max={1000} value={form.showQuota} onChange={(e) => setForm({ ...form, showQuota: num(e.target.value) })} />
           </Field>
-          <Field label="… every so many days">
+          <Field label={t("… every so many days")}>
             <input type="number" min={1} max={365} value={form.showDays} onChange={(e) => setForm({ ...form, showDays: num(e.target.value) })} />
           </Field>
         </div>
         <label className="check">
           <input type="checkbox" checked={form.autoApproveUsers} onChange={(e) => setForm({ ...form, autoApproveUsers: e.target.checked })} />{" "}
-          Approve requests at once, without an admin
+          {t("Approve requests at once, without an admin")}
         </label>
         <label className="check">
-          <input type="checkbox" checked={form.usersCan4k} onChange={(e) => setForm({ ...form, usersCan4k: e.target.checked })} /> Everyone
-          may request 4K copies (needs a 4K Radarr or Sonarr)
+          <input type="checkbox" checked={form.usersCan4k} onChange={(e) => setForm({ ...form, usersCan4k: e.target.checked })} />{" "}
+          {t("Everyone may request 4K copies (needs a 4K Radarr or Sonarr)")}
         </label>
         <label className="check">
           <input
@@ -114,66 +115,67 @@ export function RequestsPanel() {
             checked={form.childrenCanRequest}
             onChange={(e) => setForm({ ...form, childrenCanRequest: e.target.checked })}
           />{" "}
-          Child accounts may request too (TMDb lists are not filtered by age)
+          {t("Child accounts may request too (TMDb lists are not filtered by age)")}
         </label>
-        <p className="muted small">Each person's own rules can be changed under People.</p>
+        <p className="muted small">{t("Each person's own rules can be changed under People.")}</p>
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <div className="actions">
-          <button className="primary">Save</button>
+          <button className="primary">{t("Save")}</button>
         </div>
       </form>
 
-      <h3 className="small-head">Where approved requests go</h3>
+      <h3 className="small-head">{t("Where approved requests go")}</h3>
       {targets.length === 0 ? (
         <p className="muted small">
-          Nothing yet: approved requests wait for an admin to add the title by hand, then close by themselves when it turns up.
+          {t("Nothing yet: approved requests wait for an admin to add the title by hand, then close by themselves when it turns up.")}
         </p>
       ) : (
         <ul className="list">
-          {targets.map((t) => (
-            <li key={t.id}>
+          {targets.map((x) => (
+            <li key={x.id}>
               <div className="grow">
-                <strong>{t.name}</strong>{" "}
-                <span className="badge muted-badge">{KIND_NAMES[t.kind]}</span> {t.is4k && <span className="badge">4K</span>}{" "}
-                {t.isDefault && <span className="badge ok-badge">Default</span>} {!t.enabled && <span className="badge warn-badge">Off</span>}
-                <div className="muted small path">{t.baseUrl}</div>
+                <strong>{x.name}</strong>{" "}
+                <span className="badge muted-badge">{t(KIND_NAMES[x.kind])}</span> {x.is4k && <span className="badge">4K</span>}{" "}
+                {x.isDefault && <span className="badge ok-badge">{t("Default")}</span>} {!x.enabled && <span className="badge warn-badge">{t("Off")}</span>}
+                <div className="muted small path">{x.baseUrl}</div>
               </div>
-              <button className="small" onClick={() => setEditing(t)}>
-                Edit
+              <button className="small" onClick={() => setEditing(x)}>
+                {t("Edit")}
               </button>
-              <button className="small danger" onClick={() => void remove(t)}>
-                Remove
+              <button className="small danger" onClick={() => void remove(x)}>
+                {t("Remove")}
               </button>
             </li>
           ))}
         </ul>
       )}
       <div className="actions">
-        <button onClick={() => setEditing("new")}>Add Radarr, Sonarr or a webhook</button>
+        <button onClick={() => setEditing("new")}>{t("Add Radarr, Sonarr or a webhook")}</button>
       </div>
 
-      <h3 className="small-head">Imports from Radarr and Sonarr</h3>
+      <h3 className="small-head">{t("Imports from Radarr and Sonarr")}</h3>
       <p className="muted small">
-        So new files are picked up at once (also on network folders), add a webhook in Radarr and Sonarr: Settings → Connect → + →
-        Webhook, with "On Import" and "On Upgrade" ticked, method POST, and these details.
+        {t(
+          "So new files are picked up at once (also on network folders), add a webhook in Radarr and Sonarr: Settings → Connect → + → Webhook, with \"On Import\" and \"On Upgrade\" ticked, method POST, and these details.",
+        )}
       </p>
       <dl className="tech">
-        <dt>URL</dt>
+        <dt>{t("URL")}</dt>
         <dd className="path">{hookUrl}</dd>
-        <dt>Username</dt>
+        <dt>{t("Username")}</dt>
         <dd className="path">{view.hook.username}</dd>
-        <dt>Password</dt>
+        <dt>{t("Password")}</dt>
         <dd className="path">
           {showPass ? view.hook.password : "••••••••••••"}{" "}
           <button type="button" className="link small" onClick={() => setShowPass(!showPass)}>
-            {showPass ? "Hide" : "Show"}
+            {showPass ? t("Hide password") : t("Show password")}
           </button>{" "}
           <button type="button" className="link small" onClick={() => void navigator.clipboard?.writeText(view.hook.password)}>
-            Copy
+            {t("Copy")}
           </button>{" "}
           <button type="button" className="link small" onClick={() => void newPassword()}>
-            New password
+            {t("New password")}
           </button>
         </dd>
       </dl>
@@ -253,10 +255,10 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
   const tags = opts.tags ?? [];
   return (
     <Backdrop onClose={onClose}>
-      <form className="card modal modal-wide" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Request target">
-        <h2>{target ? `Edit ${target.name}` : "Where approved requests go"}</h2>
+      <form className="card modal modal-wide" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={t("Request target")}>
+        <h2>{target ? t("Edit {name}", { name: target.name }) : t("Where approved requests go")}</h2>
         {!target && (
-          <Field label="Kind">
+          <Field label={t("Kind")}>
             <select
               value={kind}
               onChange={(e) => {
@@ -265,26 +267,29 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
                 setOpts({});
               }}
             >
-              <option value="radarr">Radarr (movies)</option>
-              <option value="sonarr">Sonarr (shows)</option>
-              <option value="webhook">Webhook (anything else)</option>
+              <option value="radarr">{t("Radarr (movies)")}</option>
+              <option value="sonarr">{t("Sonarr (shows)")}</option>
+              <option value="webhook">{t("Webhook (anything else)")}</option>
             </select>
           </Field>
         )}
         <div className="grid2">
-          <Field label="Name">
+          <Field label={t("Name")}>
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder={KIND_NAMES[kind]} maxLength={100} />
           </Field>
-          <Field label={arr ? "Address" : "URL"} hint={arr ? `e.g. http://192.168.1.10:${kind === "radarr" ? 7878 : 8989}` : "Receives a JSON POST per approved request"}>
+          <Field
+            label={arr ? t("Address") : t("URL")}
+            hint={arr ? t("e.g. {example}", { example: `http://192.168.1.10:${kind === "radarr" ? 7878 : 8989}` }) : t("Receives a JSON POST per approved request")}
+          >
             <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required spellCheck={false} />
           </Field>
         </div>
         <Field
-          label={arr ? (target?.hasKey ? "Replace the API key" : "API key") : "Signing secret (optional)"}
+          label={arr ? (target?.hasKey ? t("Replace the API key") : t("API key")) : t("Signing secret (optional)")}
           hint={
             arr
-              ? `In ${KIND_NAMES[kind]}: Settings → General → Security. Stored encrypted, never shown again.`
-              : "With a secret, each body is signed: X-Muncher-Signature is sha256= and the HMAC-SHA256 of the body."
+              ? t("In {app}: Settings → General → Security. Stored encrypted, never shown again.", { app: KIND_NAMES[kind] })
+              : t("With a secret, each body is signed: X-Muncher-Signature is sha256= and the HMAC-SHA256 of the body.")
           }
         >
           <input
@@ -293,19 +298,19 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
             onChange={(e) => setKey(e.target.value)}
             autoComplete="off"
             spellCheck={false}
-            placeholder={target?.hasKey ? "••••••••  (leave empty to keep)" : ""}
+            placeholder={target?.hasKey ? t("••••••••  (leave empty to keep)") : ""}
           />
         </Field>
         <div className="actions">
           <button type="button" disabled={busy || !baseUrl.trim()} onClick={() => void test()}>
-            {busy ? "Connecting…" : arr ? "Test and load profiles" : "Send a test"}
+            {busy ? t("Connecting…") : arr ? t("Test and load profiles") : t("Send a test")}
           </button>
-          {info && <span className="badge ok-badge">{info.version} reached</span>}
+          {info && <span className="badge ok-badge">{t("{version} reached", { version: info.version })}</span>}
         </div>
         {arr && info && (
           <>
             <div className="grid2">
-              <Field label="Quality profile">
+              <Field label={t("Quality profile")}>
                 <select value={opts.qualityProfileId ?? ""} onChange={(e) => setOpts({ ...opts, qualityProfileId: Number(e.target.value) })}>
                   {info.qualityProfiles.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -314,7 +319,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
                   ))}
                 </select>
               </Field>
-              <Field label="Root folder">
+              <Field label={t("Root folder")}>
                 <select value={opts.rootFolder ?? ""} onChange={(e) => setOpts({ ...opts, rootFolder: e.target.value })}>
                   {info.rootFolders.map((r) => (
                     <option key={r.id} value={r.name}>
@@ -324,25 +329,25 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
                 </select>
               </Field>
               {kind === "radarr" && (
-                <Field label="Add when the movie is" hint="Radarr's minimum availability">
+                <Field label={t("Add when the movie is")} hint={t("Radarr's minimum availability")}>
                   <select value={opts.minimumAvailability ?? "released"} onChange={(e) => setOpts({ ...opts, minimumAvailability: e.target.value })}>
-                    <option value="announced">Announced</option>
-                    <option value="inCinemas">In cinemas</option>
-                    <option value="released">Released</option>
+                    <option value="announced">{t("Announced")}</option>
+                    <option value="inCinemas">{t("In cinemas")}</option>
+                    <option value="released">{t("Released")}</option>
                   </select>
                 </Field>
               )}
               {kind === "sonarr" && (
-                <Field label="Series type">
+                <Field label={t("Series type")}>
                   <select value={opts.seriesType ?? "standard"} onChange={(e) => setOpts({ ...opts, seriesType: e.target.value })}>
-                    <option value="standard">Standard</option>
-                    <option value="daily">Daily</option>
-                    <option value="anime">Anime</option>
+                    <option value="standard">{t("Standard")}</option>
+                    <option value="daily">{t("Daily")}</option>
+                    <option value="anime">{t("Anime")}</option>
                   </select>
                 </Field>
               )}
               {(info.languageProfiles?.length ?? 0) > 0 && (
-                <Field label="Language profile" hint="Sonarr 3">
+                <Field label={t("Language profile")} hint="Sonarr 3">
                   <select value={opts.languageProfileId ?? ""} onChange={(e) => setOpts({ ...opts, languageProfileId: Number(e.target.value) })}>
                     {info.languageProfiles!.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -355,16 +360,16 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
             </div>
             {info.tags.length > 0 && (
               <div className="field">
-                <span className="field-label">Tags</span>
+                <span className="field-label">{t("Tags")}</span>
                 <div className="inline-form">
-                  {info.tags.map((t) => (
-                    <label key={t.id} className="check">
+                  {info.tags.map((tag) => (
+                    <label key={tag.id} className="check">
                       <input
                         type="checkbox"
-                        checked={tags.includes(t.id)}
-                        onChange={(e) => setOpts({ ...opts, tags: e.target.checked ? [...tags, t.id] : tags.filter((x) => x !== t.id) })}
+                        checked={tags.includes(tag.id)}
+                        onChange={(e) => setOpts({ ...opts, tags: e.target.checked ? [...tags, tag.id] : tags.filter((x) => x !== tag.id) })}
                       />{" "}
-                      {t.name}
+                      {tag.name}
                     </label>
                   ))}
                 </div>
@@ -373,36 +378,44 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
             {kind === "sonarr" && (
               <label className="check">
                 <input type="checkbox" checked={opts.seasonFolders ?? true} onChange={(e) => setOpts({ ...opts, seasonFolders: e.target.checked })} />{" "}
-                Season folders
+                {t("Season folders")}
               </label>
             )}
             <label className="check">
-              <input type="checkbox" checked={opts.search ?? true} onChange={(e) => setOpts({ ...opts, search: e.target.checked })} /> Start
-              searching as soon as a title is added
+              <input type="checkbox" checked={opts.search ?? true} onChange={(e) => setOpts({ ...opts, search: e.target.checked })} />{" "}
+              {t("Start searching as soon as a title is added")}
             </label>
           </>
         )}
         {arr && (
           <label className="check">
-            <input type="checkbox" checked={is4k} onChange={(e) => setIs4k(e.target.checked)} /> This server gets 4K requests
+            <input type="checkbox" checked={is4k} onChange={(e) => setIs4k(e.target.checked)} /> {t("This server gets 4K requests")}
           </label>
         )}
         <label className="check">
-          <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} /> Default{" "}
-          {arr ? `for ${kind === "radarr" ? "movie" : "show"} requests${is4k ? " in 4K" : ""}` : "when no Radarr or Sonarr fits"}
+          <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />{" "}
+          {!arr
+            ? t("Default when no Radarr or Sonarr fits")
+            : kind === "radarr"
+              ? is4k
+                ? t("Default for movie requests in 4K")
+                : t("Default for movie requests")
+              : is4k
+                ? t("Default for show requests in 4K")
+                : t("Default for show requests")}
         </label>
         <label className="check">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Switched on
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> {t("Switched on")}
         </label>
         <Alert>{error}</Alert>
         <div className="actions">
           <button className="primary" disabled={busy || (arr && !info && !target)}>
-            Save
+            {t("Save")}
           </button>
           <button type="button" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
-          {arr && !info && !target && <span className="muted small">Test the connection first, to choose a profile and folder.</span>}
+          {arr && !info && !target && <span className="muted small">{t("Test the connection first, to choose a profile and folder.")}</span>}
         </div>
       </form>
     </Backdrop>

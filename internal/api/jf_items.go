@@ -181,6 +181,58 @@ type jfCtx struct {
 	user  *domain.User
 	items map[string]*domain.Item
 	imgs  map[string][]*domain.Image
+	// Translations in the viewer's language, loaded once per answer for all
+	// the items in it (tr stays nil when the viewer reads the server's language).
+	tr       *localizer
+	trLoaded map[string]bool
+	trOff    bool
+	// Genre names in the viewer's language, loaded on first use.
+	genres       *genreNames
+	genresLoaded bool
+}
+
+// genre is a stored genre's name for the viewer.
+func (c *jfCtx) genre(s *jfServer, stored string) string {
+	return c.genreNames(s).name(stored)
+}
+
+func (c *jfCtx) genreNames(s *jfServer) *genreNames {
+	if !c.genresLoaded {
+		c.genres, c.genresLoaded = s.server.genreNames(c.ctx, c.user), true
+	}
+	return c.genres
+}
+
+// preload loads the translations of items not loaded yet.
+func (c *jfCtx) preload(s *jfServer, ids ...string) {
+	if c.trOff {
+		return
+	}
+	if c.trLoaded == nil {
+		c.trLoaded = map[string]bool{}
+	}
+	var need []string
+	for _, id := range ids {
+		if id != "" && !c.trLoaded[id] {
+			c.trLoaded[id] = true
+			need = append(need, id)
+		}
+	}
+	if len(need) == 0 {
+		return
+	}
+	l := s.localizer(c.ctx, c.user, need...)
+	if l == nil {
+		c.trOff = true
+		return
+	}
+	if c.tr == nil {
+		c.tr = l
+		return
+	}
+	for k, v := range l.tr {
+		c.tr.tr[k] = v
+	}
 }
 
 func (s *jfServer) newCtx(r *http.Request) *jfCtx {
@@ -265,8 +317,9 @@ func nonNilTags(t []string) []string {
 // dto builds an item's answer. card carries the viewer's watch state and
 // counts; full adds people, studios and media sources.
 func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bool) *jfItemDto {
-	d := &jfItemDto{Name: it.Title, ServerID: s.serverID, ID: jfID(it.ID), Etag: jfID(it.ID)[:16],
-		DateCreated: jfTime(it.AddedAt), SortName: it.SortTitle, OfficialRating: it.ContentRating, Overview: it.Overview,
+	c.preload(s, it.ID, it.ShowID, it.ParentID)
+	d := &jfItemDto{Name: c.tr.title(it.ID, it.Title), ServerID: s.serverID, ID: jfID(it.ID), Etag: jfID(it.ID)[:16],
+		DateCreated: jfTime(it.AddedAt), SortName: it.SortTitle, OfficialRating: it.ContentRating, Overview: c.tr.overview(it.ID, it.Overview),
 		CommunityRating: it.CommunityRating, ProductionYear: it.Year, IndexNumber: it.IndexNumber,
 		IndexNumberEnd: it.IndexNumberEnd, ParentIndexNumber: it.ParentIndexNumber, Type: jfTypes[it.Kind],
 		ProviderIds: map[string]string{}, LocationType: "FileSystem", MediaType: "Unknown", Status: it.Status,
@@ -274,8 +327,8 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 	if it.OriginalTitle != it.Title {
 		d.OriginalTitle = it.OriginalTitle
 	}
-	if it.Tagline != "" {
-		d.Taglines = []string{it.Tagline}
+	if t := c.tr.tagline(it.ID, it.Tagline); t != "" {
+		d.Taglines = []string{t}
 	}
 	if it.PremiereDate != "" {
 		d.PremiereDate = it.PremiereDate + "T00:00:00.0000000Z"
@@ -334,8 +387,8 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 		for _, t := range tags {
 			switch t.Kind {
 			case "genre":
-				d.Genres = append(d.Genres, t.Name)
-				d.GenreItems = append(d.GenreItems, jfNameID{t.Name, genreID(t.Name)})
+				d.Genres = append(d.Genres, c.genre(s, t.Name))
+				d.GenreItems = append(d.GenreItems, jfNameID{c.genre(s, t.Name), genreID(t.Name)})
 			case "studio", "network":
 				if full {
 					d.Studios = append(d.Studios, jfNameID{t.Name, jfID(uuid.NewSHA1(genreSpace, []byte("studio:"+t.Name)).String())})
@@ -364,7 +417,7 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 		show := c.item(s, it.ShowID)
 		d.SeriesID = jfID(it.ShowID)
 		if show != nil {
-			d.SeriesName = show.Title
+			d.SeriesName = c.tr.title(show.ID, show.Title)
 			si := pickImages(c.images(s, show.ID), show.Kind)
 			d.SeriesPrimaryImageTag = si.primary
 			if len(own.backdrops) == 0 && len(si.backdrops) > 0 {
@@ -382,7 +435,7 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 	case domain.ItemEpisode:
 		d.SeasonID, d.ParentID = jfID(it.ParentID), jfID(it.ParentID)
 		if season := c.item(s, it.ParentID); season != nil {
-			d.SeasonName = season.Title
+			d.SeasonName = c.tr.title(season.ID, season.Title)
 		}
 	case domain.ItemSeason:
 		d.ParentID = jfID(it.ShowID)
@@ -512,6 +565,11 @@ func (s *jfServer) dtos(c *jfCtx, ids []string, full bool) []*jfItemDto {
 		return []*jfItemDto{}
 	}
 	out := make([]*jfItemDto, 0, len(cards))
+	all := make([]string, 0, 2*len(cards))
+	for _, card := range cards {
+		all = append(all, card.ID, card.ShowID)
+	}
+	c.preload(s, all...)
 	for _, card := range cards {
 		it := c.item(s, card.ID)
 		if it == nil {
@@ -724,7 +782,7 @@ func (s *jfServer) itemQuery(r *http.Request, c *jfCtx) (q domain.ItemQuery, emp
 	}
 	if g := jfQuery(r, "Genres"); g != "" {
 		name, _, _ := strings.Cut(g, "|")
-		q.Genre = naming.Fold(name)
+		q.Genre = naming.Fold(c.genreNames(s).stored(name))
 	} else if gid := jfQuery(r, "GenreIds"); gid != "" {
 		want, _, _ := strings.Cut(gid, ",")
 		want = jfID(fromJFID(want))
@@ -1062,8 +1120,8 @@ func (s *jfServer) jfFilters(w http.ResponseWriter, r *http.Request) {
 	gs := s.genres(c, lib)
 	names, items := []string{}, []jfNameID{}
 	for _, g := range gs {
-		names = append(names, g.Name)
-		items = append(items, jfNameID{g.Name, genreID(g.Name)})
+		names = append(names, c.genre(s, g.Name))
+		items = append(items, jfNameID{c.genre(s, g.Name), genreID(g.Name)})
 	}
 	if strings.HasSuffix(r.URL.Path, "2") {
 		jfJSON(w, http.StatusOK, map[string]any{"Genres": items, "Tags": []any{}})
@@ -1083,7 +1141,7 @@ func (s *jfServer) jfGenres(w http.ResponseWriter, r *http.Request) {
 	gs := s.genres(c, lib)
 	out := jfItemsResult{Items: []*jfItemDto{}}
 	for _, g := range gs {
-		out.Items = append(out.Items, &jfItemDto{Name: g.Name, ServerID: s.serverID, ID: genreID(g.Name), Type: "Genre",
+		out.Items = append(out.Items, &jfItemDto{Name: c.genre(s, g.Name), ServerID: s.serverID, ID: genreID(g.Name), Type: "Genre",
 			IsFolder: true, ProviderIds: map[string]string{}, ImageTags: map[string]string{}, BackdropImageTags: []string{},
 			LocationType: "Virtual", MediaType: "Unknown"})
 	}

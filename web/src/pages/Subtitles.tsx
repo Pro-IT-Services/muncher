@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type ItemDetail, type SubtitleResult, type SubtitleSettings } from "../api";
 import { Alert, Backdrop, Field } from "../components";
+import { count } from "../format";
+import { t } from "../i18n";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -45,7 +47,7 @@ export function SubtitlesPanel() {
       apply(await api.put<SubtitleSettings>("/api/v1/admin/settings/subtitles", body));
       setKey("");
       setPassword("");
-      setNote("Saved.");
+      setNote(t("Saved."));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -54,10 +56,10 @@ export function SubtitlesPanel() {
   }
 
   async function forget() {
-    if (!confirm("Remove the OpenSubtitles key and password?")) return;
+    if (!confirm(t("Remove the OpenSubtitles key and password?"))) return;
     try {
       apply(await api.put<SubtitleSettings>("/api/v1/admin/settings/subtitles", { apiKey: "", password: "", username: "", languages: s?.languages ?? [] }));
-      setNote("Removed.");
+      setNote(t("Removed."));
     } catch (e) {
       setError(message(e));
     }
@@ -67,42 +69,47 @@ export function SubtitlesPanel() {
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Subtitle downloads</h2>
-        {s.hasKey && s.hasPassword ? <span className="badge ok-badge">OpenSubtitles set up</span> : <span className="badge muted-badge">Not set up</span>}
+        <h2>{t("Subtitle downloads")}</h2>
+        {s.hasKey && s.hasPassword ? (
+          <span className="badge ok-badge">{t("OpenSubtitles set up")}</span>
+        ) : (
+          <span className="badge muted-badge">{t("Not set up")}</span>
+        )}
       </div>
       <p className="muted small">
-        Download subtitles from{" "}
+        {t("Download subtitles from")}{" "}
         <a href="https://www.opensubtitles.com/" target="_blank" rel="noopener noreferrer">
           OpenSubtitles.com
         </a>{" "}
-        into managed libraries. You need a free account and an API consumer key (your profile → API consumers). Free accounts can
-        download a limited number of subtitles a day. The key and password are stored encrypted and never shown again.
+        {t(
+          "into managed libraries. You need a free account and an API consumer key (your profile → API consumers). Free accounts can download a limited number of subtitles a day. The key and password are stored encrypted and never shown again.",
+        )}
       </p>
       <form onSubmit={submit}>
         <div className="grid2">
-          <Field label={s.hasKey ? "Replace the API key" : "API key"}>
+          <Field label={s.hasKey ? t("Replace the API key") : t("API key")}>
             <input
               type="password"
               value={key}
               onChange={(e) => setKey(e.target.value)}
               autoComplete="off"
               spellCheck={false}
-              placeholder={s.hasKey ? "••••••••  (leave empty to keep)" : ""}
+              placeholder={s.hasKey ? t("••••••••  (leave empty to keep)") : ""}
             />
           </Field>
-          <Field label="Languages" hint="Searched by default, e.g. sk, cs, en">
+          <Field label={t("Languages")} hint={t("Searched by default, e.g. sk, cs, en")}>
             <input value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="en" />
           </Field>
-          <Field label="Username">
+          <Field label={t("Username")}>
             <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" spellCheck={false} />
           </Field>
-          <Field label={s.hasPassword ? "Replace the password" : "Password"}>
+          <Field label={s.hasPassword ? t("Replace the password") : t("Password")}>
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password"
-              placeholder={s.hasPassword ? "••••••••  (leave empty to keep)" : ""}
+              placeholder={s.hasPassword ? t("••••••••  (leave empty to keep)") : ""}
             />
           </Field>
         </div>
@@ -110,11 +117,11 @@ export function SubtitlesPanel() {
         <Alert kind="ok">{note}</Alert>
         <div className="actions">
           <button className="primary" disabled={busy}>
-            Save
+            {t("Save")}
           </button>
           {(s.hasKey || s.hasPassword) && (
             <button type="button" className="danger" onClick={() => void forget()}>
-              Remove account
+              {t("Remove account")}
             </button>
           )}
         </div>
@@ -153,7 +160,11 @@ export function SubtitleDialog({ item, onClose }: { item: ItemDetail; onClose: (
     setNote("");
     try {
       await api.post(`/api/v1/admin/items/${item.id}/subtitles`, { fileId: r.fileId, language: r.language, forced: r.forced });
-      setNote(`Saving the ${r.language.toUpperCase()} subtitle next to the file. It shows up in the player in a moment; undo it from the library's Manage page.`);
+      setNote(
+        t("Saving the {language} subtitle next to the file. It shows up in the player in a moment; undo it from the library's Manage page.", {
+          language: r.language.toUpperCase(),
+        }),
+      );
     } catch (e) {
       setError(message(e));
     } finally {
@@ -163,33 +174,34 @@ export function SubtitleDialog({ item, onClose }: { item: ItemDetail; onClose: (
 
   return (
     <Backdrop onClose={onClose}>
-      <div className="card modal modal-wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Find subtitles">
-        <h2>Find subtitles for {item.title}</h2>
+      <div className="card modal modal-wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("Find subtitles")}>
+        <h2>{t("Find subtitles for {title}", { title: item.title })}</h2>
         <form className="inline-form" onSubmit={search}>
           <label>
-            <span className="muted small">Language</span>{" "}
-            <input value={lang} onChange={(e) => setLang(e.target.value.toLowerCase())} maxLength={3} size={4} placeholder="default" />
+            <span className="muted small">{t("Language")}</span>{" "}
+            <input value={lang} onChange={(e) => setLang(e.target.value.toLowerCase())} maxLength={3} size={4} placeholder={t("default")} />
           </label>
-          <button disabled={busy !== null}>{busy === "search" ? "Searching…" : "Search"}</button>
+          <button disabled={busy !== null}>{busy === "search" ? t("Searching…") : t("Search")}</button>
         </form>
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
-        {results && results.length === 0 && <p className="muted">No subtitles found.</p>}
+        {results && results.length === 0 && <p className="muted">{t("No subtitles found.")}</p>}
         {results && results.length > 0 && (
           <ul className="list compact">
             {results.map((r) => (
               <li key={r.fileId}>
                 <div className="grow">
                   <span className="badge muted-badge">{r.language.toUpperCase()}</span>{" "}
-                  {r.hashMatch && <span className="badge ok-badge">Made for this file</span>} <span className="path">{r.release || "No release name"}</span>
+                  {r.hashMatch && <span className="badge ok-badge">{t("Made for this file")}</span>}{" "}
+                  <span className="path">{r.release || t("No release name")}</span>
                   <div className="muted small">
-                    {[`${r.downloads} downloads`, r.hearingImpaired ? "for the hard of hearing" : "", r.forced ? "foreign parts only" : ""]
+                    {[count(r.downloads, "download"), r.hearingImpaired ? t("for the hard of hearing") : "", r.forced ? t("foreign parts only") : ""]
                       .filter(Boolean)
                       .join(" · ")}
                   </div>
                 </div>
                 <button className="small" disabled={busy !== null} onClick={() => void download(r)}>
-                  {busy === r.fileId ? "Saving…" : "Download"}
+                  {busy === r.fileId ? t("Saving…") : t("Download")}
                 </button>
               </li>
             ))}
@@ -197,7 +209,7 @@ export function SubtitleDialog({ item, onClose }: { item: ItemDetail; onClose: (
         )}
         <div className="actions">
           <span className="spacer" />
-          <button onClick={onClose}>Close</button>
+          <button onClick={onClose}>{t("Close")}</button>
         </div>
       </div>
     </Backdrop>

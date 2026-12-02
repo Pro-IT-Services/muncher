@@ -691,3 +691,76 @@ func (x metadataRepo) MoveVersions(ctx context.Context, fromItemID, toItemID str
 	}
 	return mapErr(x.q.MoveVersions(ctx, gen.MoveVersionsParams{ToItemID: u[1], FromItemID: u[0]}))
 }
+
+func (x metadataRepo) SetTranslations(ctx context.Context, itemID string, ts []domain.Translation) error {
+	id, err := mustID(itemID)
+	if err != nil {
+		return err
+	}
+	if err := x.q.DeleteItemTranslations(ctx, id); err != nil {
+		return mapErr(err)
+	}
+	for _, t := range ts {
+		err := x.q.InsertItemTranslation(ctx, gen.InsertItemTranslationParams{ItemID: id, Language: t.Language,
+			Title: t.Title, Overview: t.Overview, Tagline: t.Tagline})
+		if err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
+}
+
+func (x metadataRepo) Translations(ctx context.Context, itemIDs []string) (map[string][]domain.Translation, error) {
+	out := map[string][]domain.Translation{}
+	var ids []uuid.UUID
+	for _, s := range itemIDs {
+		if u, ok := pid(s); ok {
+			ids = append(ids, u)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := x.q.ListItemTranslations(ctx, ids)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	for _, t := range rows {
+		id := t.ItemID.String()
+		out[id] = append(out[id], domain.Translation{Language: t.Language, Title: t.Title, Overview: t.Overview, Tagline: t.Tagline})
+	}
+	return out, nil
+}
+
+func (x metadataRepo) SetTagTranslations(ctx context.Context, kind, language string, names map[string]string) error {
+	if err := x.q.DeleteTagTranslations(ctx, gen.DeleteTagTranslationsParams{Language: language, Kind: kind}); err != nil {
+		return mapErr(err)
+	}
+	for tag, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		err := x.q.InsertTagTranslation(ctx, gen.InsertTagTranslationParams{Language: language, Name: name, Kind: kind,
+			NameNorm: naming.Fold(tag)})
+		if err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
+}
+
+func (x metadataRepo) TagTranslations(ctx context.Context, kind string) (map[string]map[string]string, error) {
+	rows, err := x.q.ListTagTranslations(ctx, kind)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := map[string]map[string]string{}
+	for _, t := range rows {
+		if out[t.TagName] == nil {
+			out[t.TagName] = map[string]string{}
+		}
+		out[t.TagName][t.Language] = t.Name
+	}
+	return out, nil
+}

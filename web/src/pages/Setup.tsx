@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError, type DatabaseConfig, type DbTestResult, type MetadataChoice, type SystemInfo } from "../api";
 import { Alert, Field, Logo } from "../components";
+import { LANGUAGES, METADATA_TAGS, browserLanguage, languageLabel, t } from "../i18n";
 
 type Step = "token" | "database" | "metadata" | "owner" | "done";
 
@@ -8,8 +9,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function Setup({ info, onDone }: { info: SystemInfo; onDone: () => void }) {
   const needsDatabase = info.setup?.needsDatabase ?? true;
-  const steps: Step[] = needsDatabase ? ["token", "database", "metadata", "owner"] : ["token", "metadata", "owner"];
-  const [step, setStep] = useState<Step>("token");
+  // From this computer or the local network the server needs no setup token.
+  const steps = (["token", "database", "metadata", "owner"] as Step[]).filter(
+    (s) => (s !== "token" || info.needsToken !== false) && (s !== "database" || needsDatabase),
+  );
+  const [step, setStep] = useState<Step>(steps[0]);
   const [token, setToken] = useState("");
   const [database, setDatabase] = useState<DatabaseConfig>({ driver: "sqlite" });
   const builtIn = info.builtInKeys ?? { tmdb: false, fanart: false };
@@ -17,17 +21,19 @@ export function Setup({ info, onDone }: { info: SystemInfo; onDone: () => void }
 
   const next = (s: Step) => setStep(s);
   const index = steps.indexOf(step);
+  // The step before this one; the first step has nothing to go back to.
+  const back = index > 0 ? () => next(steps[index - 1]) : undefined;
 
   return (
     <div className="center">
       <div className="card setup">
         <Logo />
-        <h1>Set up your server</h1>
+        <h1>{t("Set up your server")}</h1>
         {step !== "done" && (
           <ol className="steps">
             {steps.map((s, i) => (
               <li key={s} className={i === index ? "active" : i < index ? "complete" : ""}>
-                {s === "token" ? "Setup token" : s === "database" ? "Database" : s === "metadata" ? "Metadata" : "Owner account"}
+                {s === "token" ? t("Setup token") : s === "database" ? t("Database") : s === "metadata" ? t("Metadata") : t("Owner account")}
               </li>
             ))}
           </ol>
@@ -40,7 +46,7 @@ export function Setup({ info, onDone }: { info: SystemInfo; onDone: () => void }
             token={token}
             database={database}
             setDatabase={setDatabase}
-            onBack={() => next("token")}
+            onBack={back}
             onNext={() => next("metadata")}
           />
         )}
@@ -50,7 +56,7 @@ export function Setup({ info, onDone }: { info: SystemInfo; onDone: () => void }
             builtIn={builtIn}
             choice={metadata}
             setChoice={setMetadata}
-            onBack={() => next(needsDatabase ? "database" : "token")}
+            onBack={back}
             onNext={() => next("owner")}
           />
         )}
@@ -65,9 +71,9 @@ export function Setup({ info, onDone }: { info: SystemInfo; onDone: () => void }
         )}
         {step === "done" && (
           <>
-            <Alert kind="ok">Muncher is set up.</Alert>
+            <Alert kind="ok">{t("Muncher is set up.")}</Alert>
             <button className="primary" onClick={onDone}>
-              Continue to sign in
+              {t("Continue to sign in")}
             </button>
           </>
         )}
@@ -98,10 +104,9 @@ function TokenStep(props: { token: string; setToken: (t: string) => void; onNext
   return (
     <form onSubmit={submit}>
       <p className="muted">
-        The server printed a setup token to its console and log when it started. Enter it here to prove you
-        control this server.
+        {t("The server printed a setup token to its console and log when it started. Enter it here to prove you control this server.")}
       </p>
-      <Field label="Setup token">
+      <Field label={t("Setup token")}>
         <input
           autoFocus
           value={props.token}
@@ -115,7 +120,7 @@ function TokenStep(props: { token: string; setToken: (t: string) => void; onNext
       <Alert>{error}</Alert>
       <div className="actions">
         <button className="primary" disabled={busy || !props.token.trim()}>
-          Continue
+          {t("Continue")}
         </button>
       </div>
     </form>
@@ -126,7 +131,7 @@ function DatabaseStep(props: {
   token: string;
   database: DatabaseConfig;
   setDatabase: (d: DatabaseConfig) => void;
-  onBack: () => void;
+  onBack?: () => void;
   onNext: () => void;
 }) {
   const db = props.database;
@@ -182,7 +187,7 @@ function DatabaseStep(props: {
           onClick={() => setDriver("sqlite")}
         >
           <strong>SQLite</strong>
-          <span>Built in, nothing to install. Right for almost every home server.</span>
+          <span>{t("Built in, nothing to install. Right for almost every home server.")}</span>
         </button>
         <button
           type="button"
@@ -190,15 +195,15 @@ function DatabaseStep(props: {
           onClick={() => setDriver("postgres")}
         >
           <strong>PostgreSQL</strong>
-          <span>Use your own PostgreSQL 15+ server. For very large libraries.</span>
+          <span>{t("Use your own PostgreSQL 15+ server. For very large libraries.")}</span>
         </button>
       </div>
 
       {db.driver === "sqlite" ? (
-        <Field label="Database file (optional)" hint="Leave empty to keep it in the server's data folder.">
+        <Field label={t("Database file (optional)")} hint={t("Leave empty to keep it in the server's data folder.")}>
           <input
             value={sqlitePath}
-            placeholder="Default location"
+            placeholder={t("Default location")}
             onChange={(e) => {
               setResult(null);
               props.setDatabase({ driver: "sqlite", sqlite: e.target.value ? { path: e.target.value } : undefined });
@@ -207,23 +212,23 @@ function DatabaseStep(props: {
         </Field>
       ) : (
         <div className="grid2">
-          <Field label="Host">
+          <Field label={t("Host")}>
             <input value={pg.host} onChange={(e) => setPg({ host: e.target.value })} required />
           </Field>
-          <Field label="Port">
+          <Field label={t("Port")}>
             <input
               type="number"
               value={pg.port ?? ""}
               onChange={(e) => setPg({ port: e.target.value ? Number(e.target.value) : undefined })}
             />
           </Field>
-          <Field label="Database">
+          <Field label={t("Database")}>
             <input value={pg.database} onChange={(e) => setPg({ database: e.target.value })} required />
           </Field>
-          <Field label="User">
+          <Field label={t("User")}>
             <input value={pg.user} onChange={(e) => setPg({ user: e.target.value })} required />
           </Field>
-          <Field label="Password">
+          <Field label={t("Password")}>
             <input
               type="password"
               value={pg.password ?? ""}
@@ -231,12 +236,12 @@ function DatabaseStep(props: {
               autoComplete="off"
             />
           </Field>
-          <Field label="TLS">
+          <Field label={t("TLS")}>
             <select value={pg.sslmode ?? "prefer"} onChange={(e) => setPg({ sslmode: e.target.value })}>
-              <option value="disable">Off</option>
-              <option value="prefer">Prefer</option>
-              <option value="require">Require</option>
-              <option value="verify-full">Require and verify certificate</option>
+              <option value="disable">{t("Off")}</option>
+              <option value="prefer">{t("Prefer")}</option>
+              <option value="require">{t("Require")}</option>
+              <option value="verify-full">{t("Require and verify certificate")}</option>
             </select>
           </Field>
         </div>
@@ -250,15 +255,15 @@ function DatabaseStep(props: {
       )}
       <Alert>{error}</Alert>
       <div className="actions">
-        <button type="button" onClick={props.onBack}>
-          Back
-        </button>
+        {props.onBack && <button type="button" onClick={props.onBack}>
+          {t("Back")}
+        </button>}
         <span className="spacer" />
         <button type="button" onClick={() => void test()} disabled={busy}>
-          Test connection
+          {t("Test connection")}
         </button>
         <button className="primary" disabled={busy || (result !== null && !result.ok)}>
-          Continue
+          {t("Continue")}
         </button>
       </div>
     </form>
@@ -267,11 +272,12 @@ function DatabaseStep(props: {
 
 /** The browser's language and country as a starting point, e.g. sk-SK, SK. */
 function browserLocale(): { language: string; country: string } {
+  const code = browserLanguage() || "en";
   for (const l of navigator.languages ?? [navigator.language]) {
     const m = /^([a-z]{2})-([A-Z]{2})$/.exec(l);
-    if (m) return { language: l, country: m[2] };
+    if (m && m[1] === code) return { language: METADATA_TAGS[code], country: m[2] };
   }
-  return { language: "en-US", country: "US" };
+  return { language: METADATA_TAGS[code], country: METADATA_TAGS[code].split("-")[1] };
 }
 
 /** How titles get their details: Muncher's own keys, or the owner's. */
@@ -280,7 +286,7 @@ function MetadataStep(props: {
   builtIn: { tmdb: boolean; fanart: boolean };
   choice: MetadataChoice;
   setChoice: (c: MetadataChoice) => void;
-  onBack: () => void;
+  onBack?: () => void;
   onNext: () => void;
 }) {
   const { choice, setChoice } = props;
@@ -311,29 +317,35 @@ function MetadataStep(props: {
 
   return (
     <form onSubmit={submit}>
-      <p className="muted">Muncher looks up titles, descriptions, cast and artwork online, in the language you choose.</p>
+      <p className="muted">{t("Muncher looks up titles, descriptions, cast and artwork online, in the language you choose.")}</p>
       {hasBuiltIn ? (
         <div className="choice">
           <button type="button" className={!own ? "choice-item selected" : "choice-item"} onClick={() => set({ useBuiltIn: true })}>
-            <strong>Use Muncher&apos;s keys</strong>
-            <span>Nothing to set up. Recommended.</span>
+            <strong>{t("Use Muncher's keys")}</strong>
+            <span>{t("Nothing to set up. Recommended.")}</span>
           </button>
           <button type="button" className={own ? "choice-item selected" : "choice-item"} onClick={() => set({ useBuiltIn: false })}>
-            <strong>Use my own keys</strong>
-            <span>Paste keys from your own TMDb and fanart.tv accounts.</span>
+            <strong>{t("Use my own keys")}</strong>
+            <span>{t("Paste keys from your own TMDb and fanart.tv accounts.")}</span>
           </button>
         </div>
       ) : (
         <p className="muted small">
-          This copy of Muncher has no built-in keys. Add your own below, or leave them empty: titles then get only what their files
-          and NFO files say. Keys can be added later under Server, Metadata.
+          {t("This copy of Muncher has no built-in keys. Add your own below, or leave them empty: titles then get only what their files and NFO files say. Keys can be added later under Server, Metadata.")}
         </p>
       )}
       <div className="grid2">
-        <Field label="Language" hint="For titles and descriptions, e.g. en-US, sk-SK">
-          <input value={choice.language} onChange={(e) => set({ language: e.target.value.trim() })} required pattern="[a-z]{2}(-[A-Z]{2})?" />
+        <Field label={t("Language")} hint={t("The server's default: for menus, titles and descriptions. Each person can choose their own.")}>
+          <select value={choice.language} onChange={(e) => set({ language: e.target.value })} required>
+            {!Object.values(METADATA_TAGS).includes(choice.language) && <option value={choice.language}>{choice.language}</option>}
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={METADATA_TAGS[l.code]} lang={l.code}>
+                {languageLabel(l)}
+              </option>
+            ))}
+          </select>
         </Field>
-        <Field label="Country" hint="For age ratings and release dates, e.g. US, SK">
+        <Field label={t("Country")} hint={t("For age ratings and release dates, e.g. US, SK")}>
           <input
             value={choice.country}
             onChange={(e) => set({ country: e.target.value.trim().toUpperCase() })}
@@ -346,14 +358,14 @@ function MetadataStep(props: {
       {own && (
         <>
           <Field
-            label={hasBuiltIn ? "TMDb API key" : "TMDb API key (optional)"}
+            label={hasBuiltIn ? t("TMDb API key") : t("TMDb API key (optional)")}
             hint={
               <>
-                Free for personal use: create an account at{" "}
+                {t("Free for personal use: create an account at")}{" "}
                 <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">
                   themoviedb.org
                 </a>
-                , then Settings, API. Paste the API key or the read access token.
+                {t(", then Settings, API. Paste the API key or the read access token.")}
               </>
             }
           >
@@ -367,26 +379,26 @@ function MetadataStep(props: {
             />
           </Field>
           <div className="grid2">
-            <Field label="fanart.tv key (optional)" hint="Logos, banners and landscape art.">
+            <Field label={t("fanart.tv key (optional)")} hint={t("Logos, banners and landscape art.")}>
               <input type="password" value={choice.fanartKey ?? ""} onChange={(e) => set({ fanartKey: e.target.value })} autoComplete="off" spellCheck={false} />
             </Field>
-            <Field label="OMDb key (optional)" hint="IMDb and Rotten Tomatoes ratings.">
+            <Field label={t("OMDb key (optional)")} hint={t("IMDb and Rotten Tomatoes ratings.")}>
               <input type="password" value={choice.omdbKey ?? ""} onChange={(e) => set({ omdbKey: e.target.value })} autoComplete="off" spellCheck={false} />
             </Field>
           </div>
         </>
       )}
       {!own && (
-        <p className="muted small">IMDb and Rotten Tomatoes ratings need an OMDb key of your own; it can be added later under Server, Metadata.</p>
+        <p className="muted small">{t("IMDb and Rotten Tomatoes ratings need an OMDb key of your own; it can be added later under Server, Metadata.")}</p>
       )}
       <Alert>{error}</Alert>
       <div className="actions">
-        <button type="button" onClick={props.onBack} disabled={busy}>
-          Back
-        </button>
+        {props.onBack && <button type="button" onClick={props.onBack} disabled={busy}>
+          {t("Back")}
+        </button>}
         <span className="spacer" />
         <button className="primary" disabled={busy}>
-          {busy ? "Checking…" : "Continue"}
+          {busy ? t("Checking…") : t("Continue")}
         </button>
       </div>
     </form>
@@ -410,7 +422,7 @@ function OwnerStep(props: {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (password !== confirm) return setError("The passwords do not match.");
+    if (password !== confirm) return setError(t("The passwords do not match."));
     setBusy(true);
     setError("");
     try {
@@ -430,8 +442,8 @@ function OwnerStep(props: {
 
   return (
     <form onSubmit={submit}>
-      <p className="muted">The owner has full control of the server. You can add more people later.</p>
-      <Field label="Username">
+      <p className="muted">{t("The owner has full control of the server. You can add more people later.")}</p>
+      <Field label={t("Username")}>
         <input
           autoFocus
           value={username}
@@ -440,7 +452,7 @@ function OwnerStep(props: {
           required
         />
       </Field>
-      <Field label="Password" hint="At least 8 characters. A short sentence works well.">
+      <Field label={t("Password")} hint={t("At least 8 characters. A short sentence works well.")}>
         <input
           type="password"
           value={password}
@@ -450,7 +462,7 @@ function OwnerStep(props: {
           required
         />
       </Field>
-      <Field label="Confirm password" hint={mismatch ? "Does not match." : undefined}>
+      <Field label={t("Confirm password")} hint={mismatch ? t("Does not match.") : undefined}>
         <input
           type="password"
           value={confirm}
@@ -462,11 +474,11 @@ function OwnerStep(props: {
       <Alert>{error}</Alert>
       <div className="actions">
         <button type="button" onClick={props.onBack} disabled={busy}>
-          Back
+          {t("Back")}
         </button>
         <span className="spacer" />
         <button className="primary" disabled={busy || mismatch}>
-          {busy ? "Setting up…" : "Finish setup"}
+          {busy ? t("Setting up…") : t("Finish setup")}
         </button>
       </div>
     </form>

@@ -121,7 +121,7 @@ func (s *server) libraryBooks(w http.ResponseWriter, r *http.Request) {
 			s.internalError(w, "list books", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"total": total, "items": toCards(cards)})
+		writeJSON(w, http.StatusOK, map[string]any{"total": total, "items": s.cards(ctx, principal(r).User, cards)})
 		return
 	}
 	writeError(w, http.StatusNotFound, "not_found", "choose all, books, audiobooks, authors, narrators or series")

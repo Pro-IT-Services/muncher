@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type BackupFile, type Job, type ScheduledTask } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
-import { bytes, interval, kindName, relative, when } from "../format";
+import { backupKind, bytes, interval, jobState, kindName, relative, when } from "../format";
+import { t } from "../i18n";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -43,34 +44,34 @@ export function Jobs() {
   return (
     <section className="panel">
       <h2>
-        Background tasks <span className="live" title="Updates live" />
+        {t("Background tasks")} <span className="live" title={t("Updates live")} />
       </h2>
       <Alert>{error}</Alert>
       {jobs === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : jobs.length === 0 ? (
-        <p className="muted">No tasks have run yet.</p>
+        <p className="muted">{t("No tasks have run yet.")}</p>
       ) : (
         <ul className="list">
           {jobs.map((j) => (
             <li key={j.id}>
               <div className="grow">
                 <strong>{kindName(j.kind)}</strong>
-                <span className={`state state-${j.state}`}>{j.state}</span>
+                <span className={`state state-${j.state}`}>{jobState(j.state)}</span>
                 {j.state === "running" && (
                   <div className="progress" aria-label={`${Math.round(j.progress * 100)}%`}>
                     <div style={{ width: `${Math.max(4, j.progress * 100)}%` }} />
                   </div>
                 )}
                 <div className="muted small">
-                  {j.finishedAt ? `finished ${relative(j.finishedAt)}` : `queued ${relative(j.createdAt)}`}
-                  {j.attempts > 1 && ` · attempt ${j.attempts} of ${j.maxAttempts}`}
+                  {j.finishedAt ? t("finished {when}", { when: relative(j.finishedAt) }) : t("queued {when}", { when: relative(j.createdAt) })}
+                  {j.attempts > 1 && ` · ${t("attempt {n} of {max}", { n: j.attempts, max: j.maxAttempts })}`}
                 </div>
                 {j.lastError && j.state !== "succeeded" && <div className="error small">{j.lastError}</div>}
               </div>
               {(j.state === "queued" || j.state === "running") && (
                 <button className="small" onClick={() => void cancel(j)}>
-                  Cancel
+                  {t("Cancel")}
                 </button>
               )}
             </li>
@@ -99,7 +100,7 @@ export function Backups({ isOwner }: { isOwner: boolean }) {
     if (j.state === "succeeded") load();
     if (j.id === pending && (j.state === "succeeded" || j.state === "failed" || j.state === "cancelled")) {
       setPending(null);
-      if (j.state === "failed") setError(j.lastError ?? "Backup failed");
+      if (j.state === "failed") setError(j.lastError ?? t("Backup failed"));
     }
   });
 
@@ -116,31 +117,31 @@ export function Backups({ isOwner }: { isOwner: boolean }) {
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Backups</h2>
+        <h2>{t("Backups")}</h2>
         <button className="small primary" onClick={() => void backupNow()} disabled={pending !== null}>
-          {pending ? "Backing up…" : "Back up now"}
+          {pending ? t("Backing up…") : t("Back up now")}
         </button>
       </div>
       <p className="muted small">
-        Backups work with either database: restore one with <code>muncher restore</code>.
+        {t("Backups work with either database: restore one with")} <code>muncher restore</code>.
       </p>
       <Alert>{error}</Alert>
       {files === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : files.length === 0 ? (
-        <p className="muted">No backups yet.</p>
+        <p className="muted">{t("No backups yet.")}</p>
       ) : (
         <ul className="list">
           {files.slice(0, 8).map((f) => (
             <li key={f.name}>
               <div>
                 <strong>{when(f.createdAt)}</strong>
-                <span className="badge muted-badge">{f.kind}</span>
+                <span className="badge muted-badge">{backupKind(f.kind)}</span>
                 <div className="muted small">{bytes(f.size)}</div>
               </div>
               {isOwner && (
                 <a className="button small" href={`/api/v1/admin/backups/${encodeURIComponent(f.name)}`} download>
-                  Download
+                  {t("Download")}
                 </a>
               )}
             </li>
@@ -164,20 +165,20 @@ export function Tasks() {
   useEffect(load, [load]);
   useLiveEvent("resync", load);
 
-  async function toggle(t: ScheduledTask) {
+  async function toggle(task: ScheduledTask) {
     try {
-      const updated = await api.patch<ScheduledTask>(`/api/v1/admin/tasks/${encodeURIComponent(t.key)}`, {
-        enabled: !t.enabled,
+      const updated = await api.patch<ScheduledTask>(`/api/v1/admin/tasks/${encodeURIComponent(task.key)}`, {
+        enabled: !task.enabled,
       });
-      setTasks((cur) => cur?.map((x) => (x.key === t.key ? updated : x)) ?? null);
+      setTasks((cur) => cur?.map((x) => (x.key === task.key ? updated : x)) ?? null);
     } catch (e) {
       setError(message(e));
     }
   }
 
-  async function runNow(t: ScheduledTask) {
+  async function runNow(task: ScheduledTask) {
     try {
-      await api.post(`/api/v1/admin/tasks/${encodeURIComponent(t.key)}/run`);
+      await api.post(`/api/v1/admin/tasks/${encodeURIComponent(task.key)}/run`);
       load();
     } catch (e) {
       setError(message(e));
@@ -186,28 +187,28 @@ export function Tasks() {
 
   return (
     <section className="panel">
-      <h2>Scheduled tasks</h2>
+      <h2>{t("Scheduled tasks")}</h2>
       <Alert>{error}</Alert>
       {tasks === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : (
         <ul className="list">
-          {tasks.map((t) => (
-            <li key={t.key}>
+          {tasks.map((task) => (
+            <li key={task.key}>
               <div className="grow">
-                <strong>{kindName(t.kind)}</strong>
-                <div className="muted small">{t.description}</div>
+                <strong>{kindName(task.kind)}</strong>
+                <div className="muted small">{task.description}</div>
                 <div className="muted small">
-                  {t.enabled ? `${interval(t.intervalMinutes)} · next ${relative(t.nextRunAt)}` : "paused"}
+                  {task.enabled ? `${interval(task.intervalMinutes)} · ${t("next {when}", { when: relative(task.nextRunAt) })}` : t("paused")}
                 </div>
               </div>
-              <label className="switch" title={t.enabled ? "Pause" : "Resume"}>
-                <input type="checkbox" checked={t.enabled} onChange={() => void toggle(t)} />
+              <label className="switch" title={task.enabled ? t("Pause") : t("Resume")}>
+                <input type="checkbox" checked={task.enabled} onChange={() => void toggle(task)} />
                 <span aria-hidden />
-                <span className="sr-only">{t.enabled ? "Enabled" : "Paused"}</span>
+                <span className="sr-only">{task.enabled ? t("Enabled") : t("Paused")}</span>
               </label>
-              <button className="small" onClick={() => void runNow(t)}>
-                Run now
+              <button className="small" onClick={() => void runNow(task)}>
+                {t("Run now")}
               </button>
             </li>
           ))}

@@ -11,6 +11,8 @@ declare global {
   }
 }
 
+import { t } from "./i18n";
+
 const SDK = "https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1";
 
 let loading: Promise<boolean> | null = null;
@@ -68,7 +70,7 @@ export async function pickDevice(): Promise<string> {
 export async function loadMedia(base: string, s: CastStart, title: string, startSec: number): Promise<void> {
   const chrome = window.chrome;
   const session = window.cast.framework.CastContext.getInstance().getCurrentSession();
-  if (!session) throw new Error("No Chromecast is connected.");
+  if (!session) throw new Error(t("No Chromecast is connected."));
   const media = new chrome.cast.media.MediaInfo(base + s.url, s.contentType);
   media.streamType = chrome.cast.media.StreamType.BUFFERED;
   media.metadata = new chrome.cast.media.GenericMediaMetadata();
@@ -79,7 +81,7 @@ export async function loadMedia(base: string, s: CastStart, title: string, start
     track.trackContentId = base + s.subtitleUrl;
     track.trackContentType = "text/vtt";
     track.subtype = chrome.cast.media.TextTrackType.SUBTITLES;
-    track.name = "Subtitles";
+    track.name = t("Subtitles");
     media.tracks = [track];
     req.activeTrackIds = [1];
   }

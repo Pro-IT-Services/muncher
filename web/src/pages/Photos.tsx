@@ -5,7 +5,8 @@ import { api, type ItemDetail, type Library } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
 import { clock } from "../media";
-import { count, LOCALE } from "../format";
+import { count } from "../format";
+import { intlLocale, t } from "../i18n";
 import { Link, navigate } from "../router";
 
 // Photos: a photo library's timeline, albums, places, videos and
@@ -42,14 +43,14 @@ export const photoURL = (id: string, size: "thumb" | "view" | "original", v = ""
 
 function monthName(m: string): string {
   const [y, mo] = m.split("-").map(Number);
-  if (!y || !mo) return "Undated";
-  return new Date(y, mo - 1, 1).toLocaleDateString(LOCALE, { year: "numeric", month: "long" });
+  if (!y || !mo) return t("Undated");
+  return new Date(y, mo - 1, 1).toLocaleDateString(intlLocale(), { year: "numeric", month: "long" });
 }
 
 function takenText(s: string): string {
   if (!s) return "";
   const d = new Date(s); // local time as the camera kept it
-  return isNaN(d.getTime()) ? s : d.toLocaleString(LOCALE, { dateStyle: "long", timeStyle: "short" });
+  return isNaN(d.getTime()) ? s : d.toLocaleString(intlLocale(), { dateStyle: "long", timeStyle: "short" });
 }
 
 function Thumb({ p, onOpen }: { p: PhotoCard; onOpen: () => void }) {
@@ -145,12 +146,12 @@ function PhotoList({ query, grouped, empty }: { query: string; grouped: boolean;
   const { items, total, error, more, setItems } = usePhotos(query);
   const [open, setOpen] = useState<number | null>(null);
   if (error) return <Alert>{error}</Alert>;
-  if (!items) return <p className="muted">Loading…</p>;
+  if (!items) return <p className="muted">{t("Loading…")}</p>;
   if (items.length === 0) return <p className="muted">{empty}</p>;
   return (
     <>
       <p className="muted small">
-        {total} item{total === 1 ? "" : "s"}
+        {count(total, "item")}
       </p>
       <PhotoGrid items={items} grouped={grouped} onOpen={setOpen} />
       {items.length < total && <LoadMore onMore={more} />}
@@ -176,7 +177,7 @@ type View = "timeline" | "albums" | "places" | "videos" | "favorites";
 
 export function PhotosLibrary({ lib, view, album, place }: { lib: Library; view: View; album: string; place: string }) {
   const base = `/library/${lib.id}`;
-  const labels: Record<View, string> = { timeline: "Timeline", albums: "Albums", places: "Places", videos: "Videos", favorites: "Favourites" };
+  const labels: Record<View, string> = { timeline: t("Timeline"), albums: t("Albums"), places: t("Places"), videos: t("Videos"), favorites: t("Favourites") };
   const [stamp, setStamp] = useState(0);
   useLiveEvent<{ libraryId: string }>("library.updated", (e) => e.libraryId === lib.id && setStamp(stamp + 1));
   const q = `/api/v1/libraries/${lib.id}/photos`;
@@ -190,7 +191,7 @@ export function PhotosLibrary({ lib, view, album, place }: { lib: Library; view:
         </span>
         <span className="spacer" />
       </div>
-      <nav className="tabs" aria-label="Photos">
+      <nav className="tabs" aria-label={t("Photos")}>
         {(Object.keys(labels) as View[]).map((v) => (
           <a
             key={v}
@@ -207,9 +208,9 @@ export function PhotosLibrary({ lib, view, album, place }: { lib: Library; view:
         ))}
       </nav>
       <div key={stamp}>
-        {view === "timeline" && <PhotoList query={q} grouped empty="No photos yet. If the library was just added, its first scan is still running." />}
+        {view === "timeline" && <PhotoList query={q} grouped empty={t("No photos yet. If the library was just added, its first scan is still running.")} />}
         {view === "videos" && <VideoList libraryId={lib.id} />}
-        {view === "favorites" && <PhotoList query={`${q}?favorites=true`} grouped={false} empty="No favourites yet: open a photo and mark it as a favourite." />}
+        {view === "favorites" && <PhotoList query={`${q}?favorites=true`} grouped={false} empty={t("No favourites yet: open a photo and mark it as a favourite.")} />}
         {view === "albums" && <Albums lib={lib} album={album} />}
         {view === "places" && <Places lib={lib} place={place} />}
       </div>
@@ -220,8 +221,8 @@ export function PhotosLibrary({ lib, view, album, place }: { lib: Library; view:
 function VideoList({ libraryId }: { libraryId: string }) {
   const { items, error, more, total } = usePhotos(`/api/v1/libraries/${libraryId}/photos?kind=video`);
   if (error) return <Alert>{error}</Alert>;
-  if (!items) return <p className="muted">Loading…</p>;
-  if (items.length === 0) return <p className="muted">No videos.</p>;
+  if (!items) return <p className="muted">{t("Loading…")}</p>;
+  if (items.length === 0) return <p className="muted">{t("No videos.")}</p>;
   return (
     <>
       <div className="photo-grid wide">
@@ -244,7 +245,7 @@ function AlbumGrid({ albums, href }: { albums: Album[]; href: (a: Album) => stri
           </div>
           <div className="card-title">{a.title}</div>
           <div className="card-sub muted">
-            {[a.count ? `${a.count} item${a.count === 1 ? "" : "s"}` : "", a.albums ? `${a.albums} album${a.albums === 1 ? "" : "s"}` : ""]
+            {[a.count ? count(a.count, "item") : "", a.albums ? count(a.albums, "album") : ""]
               .filter(Boolean)
               .join(" · ")}
           </div>
@@ -276,7 +277,7 @@ function Albums({ lib, album }: { lib: Library; album: string }) {
     <>
       {album && (
         <div className="crumbs muted">
-          <Link to={base}>Albums</Link>
+          <Link to={base}>{t("Albums")}</Link>
           {crumbs.map((c) => (
             <span key={c.id}>
               {" › "}
@@ -287,16 +288,16 @@ function Albums({ lib, album }: { lib: Library; album: string }) {
       )}
       <Alert>{error}</Alert>
       {albums === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : (
         albums.length > 0 && <AlbumGrid albums={albums} href={(a) => `${base}&album=${a.id}`} />
       )}
       {album && (
         <section className="row">
-          <PhotoList query={`/api/v1/libraries/${lib.id}/photos?album=${album}`} grouped={false} empty={albums?.length ? "" : "This album is empty."} />
+          <PhotoList query={`/api/v1/libraries/${lib.id}/photos?album=${album}`} grouped={false} empty={albums?.length ? "" : t("This album is empty.")} />
         </section>
       )}
-      {!album && albums?.length === 0 && <p className="muted">No albums: photos in folders show up here, a folder an album.</p>}
+      {!album && albums?.length === 0 && <p className="muted">{t("No albums: photos in folders show up here, a folder an album.")}</p>}
     </>
   );
 }
@@ -322,15 +323,15 @@ function Places({ lib, place }: { lib: Library; place: string }) {
     return (
       <>
         <div className="crumbs muted">
-          <Link to={base}>Places</Link> › {[city, region, country].filter(Boolean).join(", ")}
+          <Link to={base}>{t("Places")}</Link> › {[city, region, country].filter(Boolean).join(", ")}
         </div>
-        <PhotoList query={`/api/v1/libraries/${lib.id}/photos?${q}`} grouped empty="No photos here." />
+        <PhotoList query={`/api/v1/libraries/${lib.id}/photos?${q}`} grouped empty={t("No photos here.")} />
       </>
     );
   }
   if (error) return <Alert>{error}</Alert>;
-  if (!places) return <p className="muted">Loading…</p>;
-  if (places.length === 0) return <p className="muted">No places yet: photos with a GPS position show up here.</p>;
+  if (!places) return <p className="muted">{t("Loading…")}</p>;
+  if (places.length === 0) return <p className="muted">{t("No places yet: photos with a GPS position show up here.")}</p>;
   return (
     <>
       {byCountry.map(([country, list]) => (
@@ -351,14 +352,14 @@ function Places({ lib, place }: { lib: Library; place: string }) {
                 </div>
                 <div className="card-title">{p.city || p.region || p.country}</div>
                 <div className="card-sub muted">
-                  {[p.city ? p.region : "", `${p.count} photo${p.count === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+                  {[p.city ? p.region : "", count(p.count, "photo")].filter(Boolean).join(" · ")}
                 </div>
               </Link>
             ))}
           </div>
         </section>
       ))}
-      <p className="muted small">Place names from GeoNames (geonames.org), CC BY 4.0.</p>
+      <p className="muted small">{t("Place names from GeoNames (geonames.org), CC BY 4.0.")}</p>
     </>
   );
 }
@@ -412,8 +413,8 @@ export function Viewer(props: {
   // The slideshow: a photo every five seconds, stopping at the end.
   useEffect(() => {
     if (!playing) return;
-    const t = window.setTimeout(() => (index < items.length - 1 ? next() : setPlaying(false)), 5000);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => (index < items.length - 1 ? next() : setPlaying(false)), 5000);
+    return () => window.clearTimeout(timer);
   }, [playing, index, items.length, next]);
   useEffect(() => localStorage.setItem("muncher.photo.info", info ? "1" : "0"), [info]);
   if (!p) return null;
@@ -431,7 +432,7 @@ export function Viewer(props: {
   return createPortal(
     <div className="viewer" role="dialog" aria-modal="true" aria-label={p.title}>
       <div className="viewer-bar">
-        <button className="icon-btn" onClick={onClose} aria-label="Close">
+        <button className="icon-btn" onClick={onClose} aria-label={t("Close")}>
           <XIcon aria-hidden />
         </button>
         <span className="viewer-title">
@@ -441,26 +442,26 @@ export function Viewer(props: {
         <span className="muted small">
           {index + 1} / {items.length}
         </span>
-        <button className={fav ? "icon-btn on" : "icon-btn"} onClick={() => void toggleFav()} aria-pressed={fav} aria-label="Favourite" title="Favourite">
+        <button className={fav ? "icon-btn on" : "icon-btn"} onClick={() => void toggleFav()} aria-pressed={fav} aria-label={t("Favourite")} title={t("Favourite")}>
           <HeartIcon weight={fav ? "fill" : "bold"} aria-hidden />
         </button>
-        <button className={playing ? "icon-btn on" : "icon-btn"} onClick={() => setPlaying(!playing)} aria-pressed={playing} title="Slideshow (space)">
-          {playing ? <PauseIcon weight="fill" aria-hidden /> : <PlayIcon weight="fill" aria-hidden />} Slideshow
+        <button className={playing ? "icon-btn on" : "icon-btn"} onClick={() => setPlaying(!playing)} aria-pressed={playing} title={t("Slideshow (space)")}>
+          {playing ? <PauseIcon weight="fill" aria-hidden /> : <PlayIcon weight="fill" aria-hidden />} {t("Slideshow")}
         </button>
-        <button className={info ? "icon-btn on" : "icon-btn"} onClick={() => setInfo(!info)} aria-pressed={info} title="Details (i)" aria-label="Details">
+        <button className={info ? "icon-btn on" : "icon-btn"} onClick={() => setInfo(!info)} aria-pressed={info} title={t("Details (i)")} aria-label={t("Details")}>
           <InfoIcon aria-hidden />
         </button>
-        <a className="icon-btn" href={photoURL(p.id, "original", p.v)} target="_blank" rel="noopener" title="Full size" aria-label="Full size">
+        <a className="icon-btn" href={photoURL(p.id, "original", p.v)} target="_blank" rel="noopener" title={t("Full size")} aria-label={t("Full size")}>
           <ArrowsOutIcon aria-hidden />
         </a>
       </div>
       <div className="viewer-body">
-        <button className="viewer-nav prev" onClick={prev} disabled={index === 0} aria-label="Previous">
+        <button className="viewer-nav prev" onClick={prev} disabled={index === 0} aria-label={t("Previous")}>
           <CaretLeftIcon aria-hidden />
         </button>
         <div className="viewer-stage">
           {p.kind === "homevideo" ? (
-            <button className="viewer-video" onClick={() => navigate(`/play/${p.id}`)} aria-label={`Play ${p.title}`}>
+            <button className="viewer-video" onClick={() => navigate(`/play/${p.id}`)} aria-label={t("Play {title}", { title: p.title })}>
               <img src={photoURL(p.id, "view", p.v)} alt="" />
               <span className="viewer-play">
                 <PlayIcon weight="fill" aria-hidden />
@@ -471,26 +472,26 @@ export function Viewer(props: {
           )}
           {following && <link rel="prefetch" href={photoURL(following.id, "view", following.v)} />}
         </div>
-        <button className="viewer-nav next" onClick={next} disabled={index >= items.length - 1} aria-label="Next">
+        <button className="viewer-nav next" onClick={next} disabled={index >= items.length - 1} aria-label={t("Next")}>
           <CaretRightIcon aria-hidden />
         </button>
         {info && (
           <aside className="viewer-info">
             {!detail ? (
-              <p className="muted">Loading…</p>
+              <p className="muted">{t("Loading…")}</p>
             ) : (
               <dl>
-                <dt>Taken</dt>
-                <dd>{takenText(detail.photo.takenAt) || "Unknown"}</dd>
+                <dt>{t("Taken")}</dt>
+                <dd>{takenText(detail.photo.takenAt) || t("Unknown")}</dd>
                 {detail.albums.length > 0 && (
                   <>
-                    <dt>Album</dt>
+                    <dt>{t("Album")}</dt>
                     <dd>{detail.albums.map((a) => a.title).join(" › ")}</dd>
                   </>
                 )}
                 {detail.photo.width && (
                   <>
-                    <dt>Size</dt>
+                    <dt>{t("Size")}</dt>
                     <dd>
                       {detail.photo.width} × {detail.photo.height}
                       {detail.photo.format ? ` · ${detail.photo.format.toUpperCase()}` : ""}
@@ -499,19 +500,19 @@ export function Viewer(props: {
                 )}
                 {detail.exif?.camera && (
                   <>
-                    <dt>Camera</dt>
+                    <dt>{t("Camera")}</dt>
                     <dd>{detail.exif.camera}</dd>
                   </>
                 )}
                 {detail.exif?.lens && (
                   <>
-                    <dt>Lens</dt>
+                    <dt>{t("Lens")}</dt>
                     <dd>{detail.exif.lens}</dd>
                   </>
                 )}
                 {(detail.exif?.exposure || detail.exif?.aperture || detail.exif?.iso) && (
                   <>
-                    <dt>Exposure</dt>
+                    <dt>{t("Exposure")}</dt>
                     <dd>
                       {[
                         detail.exif.exposure && `${detail.exif.exposure} s`,
@@ -526,9 +527,9 @@ export function Viewer(props: {
                 )}
                 {detail.place && (
                   <>
-                    <dt>Place</dt>
+                    <dt>{t("Place")}</dt>
                     <dd>
-                      {[detail.place.city, detail.place.region, detail.place.country].filter(Boolean).join(", ") || "Unknown"}
+                      {[detail.place.city, detail.place.region, detail.place.country].filter(Boolean).join(", ") || t("Unknown")}
                       <br />
                       <a
                         href={`https://www.openstreetmap.org/?mlat=${detail.place.latitude}&mlon=${detail.place.longitude}#map=14/${detail.place.latitude}/${detail.place.longitude}`}
@@ -543,13 +544,13 @@ export function Viewer(props: {
                 )}
                 {detail.file && (
                   <>
-                    <dt>File</dt>
+                    <dt>{t("File")}</dt>
                     <dd>
                       {detail.file.name} ·{" "}
                       {detail.file.size < 1048576 ? `${Math.max(1, Math.round(detail.file.size / 1024))} KB` : `${(detail.file.size / 1048576).toFixed(1)} MB`}
                       <br />
                       <a href={`/api/v1/files/${detail.file.id}/download`} download className="small">
-                        Download the original
+                        {t("Download the original")}
                       </a>
                     </dd>
                   </>
@@ -577,6 +578,6 @@ export function PhotoItem({ item }: { item: ItemDetail }) {
       .then((d) => setCard(d.photo))
       .catch(() => undefined);
   }, [item]);
-  if (!card) return <p className="muted">Loading…</p>;
+  if (!card) return <p className="muted">{t("Loading…")}</p>;
   return <Viewer items={[card]} index={0} onIndex={() => undefined} onClose={() => history.back()} />;
 }

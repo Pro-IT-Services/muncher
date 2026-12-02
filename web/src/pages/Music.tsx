@@ -5,6 +5,8 @@ import { Alert, Backdrop } from "../components";
 import { useLiveEvent } from "../events";
 import { clock, duration, Poster } from "../media";
 import { count } from "../format";
+import { t } from "../i18n";
+import { features } from "../features";
 import {
   addToQueue,
   clearQueue,
@@ -34,8 +36,8 @@ const PAGE = 120;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** "12 songs · 48 min" */
-function songsLine(count: number, ms: number) {
-  return [`${count} song${count === 1 ? "" : "s"}`, duration(ms)].filter(Boolean).join(" · ");
+function songsLine(n: number, ms: number) {
+  return [count(n, "song"), duration(ms)].filter(Boolean).join(" · ");
 }
 
 // ── cards ────────────────────────────────────────────────────────────────
@@ -49,7 +51,7 @@ function AlbumCard({ card }: { card: Card }) {
       <div className="card-title">{card.title}</div>
       <div className="card-sub muted">
         {card.kind === "artist"
-          ? `${card.episodeCount ?? 0} album${card.episodeCount === 1 ? "" : "s"}`
+          ? count(card.episodeCount ?? 0, "album")
           : [card.showTitle, card.year].filter(Boolean).join(" · ")}
       </div>
     </Link>
@@ -90,8 +92,8 @@ function Heart({ track, onChange }: { track: Track; onChange: (fav: boolean) => 
     <button
       className={track.favorite ? "icon-btn fav on" : "icon-btn fav"}
       aria-pressed={track.favorite}
-      aria-label={track.favorite ? `Remove ${track.title} from favourites` : `Add ${track.title} to favourites`}
-      title={track.favorite ? "Favourite" : "Add to favourites"}
+      aria-label={track.favorite ? t("Remove {title} from favourites", { title: track.title }) : t("Add {title} to favourites", { title: track.title })}
+      title={track.favorite ? t("Favourite") : t("Add to favourites")}
       onClick={() => void flip()}
     >
       <HeartIcon weight={track.favorite ? "fill" : "bold"} aria-hidden />
@@ -123,93 +125,95 @@ export function TrackTable({ tracks, album = false, onChange, onRemove, onMove }
         <thead>
           <tr>
             <th className="num">#</th>
-            <th>Title</th>
-            {!album && <th className="hide-narrow">Album</th>}
-            <th className="num" aria-label="Length">
+            <th>{t("Title")}</th>
+            {!album && <th className="hide-narrow">{t("Album")}</th>}
+            <th className="num" aria-label={t("Length")}>
               <ClockIcon aria-hidden />
             </th>
             <th />
           </tr>
         </thead>
         <tbody>
-          {tracks.map((t, i) => {
-            const discHead = discs && (i === 0 || (tracks[i - 1].disc ?? 1) !== (t.disc ?? 1));
-            const isCurrent = t.id === playingId;
+          {tracks.map((track, i) => {
+            const discHead = discs && (i === 0 || (tracks[i - 1].disc ?? 1) !== (track.disc ?? 1));
+            const isCurrent = track.id === playingId;
             return [
               discHead && (
-                <tr key={`disc-${t.disc}`} className="disc">
-                  <td colSpan={album ? 4 : 5}>Disc {t.disc ?? 1}</td>
+                <tr key={`disc-${track.disc}`} className="disc">
+                  <td colSpan={album ? 4 : 5}>{t("Disc {n}", { n: track.disc ?? 1 })}</td>
                 </tr>
               ),
-              <tr key={t.entryId ?? `${t.id}-${i}`} className={isCurrent ? "current" : t.fileId ? "" : "missing"}>
+              <tr key={track.entryId ?? `${track.id}-${i}`} className={isCurrent ? "current" : track.fileId ? "" : "missing"}>
                 <td className="num">
                   <button
                     className="icon-btn play-num"
-                    aria-label={isCurrent && music.playing ? `Pause ${t.title}` : `Play ${t.title}`}
-                    disabled={!t.fileId}
+                    aria-label={isCurrent && music.playing ? t("Pause {title}", { title: track.title }) : t("Play {title}", { title: track.title })}
+                    disabled={!track.fileId}
                     onClick={() => (isCurrent ? toggle() : playTracks(tracks, i))}
                   >
-                    <span className="n">{album ? (t.number ?? i + 1) : i + 1}</span>
+                    <span className="n">{album ? (track.number ?? i + 1) : i + 1}</span>
                     <span className="p">{isCurrent && music.playing ? <PauseIcon weight="fill" aria-hidden /> : <PlayIcon weight="fill" aria-hidden />}</span>
                   </button>
                 </td>
                 <td className="title-cell">
-                  <div className="t">{t.title}</div>
+                  <div className="t">{track.title}</div>
                   <div className="muted small">
-                    {t.artists.map((a, j) => (
+                    {track.artists.map((a, j) => (
                       <span key={a}>
                         {j > 0 && ", "}
-                        {a === t.artistName ? <Link to={`/item/${t.artistId}`}>{a}</Link> : a}
+                        {a === track.artistName ? <Link to={`/item/${track.artistId}`}>{a}</Link> : a}
                       </span>
                     ))}
                   </div>
                 </td>
                 {!album && (
                   <td className="hide-narrow">
-                    <Link to={`/item/${t.albumId}`} className="muted">
-                      {t.albumTitle}
+                    <Link to={`/item/${track.albumId}`} className="muted">
+                      {track.albumTitle}
                     </Link>
                   </td>
                 )}
-                <td className="num muted">{t.runtimeMs ? clock(t.runtimeMs) : ""}</td>
+                <td className="num muted">{track.runtimeMs ? clock(track.runtimeMs) : ""}</td>
                 <td className="row-tools">
-                  <Heart track={t} onChange={(f) => setFav(i, f)} />
+                  <Heart track={track} onChange={(f) => setFav(i, f)} />
                   <div className="menu-wrap">
-                    <button className="icon-btn" aria-label={`More for ${t.title}`} aria-expanded={menu === i} onClick={() => setMenu(menu === i ? null : i)}>
+                    <button className="icon-btn" aria-label={t("More for {title}", { title: track.title })} aria-expanded={menu === i} onClick={() => setMenu(menu === i ? null : i)}>
                       <DotsThreeIcon aria-hidden />
                     </button>
                     {menu === i && (
                       <div className="menu" role="menu" onMouseLeave={() => setMenu(null)}>
-                        <button role="menuitem" onClick={() => (playNext([t]), setMenu(null))}>
-                          Play next
+                        <button role="menuitem" onClick={() => (playNext([track]), setMenu(null))}>
+                          {t("Play next")}
                         </button>
-                        <button role="menuitem" onClick={() => (addToQueue([t]), setMenu(null))}>
-                          Add to queue
+                        <button role="menuitem" onClick={() => (addToQueue([track]), setMenu(null))}>
+                          {t("Add to queue")}
                         </button>
-                        <button role="menuitem" onClick={() => (setAdding([t]), setMenu(null))}>
-                          Add to playlist…
-                        </button>
-                        {!album && (
-                          <button role="menuitem" onClick={() => navigate(`/item/${t.albumId}`)}>
-                            Go to album
+                        {features().playlists && (
+                          <button role="menuitem" onClick={() => (setAdding([track]), setMenu(null))}>
+                            {t("Add to playlist…")}
                           </button>
                         )}
-                        <button role="menuitem" onClick={() => navigate(`/item/${t.artistId}`)}>
-                          Go to artist
+                        {!album && (
+                          <button role="menuitem" onClick={() => navigate(`/item/${track.albumId}`)}>
+                            {t("Go to album")}
+                          </button>
+                        )}
+                        <button role="menuitem" onClick={() => navigate(`/item/${track.artistId}`)}>
+                          {t("Go to artist")}
                         </button>
                         {onMove && i > 0 && (
                           <button role="menuitem" onClick={() => (onMove(i, i - 1), setMenu(null))}>
-                            Move up
+                            {t("Move up")}
                           </button>
                         )}
                         {onMove && i < tracks.length - 1 && (
                           <button role="menuitem" onClick={() => (onMove(i, i + 1), setMenu(null))}>
-                            Move down
+                            {t("Move down")}
                           </button>
                         )}
                         {onRemove && (
-                          <button role="menuitem" className="danger" onClick={() => (onRemove(t), setMenu(null))}>
-                            Remove from playlist
+                          <button role="menuitem" className="danger" onClick={() => (onRemove(track), setMenu(null))}>
+                            {t("Remove from playlist")}
                           </button>
                         )}
                       </div>
@@ -240,7 +244,7 @@ export function AddToPlaylistDialog({ itemIds, onClose }: { itemIds: string[]; o
   async function add(p: Playlist) {
     try {
       const r = await api.post<Playlist>(`/api/v1/playlists/${p.id}/entries`, { itemIds });
-      setDone(`Added to ${r.name}.`);
+      setDone(t("Added to {name}.", { name: r.name }));
       window.setTimeout(onClose, 700);
     } catch (e) {
       setError(errText(e));
@@ -250,7 +254,7 @@ export function AddToPlaylistDialog({ itemIds, onClose }: { itemIds: string[]; o
     e.preventDefault();
     try {
       const r = await api.post<Playlist>("/api/v1/playlists", { name, itemIds });
-      setDone(`Made ${r.name}.`);
+      setDone(t("Made {name}.", { name: r.name }));
       window.setTimeout(onClose, 700);
     } catch (e) {
       setError(errText(e));
@@ -259,11 +263,11 @@ export function AddToPlaylistDialog({ itemIds, onClose }: { itemIds: string[]; o
   return (
     <Backdrop onClose={onClose}>
       <div className="modal panel" role="dialog" aria-modal="true" aria-labelledby="atp-title">
-        <h2 id="atp-title">Add to playlist</h2>
+        <h2 id="atp-title">{t("Add to playlist")}</h2>
         <Alert>{error}</Alert>
         <Alert kind="ok">{done}</Alert>
         {lists === null ? (
-          <p className="muted">Loading…</p>
+          <p className="muted">{t("Loading…")}</p>
         ) : (
           <ul className="list compact">
             {lists.map((p) => (
@@ -277,12 +281,12 @@ export function AddToPlaylistDialog({ itemIds, onClose }: { itemIds: string[]; o
           </ul>
         )}
         <form className="inline-form" onSubmit={create}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New playlist" aria-label="New playlist name" maxLength={200} />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("New playlist")} aria-label={t("New playlist name")} maxLength={200} />
           <button className="primary" disabled={!name.trim()}>
-            Make playlist
+            {t("Make playlist")}
           </button>
           <button type="button" onClick={onClose}>
-            Close
+            {t("Close")}
           </button>
         </form>
       </div>
@@ -299,7 +303,7 @@ export function MusicLibrary({ lib, view, genre }: { lib: Library; view: View; g
   const [cards, setCards] = useState<Card[] | null>(null);
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [total, setTotal] = useState(0);
-  const [genres, setGenres] = useState<{ name: string; items: number }[]>([]);
+  const [genres, setGenres] = useState<{ name: string; label?: string; items: number }[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -336,7 +340,7 @@ export function MusicLibrary({ lib, view, genre }: { lib: Library; view: View; g
   }, [load]);
   useEffect(() => {
     api
-      .get<{ name: string; items: number }[]>(`/api/v1/libraries/${lib.id}/genres`)
+      .get<{ name: string; label?: string; items: number }[]>(`/api/v1/libraries/${lib.id}/genres`)
       .then(setGenres)
       .catch(() => undefined);
   }, [lib.id]);
@@ -367,10 +371,10 @@ export function MusicLibrary({ lib, view, genre }: { lib: Library; view: View; g
         </span>
         <span className="spacer" />
         <button className="primary small" onClick={() => void playAll(true)} disabled={lib.counts.tracks === 0}>
-          Shuffle all
+          {t("Shuffle all")}
         </button>
       </div>
-      <nav className="tabs" aria-label="Music">
+      <nav className="tabs" aria-label={t("Music")}>
         {(["albums", "artists", "tracks"] as View[]).map((v) => (
           <a
             key={v}
@@ -382,25 +386,25 @@ export function MusicLibrary({ lib, view, genre }: { lib: Library; view: View; g
               go(v);
             }}
           >
-            {v === "albums" ? "Albums" : v === "artists" ? "Artists" : "Songs"}
+            {v === "albums" ? t("Albums") : v === "artists" ? t("Artists") : t("Songs")}
           </a>
         ))}
         <span className="spacer" />
         {(genres.length > 0 || genre) && (
           <label className="sort">
-            <span className="muted small">Genre</span>
+            <span className="muted small">{t("Genre")}</span>
             <select value={genre} onChange={(e) => go(view, e.target.value)}>
-              <option value="">All</option>
+              <option value="">{t("All")}</option>
               {genres.map((g) => (
                 <option key={g.name} value={g.name}>
-                  {g.name} ({g.items})
+                  {g.label || g.name} ({g.items})
                 </option>
               ))}
             </select>
           </label>
         )}
         <label className="sort">
-          <span className="muted small">Sort</span>
+          <span className="muted small">{t("Sort")}</span>
           <select
             value={sort}
             onChange={(e) => {
@@ -408,18 +412,18 @@ export function MusicLibrary({ lib, view, genre }: { lib: Library; view: View; g
               setSort(e.target.value);
             }}
           >
-            <option value="title">Name</option>
-            <option value="added">Recently added</option>
-            {view !== "artists" && <option value="year">Year</option>}
-            <option value="played">Recently played</option>
+            <option value="title">{t("Name")}</option>
+            <option value="added">{t("Recently added")}</option>
+            {view !== "artists" && <option value="year">{t("Year")}</option>}
+            <option value="played">{t("Recently played")}</option>
           </select>
         </label>
       </nav>
       <Alert>{error}</Alert>
       {!loaded ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : shown === 0 ? (
-        <p className="muted">Nothing here yet. If the library was just added, its first scan is still running.</p>
+        <p className="muted">{t("Nothing here yet. If the library was just added, its first scan is still running.")}</p>
       ) : view === "tracks" ? (
         <TrackTable tracks={tracks!} onChange={setTracks} />
       ) : (
@@ -427,7 +431,7 @@ export function MusicLibrary({ lib, view, genre }: { lib: Library; view: View; g
       )}
       {loaded && shown < total && (
         <div className="actions center-row">
-          <button onClick={() => load(shown)}>Show more</button>
+          <button onClick={() => load(shown)}>{t("Show more")}</button>
         </div>
       )}
     </>
@@ -442,7 +446,7 @@ export function AdminTools({ item, onChanged }: { item: ItemDetail; onChanged: (
   async function refresh() {
     try {
       await api.post(`/api/v1/admin/items/${item.id}/refresh`);
-      setNote("Fetching metadata. The page updates when it is done.");
+      setNote(t("Fetching metadata. The page updates when it is done."));
     } catch (e) {
       setNote(errText(e));
     }
@@ -450,13 +454,13 @@ export function AdminTools({ item, onChanged }: { item: ItemDetail; onChanged: (
   return (
     <>
       <button className="small" onClick={() => setDialog("edit")}>
-        Edit
+        {t("Edit")}
       </button>
       <button className="small" onClick={() => setDialog("art")}>
-        Artwork
+        {t("Artwork")}
       </button>
       <button className="small" onClick={() => void refresh()}>
-        Refresh metadata
+        {t("Refresh metadata")}
       </button>
       {note && <span className="muted small">{note}</span>}
       {dialog === "edit" && <EditDialog item={item} onClose={() => setDialog(null)} onSaved={onChanged} />}
@@ -483,7 +487,7 @@ export function MusicItem({ item, isAdmin, reload }: { item: ItemDetail; isAdmin
   useEffect(loadTracks, [loadTracks]);
 
   const totalMs = useMemo(() => (tracks ?? []).reduce((s, t) => s + (t.runtimeMs ?? 0), 0), [tracks]);
-  if (item.kind === "track") return <p className="muted">Loading…</p>;
+  if (item.kind === "track") return <p className="muted">{t("Loading…")}</p>;
   const isAlbum = item.kind === "album";
 
   async function flipFav() {
@@ -502,7 +506,7 @@ export function MusicItem({ item, isAdmin, reload }: { item: ItemDetail; isAdmin
       <div className={isAlbum ? "detail music" : "detail music artist"}>
         <Poster title={item.title} imageId={item.posterId} square />
         <div className="detail-body">
-          <div className="muted small upper">{isAlbum ? "Album" : "Artist"}</div>
+          <div className="muted small upper">{isAlbum ? t("Album") : t("Artist")}</div>
           <h1>{item.title}</h1>
           <div className="muted">
             {isAlbum && item.artist && (
@@ -525,16 +529,16 @@ export function MusicItem({ item, isAdmin, reload }: { item: ItemDetail; isAdmin
           {item.overview && <p className="overview">{item.overview}</p>}
           <div className="actions">
             <button className="primary" disabled={!tracks?.length} onClick={() => tracks && playTracks(tracks)}>
-              <PlayIcon weight="fill" aria-hidden /> Play
+              <PlayIcon weight="fill" aria-hidden /> {t("Play")}
             </button>
             <button disabled={!tracks?.length} onClick={() => tracks && playTracks(tracks, 0, true)}>
-              Shuffle
+              {t("Shuffle")}
             </button>
             <button disabled={!tracks?.length} onClick={() => tracks && addToQueue(tracks)}>
-              Add to queue
+              {t("Add to queue")}
             </button>
-            <button onClick={() => setAdding(true)}>Add to playlist…</button>
-            <button className={fav ? "fav on" : "fav"} aria-pressed={fav} onClick={() => void flipFav()} title="Favourite">
+            {features().playlists && <button onClick={() => setAdding(true)}>{t("Add to playlist…")}</button>}
+            <button className={fav ? "fav on" : "fav"} aria-pressed={fav} onClick={() => void flipFav()} title={t("Favourite")}>
               <HeartIcon weight={fav ? "fill" : "bold"} aria-hidden />
             </button>
           </div>
@@ -548,15 +552,15 @@ export function MusicItem({ item, isAdmin, reload }: { item: ItemDetail; isAdmin
       <Alert>{error}</Alert>
       {!isAlbum && item.children && item.children.length > 0 && (
         <section className="row">
-          <h2>Albums</h2>
+          <h2>{t("Albums")}</h2>
           <AlbumGrid cards={item.children} />
         </section>
       )}
       {tracks === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : (
         <section>
-          {!isAlbum && <h2>Songs</h2>}
+          {!isAlbum && <h2>{t("Songs")}</h2>}
           <TrackTable tracks={tracks} album={isAlbum} onChange={setTracks} />
         </section>
       )}
@@ -589,20 +593,20 @@ export function PlaylistsPage() {
   return (
     <>
       <div className="page-head">
-        <h1>Playlists</h1>
+        <h1>{t("Playlists")}</h1>
         <span className="spacer" />
         <form className="inline-form" onSubmit={create}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New playlist" aria-label="New playlist name" maxLength={200} />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("New playlist")} aria-label={t("New playlist name")} maxLength={200} />
           <button className="primary" disabled={!name.trim()}>
-            Make playlist
+            {t("Make playlist")}
           </button>
         </form>
       </div>
       <Alert>{error}</Alert>
       {lists === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : lists.length === 0 ? (
-        <p className="muted">No playlists yet. Make one here, or add songs to one from an album.</p>
+        <p className="muted">{t("No playlists yet. Make one here, or add songs to one from an album.")}</p>
       ) : (
         <div className="grid">
           {lists.map((p) => (
@@ -645,7 +649,7 @@ export function PlaylistPage({ id }: { id: string }) {
   };
 
   if (error && !p) return <Alert>{error}</Alert>;
-  if (!p) return <p className="muted">Loading…</p>;
+  if (!p) return <p className="muted">{t("Loading…")}</p>;
   const tracks = p.tracks ?? [];
 
   function move(from: number, to: number) {
@@ -655,7 +659,7 @@ export function PlaylistPage({ id }: { id: string }) {
     void act(() => api.put<Playlist>(`/api/v1/playlists/${id}/order`, { entryIds: ids }));
   }
   async function remove() {
-    if (!confirm(`Delete the playlist ${p!.name}? The songs stay in the library.`)) return;
+    if (!confirm(t("Delete the playlist {name}? The songs stay in the library.", { name: p!.name }))) return;
     try {
       await api.del(`/api/v1/playlists/${id}`);
       navigate("/playlists", true);
@@ -669,7 +673,7 @@ export function PlaylistPage({ id }: { id: string }) {
       <div className="detail music">
         <PlaylistCover ids={p.posterIds} name={p.name} />
         <div className="detail-body">
-          <div className="muted small upper">Playlist</div>
+          <div className="muted small upper">{t("Playlist")}</div>
           {renaming ? (
             <form
               className="inline-form"
@@ -678,12 +682,12 @@ export function PlaylistPage({ id }: { id: string }) {
                 void act(() => api.patch<Playlist>(`/api/v1/playlists/${id}`, { name })).then(() => setRenaming(false));
               }}
             >
-              <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Playlist name" maxLength={200} autoFocus />
+              <input value={name} onChange={(e) => setName(e.target.value)} aria-label={t("Playlist name")} maxLength={200} autoFocus />
               <button className="primary" disabled={!name.trim()}>
-                Save
+                {t("Save")}
               </button>
               <button type="button" onClick={() => setRenaming(false)}>
-                Cancel
+                {t("Cancel")}
               </button>
             </form>
           ) : (
@@ -692,10 +696,10 @@ export function PlaylistPage({ id }: { id: string }) {
           <div className="muted">{songsLine(p.count, p.durationMs)}</div>
           <div className="actions">
             <button className="primary" disabled={!tracks.length} onClick={() => playTracks(tracks)}>
-              <PlayIcon weight="fill" aria-hidden /> Play
+              <PlayIcon weight="fill" aria-hidden /> {t("Play")}
             </button>
             <button disabled={!tracks.length} onClick={() => playTracks(tracks, 0, true)}>
-              Shuffle
+              {t("Shuffle")}
             </button>
             <button
               onClick={() => {
@@ -703,17 +707,17 @@ export function PlaylistPage({ id }: { id: string }) {
                 setRenaming(true);
               }}
             >
-              Rename
+              {t("Rename")}
             </button>
             <button className="danger" onClick={() => void remove()}>
-              Delete
+              {t("Delete")}
             </button>
           </div>
         </div>
       </div>
       <Alert>{error}</Alert>
       {tracks.length === 0 ? (
-        <p className="muted">This playlist is empty. Add songs from an album or the Songs list.</p>
+        <p className="muted">{t("This playlist is empty. Add songs from an album or the Songs list.")}</p>
       ) : (
         <TrackTable
           tracks={tracks}
@@ -731,40 +735,40 @@ export function PlaylistPage({ id }: { id: string }) {
 export function MusicBar() {
   const m = useMusic();
   const [queueOpen, setQueueOpen] = useState(false);
-  const t = current(m);
-  if (!t) return null;
-  const dur = m.durationMs || t.runtimeMs || 0;
+  const track = current(m);
+  if (!track) return null;
+  const dur = m.durationMs || track.runtimeMs || 0;
   return (
-    <div className="music-bar" role="region" aria-label="Music player">
+    <div className="music-bar" role="region" aria-label={t("Music player")}>
       <div className="mb-now">
-        <Poster title={t.albumTitle || t.title} imageId={t.posterId} square />
+        <Poster title={track.albumTitle || track.title} imageId={track.posterId} square />
         <div className="mb-text">
-          <Link to={`/item/${t.albumId}`} className="mb-title">
-            {t.title}
+          <Link to={`/item/${track.albumId}`} className="mb-title">
+            {track.title}
           </Link>
-          <Link to={`/item/${t.artistId}`} className="muted small">
-            {t.artists.join(", ") || t.artistName}
+          <Link to={`/item/${track.artistId}`} className="muted small">
+            {track.artists.join(", ") || track.artistName}
           </Link>
         </div>
       </div>
       <div className="mb-center">
         <div className="mb-controls">
-          <button className={m.shuffle ? "icon-btn on" : "icon-btn"} aria-pressed={m.shuffle} aria-label="Shuffle" title="Shuffle" onClick={() => setShuffle(!m.shuffle)}>
+          <button className={m.shuffle ? "icon-btn on" : "icon-btn"} aria-pressed={m.shuffle} aria-label={t("Shuffle")} title={t("Shuffle")} onClick={() => setShuffle(!m.shuffle)}>
             <ShuffleIcon aria-hidden />
           </button>
-          <button className="icon-btn" aria-label="Previous" title="Previous" onClick={previous}>
+          <button className="icon-btn" aria-label={t("Previous")} title={t("Previous")} onClick={previous}>
             <SkipBackIcon weight="fill" aria-hidden />
           </button>
-          <button className="icon-btn big" aria-label={m.playing ? "Pause" : "Play"} onClick={toggle}>
+          <button className="icon-btn big" aria-label={m.playing ? t("Pause") : t("Play")} onClick={toggle}>
             {m.buffering && m.playing ? <CircleNotchIcon className="spin" aria-hidden /> : m.playing ? <PauseIcon weight="fill" aria-hidden /> : <PlayIcon weight="fill" aria-hidden />}
           </button>
-          <button className="icon-btn" aria-label="Next" title="Next" onClick={next}>
+          <button className="icon-btn" aria-label={t("Next")} title={t("Next")} onClick={next}>
             <SkipForwardIcon weight="fill" aria-hidden />
           </button>
           <button
             className={m.repeat !== "off" ? "icon-btn on" : "icon-btn"}
-            aria-label={`Repeat: ${m.repeat}`}
-            title={m.repeat === "one" ? "Repeat this song" : m.repeat === "all" ? "Repeat the queue" : "Repeat off"}
+            aria-label={m.repeat === "one" ? t("Repeat: one") : m.repeat === "all" ? t("Repeat: all") : t("Repeat: off")}
+            title={m.repeat === "one" ? t("Repeat this song") : m.repeat === "all" ? t("Repeat the queue") : t("Repeat off")}
             onClick={cycleRepeat}
           >
             {m.repeat === "one" ? <RepeatOnceIcon aria-hidden /> : <RepeatIcon aria-hidden />}
@@ -778,8 +782,8 @@ export function MusicBar() {
             max={Math.max(1, dur)}
             step={1000}
             value={Math.min(m.positionMs, dur)}
-            aria-label="Position"
-            aria-valuetext={`${clock(m.positionMs)} of ${clock(dur)}`}
+            aria-label={t("Position")}
+            aria-valuetext={t("{position} of {duration}", { position: clock(m.positionMs), duration: clock(dur) })}
             onChange={(e) => seek(Number(e.target.value))}
           />
           <span className="muted small">{dur ? clock(dur) : ""}</span>
@@ -792,8 +796,8 @@ export function MusicBar() {
       </div>
       <div className="mb-right">
         {m.converted && (
-          <span className="muted small" title="This browser cannot play the file as it is, so the server converts it">
-            converted
+          <span className="muted small" title={t("This browser cannot play the file as it is, so the server converts it")}>
+            {t("converted")}
           </span>
         )}
         <input
@@ -803,23 +807,23 @@ export function MusicBar() {
           max={1}
           step={0.05}
           value={m.volume}
-          aria-label="Volume"
+          aria-label={t("Volume")}
           onChange={(e) => setVolume(Number(e.target.value))}
         />
-        <button className={queueOpen ? "icon-btn on" : "icon-btn"} aria-expanded={queueOpen} aria-label="Queue" title="Queue" onClick={() => setQueueOpen(!queueOpen)}>
+        <button className={queueOpen ? "icon-btn on" : "icon-btn"} aria-expanded={queueOpen} aria-label={t("Queue")} title={t("Queue")} onClick={() => setQueueOpen(!queueOpen)}>
           <QueueIcon aria-hidden />
         </button>
       </div>
       {queueOpen && (
-        <div className="queue panel" role="dialog" aria-label="Queue">
+        <div className="queue panel" role="dialog" aria-label={t("Queue")}>
           <div className="panel-head">
-            <h2>Queue</h2>
+            <h2>{t("Queue")}</h2>
             <span className="muted small">{count(m.queue.length, "song")}</span>
             <button className="small" onClick={() => (clearQueue(), setQueueOpen(false))}>
-              Clear
+              {t("Clear")}
             </button>
             <button className="small" onClick={() => setQueueOpen(false)}>
-              Close
+              {t("Close")}
             </button>
           </div>
           <ol className="queue-list">
@@ -829,7 +833,7 @@ export function MusicBar() {
                   <span>{q.title}</span> <span className="muted small">{q.artists.join(", ") || q.artistName}</span>
                 </button>
                 <span className="muted small">{q.runtimeMs ? clock(q.runtimeMs) : ""}</span>
-                <button className="icon-btn" aria-label={`Remove ${q.title} from the queue`} onClick={() => removeAt(i)}>
+                <button className="icon-btn" aria-label={t("Remove {title} from the queue", { title: q.title })} onClick={() => removeAt(i)}>
                   <XIcon aria-hidden />
                 </button>
               </li>

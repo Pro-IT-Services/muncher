@@ -1,0 +1,114 @@
+<!--
+  Muncher's Windows installer (WiX Toolset 5; built by scripts/package-windows.ps1).
+
+  Installs to C:\Program Files\Muncher: muncher.exe and jellyfin-ffmpeg in
+  ffmpeg\, found next to it. Sets up:
+    - the "muncher" Windows service (Muncher Media Server), automatic start, running as LocalSystem, data in C:\ProgramData\Muncher,
+      restarted when it fails;
+    - a firewall rule letting other devices on private and domain networks
+      reach port 8585 (and 8096 for Jellyfin apps, when that is switched on);
+    - a Start menu shortcut that opens the web app.
+  An upgrade replaces the program and keeps the service's data. Uninstalling
+  removes the program, service and firewall rule; C:\ProgramData\Muncher is kept.
+
+  UpgradeCode must never change: it ties every version together for upgrades.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Muncher Media Server"
+           Manufacturer="Pro IT Services"
+           Version="$(Version)"
+           UpgradeCode="5858fd7a-c8d3-4fa1-a67b-076c6da5495a"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Muncher is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Pro-IT-Services/muncher" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Pro-IT-Services/muncher/issues" />
+    <Property Id="ARPPRODUCTICON" Value="muncher_icon" />
+    <Icon Id="muncher_icon" SourceFile="$(IconFile)" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Muncher">
+        <Directory Id="FFMPEGFOLDER" Name="ffmpeg" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="Muncher" Level="1">
+      <Component Directory="INSTALLFOLDER" Id="MuncherExe">
+        <File Id="muncher.exe" Source="$(StageDir)\muncher.exe" KeyPath="yes" />
+
+        <ServiceInstall Id="MuncherService"
+                        Name="muncher"
+                        DisplayName="Muncher Media Server"
+                        Description="Muncher: movies, shows, music, books and photos from your own server."
+                        Type="ownProcess"
+                        Start="auto"
+                        Account="LocalSystem"
+                        ErrorControl="normal"
+                        Arguments="serve --data-dir &quot;[CommonAppDataFolder]Muncher&quot;"
+                        Vital="yes">
+          <util:ServiceConfig FirstFailureActionType="restart"
+                              SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart"
+                              RestartServiceDelayInSeconds="10"
+                              ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="MuncherServiceControl" Name="muncher"
+                        Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+
+        <fw:FirewallException Id="MuncherWeb_private" Name="Muncher Media Server (private networks)"
+                              Description="Lets phones, TVs and other computers reach Muncher."
+                              Port="8585" Protocol="tcp" Profile="private" Scope="any" />
+        <fw:FirewallException Id="MuncherJellyfin_private" Name="Muncher Media Server, Jellyfin apps (private networks)"
+                              Description="Lets Jellyfin apps reach Muncher, when that is switched on."
+                              Port="8096" Protocol="tcp" Profile="private" Scope="any" />
+        <fw:FirewallException Id="MuncherWeb_domain" Name="Muncher Media Server (domain networks)"
+                              Description="Lets phones, TVs and other computers reach Muncher."
+                              Port="8585" Protocol="tcp" Profile="domain" Scope="any" />
+        <fw:FirewallException Id="MuncherJellyfin_domain" Name="Muncher Media Server, Jellyfin apps (domain networks)"
+                              Description="Lets Jellyfin apps reach Muncher, when that is switched on."
+                              Port="8096" Protocol="tcp" Profile="domain" Scope="any" />
+      </Component>
+
+      <!-- One file per component, so each gets a stable generated GUID. -->
+      <Component Directory="INSTALLFOLDER">
+        <File Id="muncher.ico" Source="$(IconFile)" KeyPath="yes" />
+      </Component>
+      <Component Directory="FFMPEGFOLDER">
+        <File Id="ffmpeg.exe" Source="$(StageDir)\ffmpeg\ffmpeg.exe" KeyPath="yes" />
+      </Component>
+      <Component Directory="FFMPEGFOLDER">
+        <File Id="ffprobe.exe" Source="$(StageDir)\ffmpeg\ffprobe.exe" KeyPath="yes" />
+      </Component>
+      <Component Directory="FFMPEGFOLDER">
+        <File Id="COPYING.GPLv3" Source="$(StageDir)\ffmpeg\COPYING.GPLv3" KeyPath="yes" />
+      </Component>
+      <Component Directory="FFMPEGFOLDER">
+        <File Id="NOTICE.txt" Source="$(StageDir)\ffmpeg\NOTICE.txt" KeyPath="yes" />
+      </Component>
+
+      <Component Directory="ProgramMenuFolder" Id="StartMenu">
+        <util:InternetShortcut Id="OpenMuncher" Name="Muncher" Target="http://localhost:8585/"
+                               IconFile="[INSTALLFOLDER]muncher.ico" IconIndex="0" />
+        <RegistryValue Root="HKLM" Key="Software\Muncher" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <!-- After installing, offer to open the web app to finish setting up. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Muncher in the browser to set it up" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="http://localhost:8585/" />
+    <CustomAction Id="OpenWebApp" DllEntry="WixShellExec" Impersonate="yes" BinaryRef="Wix4UtilCA_X64" />
+    <UI>
+      <ui:WixUI xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" Id="WixUI_Minimal" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="OpenWebApp"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+    <WixVariable Id="WixUILicenseRtf" Value="$(LicenseFile)" />
+  </Package>
+</Wix>

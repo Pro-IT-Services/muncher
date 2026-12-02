@@ -442,7 +442,7 @@ func (s *jfServer) jfInstantMix(w http.ResponseWriter, r *http.Request) {
 		// A genre's id or name.
 		name := ""
 		for _, g := range s.genres(c, "") {
-			if genreID(g.Name) == jfID(id) || strings.EqualFold(g.Name, raw) {
+			if genreID(g.Name) == jfID(id) || strings.EqualFold(g.Name, raw) || strings.EqualFold(c.genre(s, g.Name), raw) {
 				name = g.Name
 			}
 		}

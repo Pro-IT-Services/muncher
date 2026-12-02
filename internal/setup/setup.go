@@ -19,6 +19,7 @@ import (
 	"muncher/internal/db/postgres"
 	"muncher/internal/db/sqlite"
 	"muncher/internal/domain"
+	"muncher/internal/lang"
 )
 
 var (
@@ -72,6 +73,10 @@ func (w *Wizard) Status() Status {
 	defer w.mu.Unlock()
 	return Status{NeedsDatabase: w.store == nil || !w.saved, NeedsOwner: !w.done}
 }
+
+// Token is the setup token, for callers that are trusted without typing it
+// (the API lets requests from this computer and the local network through).
+func (w *Wizard) Token() string { return w.token }
 
 // CheckToken verifies the setup token.
 func (w *Wizard) CheckToken(t string) error {
@@ -260,6 +265,9 @@ func (w *Wizard) Complete(ctx context.Context, req CompleteRequest) error {
 		ID: db.NewID(), Username: req.Owner.Username, DisplayName: req.Owner.Username,
 		PasswordHash: hash, Role: domain.RoleOwner, CreatedAt: now,
 	}
+	if req.Metadata != nil && lang.Valid(lang.Of(req.Metadata.Language)) {
+		owner.Language = lang.Of(req.Metadata.Language)
+	}
 	err = w.store.InTx(ctx, func(r db.Repos) error {
 		n, err := r.Users().CountByRole(ctx, domain.RoleOwner)
 		if err != nil {
@@ -270,6 +278,11 @@ func (w *Wizard) Complete(ctx context.Context, req CompleteRequest) error {
 		}
 		if err := r.Users().Create(ctx, owner); err != nil {
 			return err
+		}
+		if owner.Language != "" {
+			if err := r.Users().SetLanguage(ctx, owner.ID, owner.Language); err != nil {
+				return err
+			}
 		}
 		if err := r.Settings().Set(ctx, "setup.completed_at", strconv.FormatInt(db.Millis(now), 10)); err != nil {
 			return err

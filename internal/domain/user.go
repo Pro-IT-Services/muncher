@@ -46,8 +46,11 @@ type User struct {
 	AllLibraries bool
 	MaxAge       *int // oldest minimum age the user may watch; nil is no limit
 	BlockUnrated bool // with an age limit, also hide titles without a rating
-	CreatedAt    time.Time
-	LastLoginAt  *time.Time
+	// Language is the user's language ("sk", "en" …); "" until they choose
+	// one at their first sign-in (the server's default applies meanwhile).
+	Language    string
+	CreatedAt   time.Time
+	LastLoginAt *time.Time
 }
 
 // ErrInvalidUsername is returned by ValidateUsername.

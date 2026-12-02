@@ -4,6 +4,7 @@ import { Alert } from "../components";
 import { useLiveEvent } from "../events";
 import { Grid } from "../media";
 import { count } from "../format";
+import { N_, t } from "../i18n";
 import { navigate } from "../router";
 import { MusicLibrary } from "./Music";
 import { BooksLibrary } from "./Books";
@@ -46,7 +47,7 @@ function VideoLibrary({ id, libraries, genre, view, isAdmin }: { id: string; lib
   const mixed = lib?.kind === "anime" || lib?.kind === "documentary";
   const type = mixed && (view === "movies" || view === "shows") ? view.slice(0, -1) : "";
   const [sort, setSort] = useState<Sort>(() => (localStorage.getItem(`muncher.sort.${id}`) as Sort) ?? "title");
-  const [genres, setGenres] = useState<{ name: string; items: number }[]>([]);
+  const [genres, setGenres] = useState<{ name: string; label?: string; items: number }[]>([]);
   const [items, setItems] = useState<Card[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
@@ -72,7 +73,7 @@ function VideoLibrary({ id, libraries, genre, view, isAdmin }: { id: string; lib
   useEffect(() => load(0), [load]);
   const loadGenres = useCallback(() => {
     api
-      .get<{ name: string; items: number }[]>(`/api/v1/libraries/${id}/genres`)
+      .get<{ name: string; label?: string; items: number }[]>(`/api/v1/libraries/${id}/genres`)
       .then(setGenres)
       .catch(() => undefined);
   }, [id]);
@@ -104,7 +105,7 @@ function VideoLibrary({ id, libraries, genre, view, isAdmin }: { id: string; lib
   return (
     <>
       <div className="page-head">
-        <h1>{lib?.name ?? "Library"}</h1>
+        <h1>{lib?.name ?? t("Library")}</h1>
         <span className="muted">
           {mixed && lib
             ? `${count(lib.counts.movies, "movie")}, ${count(lib.counts.shows, "show")}`
@@ -113,13 +114,13 @@ function VideoLibrary({ id, libraries, genre, view, isAdmin }: { id: string; lib
         <span className="spacer" />
         {(genres.length > 0 || genre) && (
           <label className="sort">
-            <span className="muted small">Genre</span>
+            <span className="muted small">{t("Genre")}</span>
             <select value={genre} onChange={(e) => changeGenre(e.target.value)}>
-              <option value="">All</option>
+              <option value="">{t("All")}</option>
               {genre && !genres.some((g) => g.name === genre) && <option value={genre}>{genre}</option>}
               {genres.map((g) => (
                 <option key={g.name} value={g.name}>
-                  {g.name} ({g.items})
+                  {g.label || g.name} ({g.items})
                 </option>
               ))}
             </select>
@@ -133,25 +134,25 @@ function VideoLibrary({ id, libraries, genre, view, isAdmin }: { id: string; lib
               setSelected(new Set());
             }}
           >
-            {selecting ? "Done" : "Edit several"}
+            {selecting ? t("Done") : t("Edit several")}
           </button>
         )}
         <label className="sort">
-          <span className="muted small">Sort</span>
+          <span className="muted small">{t("Sort")}</span>
           <select value={sort} onChange={(e) => changeSort(e.target.value as Sort)}>
-            <option value="title">Title</option>
-            <option value="added">Recently added</option>
-            <option value="year">Year</option>
-            <option value="rating">Rating</option>
+            <option value="title">{t("Title")}</option>
+            <option value="added">{t("Recently added")}</option>
+            <option value="year">{t("Year")}</option>
+            <option value="rating">{t("Rating")}</option>
           </select>
         </label>
       </div>
       {mixed && (
         <nav className="tabs" aria-label={lib?.name}>
           {[
-            ["", "All"],
-            ["movies", "Movies"],
-            ["shows", "Shows"],
+            ["", N_("All")],
+            ["movies", N_("Movies")],
+            ["shows", N_("Shows")],
           ].map(([v, label]) => (
             <a
               key={v}
@@ -163,17 +164,19 @@ function VideoLibrary({ id, libraries, genre, view, isAdmin }: { id: string; lib
                 go(v);
               }}
             >
-              {label}
+              {t(label)}
             </a>
           ))}
         </nav>
       )}
       <Alert>{error}</Alert>
       {items === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : items.length === 0 ? (
         <p className="muted">
-          {genre ? `No titles with the genre ${genre}.` : "Nothing here yet. If the library was just added, its first scan is still running."}
+          {genre
+            ? t("No titles with the genre {genre}.", { genre })
+            : t("Nothing here yet. If the library was just added, its first scan is still running.")}
         </p>
       ) : (
         <>
@@ -188,12 +191,12 @@ function VideoLibrary({ id, libraries, genre, view, isAdmin }: { id: string; lib
               />
               <div className="actions">
                 <button className="small" onClick={() => setSelected(new Set(items.map((c) => c.id)))}>
-                  Select all {items.length < total ? `${items.length} shown` : ""}
+                  {items.length < total ? t("Select all {n} shown", { n: items.length }) : t("Select all")}
                 </button>
                 <button className="small" onClick={() => setSelected(new Set())}>
-                  Select none
+                  {t("Select none")}
                 </button>
-                <span className="muted small">{selected.size} selected</span>
+                <span className="muted small">{t("{n} selected", { n: selected.size })}</span>
               </div>
               <ul className="list select-list">
                 {items.map((c) => (
@@ -222,7 +225,7 @@ function VideoLibrary({ id, libraries, genre, view, isAdmin }: { id: string; lib
           )}
           {items.length < total && (
             <div className="actions center-row">
-              <button onClick={() => load(items.length)}>Show more</button>
+              <button onClick={() => load(items.length)}>{t("Show more")}</button>
             </div>
           )}
         </>
@@ -257,7 +260,7 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
     if (unlock) body.unlock = ["genres", "contentRating"];
     try {
       const r = await api.post<{ updated: number }>("/api/v1/admin/items/bulk", body);
-      setNote(`${r.updated} title(s) changed.`);
+      setNote(t("{titles} changed.", { titles: count(r.updated, "title") }));
       setAdd("");
       setRemove("");
       setRating("");
@@ -274,19 +277,19 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
     <form className="panel bulk-bar" onSubmit={submit}>
       <div className="inline-form">
         <label>
-          <span className="muted small">Add genres</span> <input value={add} onChange={(e) => setAdd(e.target.value)} placeholder="Classic, Noir" />
+          <span className="muted small">{t("Add genres")}</span> <input value={add} onChange={(e) => setAdd(e.target.value)} placeholder={t("Classic, Noir")} />
         </label>
         <label>
-          <span className="muted small">Remove genres</span> <input value={remove} onChange={(e) => setRemove(e.target.value)} />
+          <span className="muted small">{t("Remove genres")}</span> <input value={remove} onChange={(e) => setRemove(e.target.value)} />
         </label>
         <label>
-          <span className="muted small">Age rating</span> <input value={rating} onChange={(e) => setRating(e.target.value)} size={6} placeholder="PG-13" />
+          <span className="muted small">{t("Age rating")}</span> <input value={rating} onChange={(e) => setRating(e.target.value)} size={6} placeholder="PG-13" />
         </label>
-        <label className="check" title="Let the next metadata refresh replace genres and the age rating again">
-          <input type="checkbox" checked={unlock} onChange={(e) => setUnlock(e.target.checked)} /> Unlock genres and rating
+        <label className="check" title={t("Let the next metadata refresh replace genres and the age rating again")}>
+          <input type="checkbox" checked={unlock} onChange={(e) => setUnlock(e.target.checked)} /> {t("Unlock genres and rating")}
         </label>
         <button className="primary" disabled={busy || ids.length === 0 || nothing}>
-          Change {ids.length} title(s)
+          {t("Change {titles}", { titles: count(ids.length, "title") })}
         </button>
       </div>
       <Alert>{error}</Alert>

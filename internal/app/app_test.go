@@ -26,6 +26,9 @@ type client struct {
 	t    *testing.T
 	base string
 	http *http.Client
+	// remote makes requests look relayed from the internet (a forwarded
+	// header), so the setup token is required as for a stranger.
+	remote bool
 }
 
 func (c *client) do(method, path string, body any, wantStatus int) map[string]any {
@@ -38,6 +41,9 @@ func (c *client) do(method, path string, body any, wantStatus int) map[string]an
 	req, _ := http.NewRequest(method, c.base+path, rd)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.remote {
+		req.Header.Set("X-Forwarded-For", "203.0.113.9")
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -98,6 +104,17 @@ func runSetupFlow(t *testing.T, database map[string]any) {
 		t.Fatalf("setup info does not say which built-in keys exist: %v", info)
 	}
 	c.do("GET", "/api/v1/auth/me", nil, 503)
+	// From this computer no setup token is needed ...
+	if info["needsToken"] != false {
+		t.Fatalf("a local browser is asked for the setup token: %v", info)
+	}
+	c.do("POST", "/api/v1/setup/token", map[string]any{"token": "wrong"}, 204)
+	// ... but through a proxy (possibly from the internet) it is.
+	c.remote = true
+	defer func() { c.remote = false }()
+	if c.do("GET", "/api/v1/system/info", nil, 200)["needsToken"] != true {
+		t.Fatal("a proxied caller is not asked for the setup token")
+	}
 	c.do("POST", "/api/v1/setup/token", map[string]any{"token": "wrong"}, 403)
 	c.do("POST", "/api/v1/setup/token", map[string]any{"token": setupToken}, 204)
 

@@ -44,7 +44,7 @@ var BackupTables = []Table{
 		{"id", ColID}, {"username", ColText}, {"username_norm", ColText}, {"display_name", ColText},
 		{"password_hash", ColText}, {"role", ColText}, {"is_disabled", ColBool},
 		{"max_content_rating", ColText}, {"prefs", ColJSON}, {"created_at", ColInt}, {"last_login_at", ColInt},
-		{"all_libraries", ColBool}, {"max_age", ColInt}, {"block_unrated", ColBool},
+		{"all_libraries", ColBool}, {"max_age", ColInt}, {"block_unrated", ColBool}, {"language", ColText},
 	}},
 	{Name: "devices", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"user_id", ColID}, {"client_device_id", ColText}, {"name", ColText},
@@ -209,6 +209,12 @@ var BackupTables = []Table{
 		{"exposure", ColText}, {"aperture", ColFloat}, {"iso", ColInt}, {"focal_mm", ColFloat},
 		{"latitude", ColFloat}, {"longitude", ColFloat}, {"altitude", ColFloat}, {"city", ColText},
 		{"region", ColText}, {"country", ColText}, {"country_code", ColText}, {"updated_at", ColInt},
+	}},
+	{Name: "item_translations", OrderBy: "item_id, language", Columns: []Column{
+		{"item_id", ColID}, {"language", ColText}, {"title", ColText}, {"overview", ColText}, {"tagline", ColText},
+	}},
+	{Name: "tag_translations", OrderBy: "tag_id, language", Columns: []Column{
+		{"tag_id", ColID}, {"language", ColText}, {"name", ColText},
 	}},
 	// Music.
 	{Name: "playlists", OrderBy: "id", Columns: []Column{

@@ -12,10 +12,13 @@ import {
   UsersIcon,
   WrenchIcon,
   type Icon,
+  ToggleRightIcon,
 } from "@phosphor-icons/react";
 import { api, type Activity, type Library, type MetadataSettings, type User } from "../api";
 import { Alert, Backdrop, Field } from "../components";
+import { LANGUAGES, METADATA_TAGS, languageLabel, t, N_ } from "../i18n";
 import { useLiveEvent } from "../events";
+import { FeaturesPanel } from "./AdminFeatures";
 import { count, relative, when } from "../format";
 import { Backups, Jobs, Tasks } from "./Admin";
 import { History, PlaybackSettings, Streams } from "./AdminPlayback";
@@ -31,15 +34,16 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The Server area's sections, in menu order. Each has its own address,
  *  /admin/<id>; /admin is the overview. */
 const SECTIONS: { id: string; label: string; icon: Icon; about: string }[] = [
-  { id: "overview", label: "Overview", icon: ChartBarIcon, about: "What is playing now, and how the server has been used." },
-  { id: "people", label: "People", icon: UsersIcon, about: "Who can sign in, what they can see, and their devices." },
-  { id: "libraries", label: "Libraries", icon: FolderOpenIcon, about: "The folders Muncher reads and how they are scanned." },
-  { id: "metadata", label: "Metadata", icon: TagIcon, about: "Where titles, artwork, people and ratings come from." },
-  { id: "playback", label: "Playback", icon: PlayCircleIcon, about: "Converting video for devices, downloads and subtitles." },
-  { id: "requests", label: "Requests", icon: TrayArrowDownIcon, about: "What people may ask for, and where approved requests go." },
-  { id: "apps", label: "Apps and casting", icon: DevicesIcon, about: "Jellyfin apps on phones and TVs, and Chromecast." },
-  { id: "maintenance", label: "Maintenance", icon: WrenchIcon, about: "Background tasks, backups and when things run." },
-  { id: "activity", label: "Activity", icon: ClockCounterClockwiseIcon, about: "What has happened on the server, newest first." },
+  { id: "overview", label: N_("Overview"), icon: ChartBarIcon, about: N_("What is playing now, and how the server has been used.") },
+  { id: "people", label: N_("People"), icon: UsersIcon, about: N_("Who can sign in, what they can see, and their devices.") },
+  { id: "libraries", label: N_("Libraries"), icon: FolderOpenIcon, about: N_("The folders Muncher reads and how they are scanned.") },
+  { id: "metadata", label: N_("Metadata"), icon: TagIcon, about: N_("Where titles, artwork, people and ratings come from.") },
+  { id: "playback", label: N_("Playback"), icon: PlayCircleIcon, about: N_("Converting video for devices, downloads and subtitles.") },
+  { id: "requests", label: N_("Requests"), icon: TrayArrowDownIcon, about: N_("What people may ask for, and where approved requests go.") },
+  { id: "apps", label: N_("Apps and casting"), icon: DevicesIcon, about: N_("Jellyfin apps on phones and TVs, and Chromecast.") },
+  { id: "features", label: N_("Features"), icon: ToggleRightIcon, about: N_("Parts of Muncher you can switch off for everyone.") },
+  { id: "maintenance", label: N_("Maintenance"), icon: WrenchIcon, about: N_("Background tasks, backups and when things run.") },
+  { id: "activity", label: N_("Activity"), icon: ClockCounterClockwiseIcon, about: N_("What has happened on the server, newest first.") },
 ];
 
 export const serverSection = (id: string) => (id === "overview" ? "/admin" : `/admin/${id}`);
@@ -83,6 +87,9 @@ export function AdminPage({ me, libraries, section }: { me: User; libraries: Lib
         </>
       );
       break;
+    case "features":
+      body = <FeaturesPanel />;
+      break;
     case "maintenance":
       body = (
         <div className="columns">
@@ -110,8 +117,8 @@ export function AdminPage({ me, libraries, section }: { me: User; libraries: Lib
   }
   return (
     <div className="server">
-      <nav className="server-menu" aria-label="Server" ref={menu}>
-        <span className="server-menu-title">Server</span>
+      <nav className="server-menu" aria-label={t("Server")} ref={menu}>
+        <span className="server-menu-title">{t("Server")}</span>
         {SECTIONS.map((s) => (
           <Link
             key={s.id}
@@ -120,14 +127,14 @@ export function AdminPage({ me, libraries, section }: { me: User; libraries: Lib
             aria-current={s.id === current.id ? "page" : undefined}
           >
             <s.icon aria-hidden />
-            {s.label}
+            {t(s.label)}
           </Link>
         ))}
       </nav>
       <div className="server-body">
         <header className="server-head">
-          <h1>{current.label}</h1>
-          <p className="muted">{current.about}</p>
+          <h1>{t(current.label)}</h1>
+          <p className="muted">{t(current.about)}</p>
         </header>
         <div className="stack">{body}</div>
       </div>
@@ -146,7 +153,7 @@ function Libraries({ libraries }: { libraries: Library[] }) {
     setError("");
     try {
       await api.post(`/api/v1/admin/libraries/${l.id}/scan`);
-      setNote(`Scanning ${l.name}…`);
+      setNote(t("Scanning {name}…", { name: l.name }));
     } catch (e) {
       setError(message(e));
     }
@@ -156,24 +163,32 @@ function Libraries({ libraries }: { libraries: Library[] }) {
     setError("");
     try {
       await api.post(`/api/v1/admin/libraries/${l.id}/refresh-metadata?all=true`);
-      setNote(`Fetching metadata for ${l.name}…`);
+      setNote(t("Fetching metadata for {name}…", { name: l.name }));
     } catch (e) {
       setError(message(e));
     }
   }
 
   async function removeMissing(l: Library) {
-    if (!confirm(`Forget ${count(l.counts.missingFiles, "missing file")} in ${l.name}? Titles left without any file, and their watch history, are removed from the catalogue. Files on disk are not touched.`)) return;
+    if (
+      !confirm(
+        t(
+          "Forget {files} in {library}? Titles left without any file, and their watch history, are removed from the catalogue. Files on disk are not touched.",
+          { files: count(l.counts.missingFiles, "missing file"), library: l.name },
+        ),
+      )
+    )
+      return;
     try {
       const r = await api.post<{ removedItems: number }>(`/api/v1/admin/libraries/${l.id}/remove-missing`);
-      setNote(`Removed ${count(r.removedItems, "title")} from ${l.name}.`);
+      setNote(t("Removed {titles} from {library}.", { titles: count(r.removedItems, "title"), library: l.name }));
     } catch (e) {
       setError(message(e));
     }
   }
 
   async function remove(l: Library) {
-    if (!confirm(`Remove the library "${l.name}"? Its catalogue and watch history are deleted. Files on disk are not touched.`)) return;
+    if (!confirm(t("Remove the library \"{name}\"? Its catalogue and watch history are deleted. Files on disk are not touched.", { name: l.name }))) return;
     try {
       await api.del(`/api/v1/admin/libraries/${l.id}`);
       setEditing(null);
@@ -185,45 +200,45 @@ function Libraries({ libraries }: { libraries: Library[] }) {
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Libraries</h2>
+        <h2>{t("Libraries")}</h2>
         <button className="small primary" onClick={() => setEditing("new")}>
-          Add library
+          {t("Add library")}
         </button>
       </div>
       <Alert>{error}</Alert>
       <Alert kind="info">{note}</Alert>
-      {libraries.length === 0 && <p className="muted">No libraries yet.</p>}
+      {libraries.length === 0 && <p className="muted">{t("No libraries yet.")}</p>}
       <ul className="list">
         {libraries.map((l) => (
           <li key={l.id}>
             <div className="grow">
               <strong>{l.name}</strong>
-              <span className="badge muted-badge">{KIND_LABELS[l.kind]}</span>
+              <span className="badge muted-badge">{t(KIND_LABELS[l.kind])}</span>
               <div className="muted small">
                 {contents(l)}
-                {l.lastScanAt ? ` · scanned ${relative(l.lastScanAt)}` : " · not scanned yet"}
+                {l.lastScanAt ? ` · ${t("scanned {when}", { when: relative(l.lastScanAt) })}` : ` · ${t("not scanned yet")}`}
               </div>
               {l.counts.missingFiles > 0 && (
                 <div className="small error">
-                  {count(l.counts.missingFiles, "file")} missing{" "}
+                  {t("{files} missing", { files: count(l.counts.missingFiles, "file") })}{" · "}
                   <button className="link" onClick={() => void removeMissing(l)}>
-                    forget them
+                    {t("forget them")}
                   </button>
                 </div>
               )}
               <div className="muted small path">{(l.paths ?? []).join(" · ")}</div>
             </div>
             <button className="small" onClick={() => void scan(l)}>
-              Scan
+              {t("Scan")}
             </button>
-            <button className="small" onClick={() => void refreshMetadata(l)} title="Fetch metadata and artwork again for every title">
-              Refresh metadata
+            <button className="small" onClick={() => void refreshMetadata(l)} title={t("Fetch metadata and artwork again for every title")}>
+              {t("Refresh metadata")}
             </button>
-            <button className="small" onClick={() => navigate(`/admin/library/${l.id}`)} title="Rename and organise files, export NFO files and artwork, reports">
-              Manage files
+            <button className="small" onClick={() => navigate(`/admin/library/${l.id}`)} title={t("Rename and organise files, export NFO files and artwork, reports")}>
+              {t("Manage files")}
             </button>
             <button className="small" onClick={() => setEditing(l)}>
-              Edit
+              {t("Edit")}
             </button>
           </li>
         ))}
@@ -240,13 +255,13 @@ function Libraries({ libraries }: { libraries: Library[] }) {
 }
 
 const KIND_LABELS: Record<Library["kind"], string> = {
-  movie: "Movies",
-  show: "TV shows",
-  anime: "Anime",
-  documentary: "Documentaries",
-  music: "Music",
-  book: "Books",
-  photo: "Photos",
+  movie: N_("Movies"),
+  show: N_("TV shows"),
+  anime: N_("Anime"),
+  documentary: N_("Documentaries"),
+  music: N_("Music"),
+  book: N_("Books"),
+  photo: N_("Photos"),
 };
 
 /** What a library holds, in a few words, and its number of files. */
@@ -271,13 +286,13 @@ function contents(l: Library): string {
 
 /** The kinds of TV library: they differ in what they hold and where details come from. */
 const SHOW_KINDS: { kind: Library["kind"]; label: string; hint: string }[] = [
-  { kind: "show", label: "Shows", hint: "Series only, with details from TMDb." },
+  { kind: "show", label: N_("Shows"), hint: N_("Series only, with details from TMDb.") },
   {
     kind: "anime",
-    label: "Anime",
-    hint: "Series and films together, with details from AniList. Fansub names like \"[Group] Title - 01.mkv\" work.",
+    label: N_("Anime"),
+    hint: N_("Series and films together, with details from AniList. Fansub names like \"[Group] Title - 01.mkv\" work."),
   },
-  { kind: "documentary", label: "Documentaries", hint: "Documentary films and series together, with details from TMDb." },
+  { kind: "documentary", label: N_("Documentaries"), hint: N_("Documentary films and series together, with details from TMDb.") },
 ];
 
 function LibraryDialog(props: { library: Library | null; onClose: () => void; onDelete?: () => void }) {
@@ -309,39 +324,39 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
 
   return (
     <Backdrop onClose={props.onClose}>
-      <form className="card modal" onSubmit={submit} onClick={(e) => e.stopPropagation()} aria-label="Library">
-        <h2>{l ? `Edit ${l.name}` : "Add a library"}</h2>
-        <Field label="Name">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Movies" autoFocus required />
+      <form className="card modal" onSubmit={submit} onClick={(e) => e.stopPropagation()} aria-label={t("Library")}>
+        <h2>{l ? t("Edit {name}", { name: l.name }) : t("Add a library")}</h2>
+        <Field label={t("Name")}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("Movies")} autoFocus required />
         </Field>
         {!l && (
           <div className="choice">
             <button type="button" className={kind === "movie" ? "choice-item selected" : "choice-item"} onClick={() => setKind("movie")}>
-              <strong>Movies</strong>
-              <span>One movie per file or folder: "Alien (1979)/Alien (1979).mkv"</span>
+              <strong>{t("Movies")}</strong>
+              <span>{t("One movie per file or folder: {example}", { example: '"Alien (1979)/Alien (1979).mkv"' })}</span>
             </button>
             <button type="button" className={tvKind ? "choice-item selected" : "choice-item"} onClick={() => !tvKind && setKind("show")}>
-              <strong>TV shows</strong>
-              <span>A folder per show: "Lost/Season 01/Lost - S01E01.mkv"; anime and documentaries too</span>
+              <strong>{t("TV shows")}</strong>
+              <span>{t("A folder per show: {example}; anime and documentaries too", { example: '"Lost/Season 01/Lost - S01E01.mkv"' })}</span>
             </button>
             <button type="button" className={kind === "music" ? "choice-item selected" : "choice-item"} onClick={() => setKind("music")}>
-              <strong>Music</strong>
-              <span>Filed by the songs' tags; folders like "Artist/Album/01 Song.flac" fill gaps</span>
+              <strong>{t("Music")}</strong>
+              <span>{t("Filed by the songs' tags; folders like \"Artist/Album/01 Song.flac\" fill gaps")}</span>
             </button>
             <button type="button" className={kind === "book" ? "choice-item selected" : "choice-item"} onClick={() => setKind("book")}>
-              <strong>Books</strong>
-              <span>EPUB, PDF and comics (CBZ), and audiobooks: "Author/Book/01.mp3" or one .m4b per book</span>
+              <strong>{t("Books")}</strong>
+              <span>{t("EPUB, PDF and comics (CBZ), and audiobooks: \"Author/Book/01.mp3\" or one .m4b per book")}</span>
             </button>
             <button type="button" className={kind === "photo" ? "choice-item selected" : "choice-item"} onClick={() => setKind("photo")}>
-              <strong>Photos and home videos</strong>
-              <span>Each folder is an album; JPEG, PNG, WebP, GIF, HEIC and camera RAW, and your own videos</span>
+              <strong>{t("Photos and home videos")}</strong>
+              <span>{t("Each folder is an album; JPEG, PNG, WebP, GIF, HEIC and camera RAW, and your own videos")}</span>
             </button>
           </div>
         )}
         {!l && tvKind && (
           <div className="field">
             <span className="field-label" id="show-kind">
-              What kind of shows?
+              {t("What kind of shows?")}
             </span>
             <div className="segmented" role="radiogroup" aria-labelledby="show-kind">
               {SHOW_KINDS.map((k) => (
@@ -353,17 +368,17 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
                   className={kind === k.kind ? "selected" : ""}
                   onClick={() => setKind(k.kind)}
                 >
-                  {k.label}
+                  {t(k.label)}
                 </button>
               ))}
             </div>
-            <span className="field-hint">{SHOW_KINDS.find((k) => k.kind === kind)?.hint}</span>
+            <span className="field-hint">{t(SHOW_KINDS.find((k) => k.kind === kind)?.hint ?? "")}</span>
           </div>
         )}
         {kind === "anime" && (
           <div className="field">
             <span className="field-label" id="anime-titles">
-              Titles
+              {t("Titles")}
             </span>
             <div className="segmented" role="radiogroup" aria-labelledby="anime-titles">
               {(["english", "romaji"] as const).map((v) => (
@@ -375,26 +390,26 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
                   className={animeTitles === v ? "selected" : ""}
                   onClick={() => setAnimeTitles(v)}
                 >
-                  {v === "english" ? "English" : "Romaji"}
+                  {v === "english" ? t("English") : t("Romaji")}
                 </button>
               ))}
             </div>
             <span className="field-hint">
               {animeTitles === "english"
-                ? "\"Frieren: Beyond Journey's End\"; romaji where there is no English title."
-                : "Japanese in Latin letters: \"Sousou no Frieren\"."}
+                ? t("\"Frieren: Beyond Journey's End\"; romaji where there is no English title.")
+                : t("Japanese in Latin letters: \"Sousou no Frieren\".")}
             </span>
           </div>
         )}
         <div className="field">
-          <span className="field-label">Folders</span>
-          {paths.length === 0 && <span className="muted small">No folders yet.</span>}
+          <span className="field-label">{t("Folders")}</span>
+          {paths.length === 0 && <span className="muted small">{t("No folders yet.")}</span>}
           <ul className="list compact">
             {paths.map((p) => (
               <li key={p}>
                 <span className="path">{p}</span>
                 <button type="button" className="small" onClick={() => setPaths(paths.filter((x) => x !== p))}>
-                  Remove
+                  {t("Remove")}
                 </button>
               </li>
             ))}
@@ -410,27 +425,27 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
           ) : (
             <div>
               <button type="button" className="small" onClick={() => setPicking(true)}>
-                Add folder…
+                {t("Add folder…")}
               </button>
             </div>
           )}
           <span className="field-hint">
-            Muncher only reads these folders, unless you make the library managed under Manage files. It never deletes your files.
+            {t("Muncher only reads these folders, unless you make the library managed under Manage files. It never deletes your files.")}
           </span>
         </div>
         <Alert>{error}</Alert>
         <div className="actions">
           {props.onDelete && (
             <button type="button" className="danger" onClick={props.onDelete}>
-              Remove library
+              {t("Remove library")}
             </button>
           )}
           <span className="spacer" />
           <button type="button" onClick={props.onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={busy || paths.length === 0 || !name.trim()}>
-            {l ? "Save" : "Add and scan"}
+            {l ? t("Save") : t("Add and scan")}
           </button>
         </div>
       </form>
@@ -473,10 +488,10 @@ function FolderPicker(props: { onPick: (path: string) => void; onCancel: () => v
               setAt(typed);
             }
           }}
-          aria-label="Folder path"
+          aria-label={t("Folder path")}
         />
         <button type="button" className="small" onClick={() => setAt(typed)}>
-          Go
+          {t("Go")}
         </button>
       </div>
       <Alert>{error}</Alert>
@@ -484,7 +499,7 @@ function FolderPicker(props: { onPick: (path: string) => void; onCancel: () => v
         {list?.parent && (
           <li>
             <button type="button" className="link" onClick={() => setAt(list.parent)}>
-              <ArrowUpIcon aria-hidden /> Up one folder
+              <ArrowUpIcon aria-hidden /> {t("Up one folder")}
             </button>
           </li>
         )}
@@ -495,15 +510,15 @@ function FolderPicker(props: { onPick: (path: string) => void; onCancel: () => v
             </button>
           </li>
         ))}
-        {list && list.dirs.length === 0 && <li className="muted small">No sub-folders.</li>}
+        {list && list.dirs.length === 0 && <li className="muted small">{t("No sub-folders.")}</li>}
       </ul>
       <div className="actions">
         <span className="muted small path grow">{list?.path}</span>
         <button type="button" className="small" onClick={props.onCancel}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button type="button" className="small primary" disabled={!list} onClick={() => list && props.onPick(list.path)}>
-          Use this folder
+          {t("Use this folder")}
         </button>
       </div>
     </div>
@@ -534,7 +549,7 @@ function ActivityLog() {
     <section className="panel">
       <Alert>{error}</Alert>
       {items === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : (
         <ul className="list">
           {items.map((a) => (
@@ -595,12 +610,12 @@ function MetadataPanel() {
     const body: Record<string, string> = {};
     for (const [k, v] of Object.entries(keys)) if (v.trim()) body[k] = v.trim();
     const any = Object.keys(body).length > 0;
-    void save(body, any ? "Accepted. Metadata is being fetched again for every library." : "Saved.");
+    void save(body, any ? t("Accepted. Metadata is being fetched again for every library.") : t("Saved."));
   }
 
   function removeKey(field: string, what: string, consequence: string) {
-    if (!confirm(`Remove the ${what} key? ${consequence}`)) return;
-    void save({ [field]: "" }, `${what} key removed.`);
+    if (!confirm(t("Remove the {service} key? {consequence}", { service: what, consequence }))) return;
+    void save({ [field]: "" }, t("{service} key removed.", { service: what }));
   }
 
   if (!settings) return <Alert>{error}</Alert>;
@@ -615,10 +630,19 @@ function MetadataPanel() {
   ) =>
     fromEnv ? (
       <p className="muted small">
-        The {what} key is set on the server with {env}.
+        {t("The {service} key is set on the server with {variable}.", { service: what, variable: env })}
       </p>
     ) : (
-      <Field label={builtIn ? `Your own ${what} key` : has ? `Replace the ${what} key` : `${what} API key`} hint={hint}>
+      <Field
+        label={
+          builtIn
+            ? t("Your own {service} key", { service: what })
+            : has
+              ? t("Replace the {service} key", { service: what })
+              : t("{service} API key", { service: what })
+        }
+        hint={hint}
+      >
         <input
           type="password"
           value={keys[field]}
@@ -626,7 +650,11 @@ function MetadataPanel() {
           autoComplete="off"
           spellCheck={false}
           placeholder={
-            builtIn ? "Using Muncher's key. Paste yours to use it instead." : has ? "••••••••  (leave empty to keep the current key)" : ""
+            builtIn
+              ? t("Using Muncher's key. Paste yours to use it instead.")
+              : has
+                ? `••••••••  ${t("(leave empty to keep the current key)")}`
+                : ""
           }
         />
       </Field>
@@ -636,38 +664,46 @@ function MetadataPanel() {
   const ownFanart = settings.hasFanartKey && !settings.fanartKeyFromEnv && !settings.fanartIsBuiltIn;
   // What removing an own key leads to: Muncher's key again, or none.
   const afterRemove = (builtIn: boolean, otherwise: string) =>
-    builtIn && settings.useBuiltIn ? "Muncher's built-in key is used again." : otherwise;
+    builtIn && settings.useBuiltIn ? t("Muncher's built-in key is used again.") : otherwise;
   return (
     <section className="panel metadata-panel">
       <div className="panel-head">
-        <h2>Metadata</h2>
+        <h2>{t("Metadata")}</h2>
         <span className="badges">
           {settings.hasKey ? (
-            <span className="badge ok-badge">{settings.tmdbIsBuiltIn ? "TMDb: Muncher's key" : "TMDb connected"}</span>
+            <span className="badge ok-badge">{settings.tmdbIsBuiltIn ? t("TMDb: Muncher's key") : t("TMDb connected")}</span>
           ) : (
-            <span className="badge warn-badge">No TMDb key</span>
+            <span className="badge warn-badge">{t("No TMDb key")}</span>
           )}
           {settings.hasOmdbKey && <span className="badge ok-badge">OMDb</span>}
-          {settings.hasFanartKey && <span className="badge ok-badge">{settings.fanartIsBuiltIn ? "fanart.tv: Muncher's key" : "fanart.tv"}</span>}
+          {settings.hasFanartKey && <span className="badge ok-badge">{settings.fanartIsBuiltIn ? t("fanart.tv: Muncher's key") : "fanart.tv"}</span>}
         </span>
       </div>
       <p className="muted small">
-        Titles, descriptions, cast and artwork come from{" "}
+        {t("Titles, descriptions, cast and artwork come from")}{" "}
         <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">
           TMDb
         </a>
-        , NFO files next to your media, and posters or fanart in the media folders. NFO files and local artwork win over TMDb;
-        fields you edit by hand win over both. Without a key, only the files are used. Requests need a TMDb key too.
+        {t(", NFO files next to your media, and posters or fanart in the media folders.")}{" "}
+        {t("NFO files and local artwork win over TMDb; fields you edit by hand win over both. Without a key, only the files are used. Requests need a TMDb key too.")}
       </p>
+      {(settings.standIns?.length ?? 0) > 0 && (
+        <Alert kind="info">
+          {t(
+            "This server uses stand-ins, not the real services, for {services}. Keys are not checked by the real services and real titles will not match. To use the real services, start the server without these variables.",
+            { services: settings.standIns!.join(", ") },
+          )}
+        </Alert>
+      )}
       {builtInAvailable && (
         <div className="setting-row">
           <div>
-            <strong>Use Muncher&apos;s keys</strong>
+            <strong>{t("Use Muncher's keys")}</strong>
             <div className="muted small">
-              For TMDb and fanart.tv when you have not added a key of your own. Turn off to use only your own keys.
+              {t("For TMDb and fanart.tv when you have not added a key of your own. Turn off to use only your own keys.")}
             </div>
           </div>
-          <label className="switch" title={settings.useBuiltIn ? "Turn off" : "Turn on"}>
+          <label className="switch" title={settings.useBuiltIn ? t("Turn off") : t("Turn on")}>
             <input
               type="checkbox"
               checked={settings.useBuiltIn}
@@ -675,21 +711,31 @@ function MetadataPanel() {
               onChange={(e) =>
                 void save(
                   { useBuiltIn: e.target.checked },
-                  e.target.checked ? "Muncher's keys are used where you have none." : "Only your own keys are used now.",
+                  e.target.checked ? t("Muncher's keys are used where you have none.") : t("Only your own keys are used now."),
                 )
               }
             />
             <span aria-hidden />
-            <span className="sr-only">Use Muncher&apos;s keys</span>
+            <span className="sr-only">{t("Use Muncher's keys")}</span>
           </label>
         </div>
       )}
       <form onSubmit={submit}>
         <div className="grid2">
-          <Field label="Language" hint="For titles and descriptions, e.g. en-US, sk-SK, de-DE">
-            <input value={language} onChange={(e) => setLanguage(e.target.value)} required pattern="[a-z]{2}(-[A-Z]{2})?" />
+          <Field
+            label={t("Default language")}
+            hint={t("For new users, and the language titles and descriptions are kept in first. Each user can choose their own.")}
+          >
+            <select value={language} onChange={(e) => setLanguage(e.target.value)} required>
+              {!Object.values(METADATA_TAGS).includes(language) && <option value={language}>{language}</option>}
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={METADATA_TAGS[l.code]} lang={l.code}>
+                  {languageLabel(l)}
+                </option>
+              ))}
+            </select>
           </Field>
-          <Field label="Country" hint="For age ratings and release dates, e.g. US, SK, DE">
+          <Field label={t("Country")} hint={t("For age ratings and release dates, e.g. US, SK, DE")}>
             <input value={country} onChange={(e) => setCountry(e.target.value.toUpperCase())} required pattern="[A-Za-z]{2}" maxLength={2} />
           </Field>
         </div>
@@ -700,8 +746,9 @@ function MetadataPanel() {
           settings.keyFromEnv,
           "MUNCHER_TMDB_KEY",
           <>
-            Free for personal use: create an account at themoviedb.org, then Settings → API. Paste the API key or the read access
-            token. It is checked with TMDb, stored encrypted and never shown again.
+            {t(
+              "Free for personal use: create an account at themoviedb.org, then Settings → API. Paste the API key or the read access token. It is checked with TMDb, stored encrypted and never shown again.",
+            )}
           </>,
           settings.tmdbIsBuiltIn,
         )}
@@ -713,11 +760,11 @@ function MetadataPanel() {
             settings.omdbKeyFromEnv,
             "MUNCHER_OMDB_KEY",
             <>
-              Optional: IMDb, Rotten Tomatoes and Metacritic scores. Get a free key at{" "}
+              {t("Optional: IMDb, Rotten Tomatoes and Metacritic scores. Get a free key at")}{" "}
               <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener noreferrer">
                 omdbapi.com
               </a>{" "}
-              (1000 requests a day; answers are kept for days).
+              {t("(1000 requests a day; answers are kept for days).")}
             </>,
           )}
           {keyField(
@@ -727,11 +774,11 @@ function MetadataPanel() {
             settings.fanartKeyFromEnv,
             "MUNCHER_FANART_KEY",
             <>
-              Optional: logos, banners and landscape art. Get a project key from your{" "}
+              {t("Optional: logos, banners and landscape art. Get a project key from your")}{" "}
               <a href="https://fanart.tv/get-an-api-key/" target="_blank" rel="noopener noreferrer">
-                fanart.tv account
+                {t("fanart.tv account")}
               </a>
-              . Shows need TheTVDB ids, which TMDb usually knows.
+              {t(". Shows need TheTVDB ids, which TMDb usually knows.")}
             </>,
             settings.fanartIsBuiltIn,
           )}
@@ -740,7 +787,7 @@ function MetadataPanel() {
         <Alert kind="ok">{note}</Alert>
         <div className="actions">
           <button type="submit" className="primary" disabled={busy}>
-            {busy ? "Checking…" : "Save"}
+            {busy ? t("Checking…") : t("Save")}
           </button>
           {ownTMDb && (
             <button
@@ -753,17 +800,17 @@ function MetadataPanel() {
                   "TMDb",
                   afterRemove(
                     settings.builtInTmdb,
-                    "Titles keep their current metadata; new titles only get what their files and NFO files say.",
+                    t("Titles keep their current metadata; new titles only get what their files and NFO files say."),
                   ),
                 )
               }
             >
-              Remove my TMDb key
+              {t("Remove my TMDb key")}
             </button>
           )}
           {settings.hasOmdbKey && !settings.omdbKeyFromEnv && (
-            <button type="button" className="danger" disabled={busy} onClick={() => removeKey("omdbKey", "OMDb", "Scores already fetched stay until the next refresh.")}>
-              Remove OMDb key
+            <button type="button" className="danger" disabled={busy} onClick={() => removeKey("omdbKey", "OMDb", t("Scores already fetched stay until the next refresh."))}>
+              {t("Remove OMDb key")}
             </button>
           )}
           {ownFanart && (
@@ -772,16 +819,16 @@ function MetadataPanel() {
               className="danger"
               disabled={busy}
               onClick={() =>
-                removeKey("fanartKey", "fanart.tv", afterRemove(settings.builtInFanart, "Its artwork disappears with each title's next refresh."))
+                removeKey("fanartKey", "fanart.tv", afterRemove(settings.builtInFanart, t("Its artwork disappears with each title's next refresh.")))
               }
             >
-              Remove my fanart.tv key
+              {t("Remove my fanart.tv key")}
             </button>
           )}
         </div>
       </form>
       <p className="muted small attribution">
-        This product uses the TMDb API but is not endorsed or certified by TMDb. Ratings from OMDb, artwork from fanart.tv.
+        This product uses the TMDb API but is not endorsed or certified by TMDb. {t("Ratings from OMDb, artwork from fanart.tv.")}
       </p>
     </section>
   );
