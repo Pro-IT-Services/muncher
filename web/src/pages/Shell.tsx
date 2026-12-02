@@ -18,6 +18,8 @@ import { RequestsPage } from "./Requests";
 import { IssuePage, IssuesPage } from "./Issues";
 import { MusicBar, PlaylistPage, PlaylistsPage } from "./Music";
 import { initMusic, resetMusic, useMusic } from "../music";
+import { BookBar, Reader } from "./Books";
+import { initBook, resetBook, useBook } from "../audiobook";
 
 export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => void; onUserChanged: () => void }) {
   const { user } = props;
@@ -29,8 +31,20 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   const requests = !!limits?.enabled;
   const discover = requests && !!limits?.canRequest;
   useEffect(() => initMusic(user.id), [user.id]);
+  useEffect(() => void initBook(user.id), [user.id]);
   const music = useMusic();
+  const book = useBook();
+  // One player bar at a time: the one last started.
+  const [lastAudio, setLastAudio] = useState<"music" | "book">("music");
+  useEffect(() => {
+    const on = (e: Event) => setLastAudio((e as CustomEvent).detail === "book" ? "book" : "music");
+    window.addEventListener("muncher:audio", on);
+    return () => window.removeEventListener("muncher:audio", on);
+  }, []);
+  const showBook = !!book.book && (lastAudio === "book" || music.index < 0);
+  const showMusic = music.index >= 0 && !showBook;
   const hasMusic = libraries.some((l) => l.kind === "music");
+  const hasBooks = libraries.some((l) => l.kind === "book");
 
   const loadLibraries = useCallback(() => {
     api.get<Library[]>("/api/v1/libraries").then(setLibraries).catch(() => undefined);
@@ -42,6 +56,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   async function signOut() {
     closeEvents();
     resetMusic();
+    resetBook();
     await api.post("/api/v1/auth/logout").catch(() => undefined);
     navigate("/", true);
     props.onSignedOut();
@@ -50,6 +65,8 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   // The player takes the whole window.
   const play = match("/play/:id", path);
   if (play) return <Player itemId={play.id} />;
+  const read = match("/read/:id", path);
+  if (read) return <Reader key={read.id} fileId={read.id} />;
 
   let page;
   let m: Record<string, string> | null;
@@ -85,7 +102,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   else page = <Home libraries={libraries} isAdmin={isAdmin} />;
 
   return (
-    <div className={music.index >= 0 ? "shell with-player" : "shell"}>
+    <div className={showMusic || showBook ? "shell with-player" : "shell"}>
       <header className="topbar">
         <Link to="/" className="plain">
           <Logo size={28} />
@@ -134,13 +151,15 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
         <button onClick={() => void signOut()}>Sign out</button>
       </header>
       <main className="content">{page}</main>
-      <MusicBar />
+      {showMusic && <MusicBar />}
+      {showBook && <BookBar />}
       <footer className="muted footnote">
         Muncher {props.info.version} · Metadata and artwork from{" "}
         <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">
           TMDb
         </a>
         . This product uses the TMDb API but is not endorsed or certified by TMDb.
+        {hasBooks && " Book details come from the books themselves."}
         {hasMusic && (
           <>
             {" "}

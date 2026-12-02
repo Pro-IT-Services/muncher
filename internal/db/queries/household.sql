@@ -35,6 +35,6 @@ UPDATE items SET content_age = sqlc.narg(content_age) WHERE id = sqlc.arg(id);
 -- name: ListItemsAddedSince :many
 -- New movies and episodes of a library, for "new on the server" notifications.
 SELECT id, kind, title, show_id, index_number, parent_index_number FROM items
-WHERE library_id = sqlc.arg(library_id) AND added_at >= sqlc.arg(since) AND kind IN ('movie', 'episode')
+WHERE library_id = sqlc.arg(library_id) AND added_at >= sqlc.arg(since) AND kind IN ('movie', 'episode', 'audiobook', 'book')
   AND available = TRUE
 ORDER BY added_at, id;

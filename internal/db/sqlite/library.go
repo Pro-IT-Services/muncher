@@ -637,7 +637,7 @@ func (x userDataRepo) Get(ctx context.Context, userID, itemID string) (*domain.U
 	return &domain.UserItemData{
 		UserID: d.UserID, ItemID: d.ItemID, Played: d.Played != 0, PlayCount: int(d.PlayCount),
 		PositionMs: d.PositionMs, LastPlayedAt: tptr(d.LastPlayedAt), Favorite: d.IsFavorite != 0,
-		UpdatedAt: db.FromMillis(d.UpdatedAt),
+		UpdatedAt: db.FromMillis(d.UpdatedAt), Locator: d.Locator,
 	}, nil
 }
 
@@ -645,7 +645,7 @@ func (x userDataRepo) Upsert(ctx context.Context, d *domain.UserItemData) error 
 	return mapErr(x.w.UpsertUserItemData(ctx, gen.UpsertUserItemDataParams{
 		UserID: d.UserID, ItemID: d.ItemID, Played: b2i(d.Played), PlayCount: int64(d.PlayCount),
 		PositionMs: d.PositionMs, LastPlayedAt: nms(d.LastPlayedAt), IsFavorite: b2i(d.Favorite),
-		UpdatedAt: db.Millis(d.UpdatedAt),
+		UpdatedAt: db.Millis(d.UpdatedAt), Locator: d.Locator,
 	}))
 }
 

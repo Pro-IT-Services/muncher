@@ -178,6 +178,8 @@ function startTrack(index: number, startMs = 0, play = true) {
 }
 
 async function playAudio() {
+  window.dispatchEvent(new CustomEvent("muncher:audio", { detail: "music" }));
+  musicSession();
   try {
     await audio.play();
   } catch (e) {
@@ -383,7 +385,14 @@ function updateSession(t: Track) {
   });
 }
 
-if ("mediaSession" in navigator) {
+// An audiobook starting pauses the music.
+window.addEventListener("muncher:audio", (e) => {
+  if ((e as CustomEvent).detail !== "music" && !audio.paused) audio.pause();
+});
+
+/** Points the system's media controls at the music player. */
+function musicSession() {
+  if (!("mediaSession" in navigator)) return;
   const ms = navigator.mediaSession;
   const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
     ["play", () => toggle()],
@@ -395,6 +404,14 @@ if ("mediaSession" in navigator) {
   for (const [action, h] of handlers) {
     try {
       ms.setActionHandler(action, h);
+    } catch {
+      // not supported by this browser
+    }
+  }
+  // An audiobook's 30-second skips do not apply to songs.
+  for (const action of ["seekbackward", "seekforward"] as MediaSessionAction[]) {
+    try {
+      ms.setActionHandler(action, null);
     } catch {
       // not supported by this browser
     }

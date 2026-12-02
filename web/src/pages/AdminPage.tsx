@@ -190,6 +190,10 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
               <strong>Music</strong>
               <span>Filed by the songs' tags; folders like "Artist/Album/01 Song.flac" fill gaps</span>
             </button>
+            <button type="button" className={kind === "book" ? "choice-item selected" : "choice-item"} onClick={() => setKind("book")}>
+              <strong>Books</strong>
+              <span>EPUB, PDF and comics (CBZ), and audiobooks: "Author/Book/01.mp3" or one .m4b per book</span>
+            </button>
           </div>
         )}
         <div className="field">

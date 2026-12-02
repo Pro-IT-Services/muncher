@@ -47,7 +47,7 @@ func (b *itemQuery) build(q domain.ItemQuery) (where, order string) {
 		}
 	}
 	if q.TopLevel {
-		w = append(w, "i.kind IN ('movie', 'show', 'artist')")
+		w = append(w, "i.kind IN ('movie', 'show', 'artist', 'audiobook', 'book')")
 	}
 	if len(q.Kinds) > 0 {
 		ks := make([]string, len(q.Kinds))

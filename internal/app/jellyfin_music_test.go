@@ -150,3 +150,62 @@ func TestJellyfinMusic(t *testing.T) {
 		t.Fatalf("web tracks: %d %s", r2.StatusCode, body)
 	}
 }
+
+// TestJellyfinBooks: books and audiobooks through the compatible API.
+func TestJellyfinBooks(t *testing.T) {
+	testmedia.Require(t)
+	t.Setenv("MUNCHER_JELLYFIN_LISTEN", "127.0.0.1:0")
+	t.Setenv("MUNCHER_TMDB_KEY", "")
+	owner, _, stop := setUp(t)
+	defer stop()
+	base := "http://" + owner.do("GET", "/api/v1/admin/settings/jellyfin", nil, 200)["address"].(string)
+	media := t.TempDir()
+	tags := map[string]string{"album": "Project Hail Mary", "album_artist": "Andy Weir"}
+	testmedia.MakeAudio(t, filepath.Join(media, "Andy Weir", "Project Hail Mary", "01.mp3"), testmedia.AudioOptions{Seconds: 2, Tags: tags})
+	testmedia.MakeAudio(t, filepath.Join(media, "Andy Weir", "Project Hail Mary", "02.mp3"), testmedia.AudioOptions{Seconds: 2, Hz: 330, Tags: tags})
+	testmedia.MakeAudio(t, filepath.Join(media, "Andy Weir", "The Martian.m4b"), testmedia.AudioOptions{Seconds: 3, Hz: 500,
+		Tags: map[string]string{"album": "The Martian", "artist": "Andy Weir"}, Chapters: []string{"Sol 6", "Sol 7"}})
+	zipFile(t, filepath.Join(media, "Ursula K. Le Guin", "Earthsea.epub"), [][2]string{
+		{"META-INF/container.xml", `<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>`},
+		{"b.opf", `<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>A Wizard of Earthsea</dc:title>
+<dc:creator>Ursula K. Le Guin</dc:creator></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="a"/></spine></package>`}, {"a.xhtml", "<html/>"}})
+	owner.do("POST", "/api/v1/admin/libraries", map[string]any{"name": "Books", "kind": "book", "paths": []string{media}}, 201)
+	waitIdle(t, owner)
+
+	app := &jfClient{t: t, base: base, app: "Jellyfin Web", device: "Browser", deviceID: "web-1"}
+	auth := app.do("POST", "/Users/AuthenticateByName", map[string]any{"Username": "owner", "Pw": "a good long phrase"}, 200)
+	app.token = auth["AccessToken"].(string)
+	views := byName(app.list("/UserViews"))
+	if views["Books"]["CollectionType"] != "books" {
+		t.Fatalf("views: %v", views)
+	}
+	items := byName(app.list("/Items?ParentId=" + views["Books"]["Id"].(string) + "&Recursive=true&IncludeItemTypes=AudioBook,Book&Fields=People"))
+	phm, ws := items["Project Hail Mary"], items["A Wizard of Earthsea"]
+	if phm["Type"] != "AudioBook" || phm["MediaType"] != "Audio" || ws["Type"] != "Book" || ws["MediaType"] != "Book" || len(items) != 3 {
+		t.Fatalf("books: %v", items)
+	}
+	// One part: as it is. Several parts: one converted stream as long as the book.
+	martian := app.do("GET", "/Items/"+items["The Martian"]["Id"].(string), nil, 200)
+	if chs, _ := martian["Chapters"].([]any); len(chs) != 2 {
+		t.Fatalf("m4b chapters: %v", martian["Chapters"])
+	}
+	pi := app.do("POST", "/Items/"+phm["Id"].(string)+"/PlaybackInfo", map[string]any{}, 200)
+	src := pi["MediaSources"].([]any)[0].(map[string]any)
+	if src["SupportsDirectPlay"] != false || src["RunTimeTicks"].(float64) < 39_000_000 || src["TranscodingUrl"] == nil {
+		t.Fatalf("multi-part playback info: %v", src)
+	}
+	resp, b := app.raw("GET", "/Audio/"+phm["Id"].(string)+"/universal?Container=mp3&TranscodingContainer=mp3&AudioCodec=mp3", nil, nil)
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "audio/mpeg" || len(b) < 30_000 {
+		t.Fatalf("joined stream: %d %s %d bytes", resp.StatusCode, resp.Header.Get("Content-Type"), len(b))
+	}
+	app.do("POST", "/Sessions/Playing/Progress", map[string]any{"ItemId": phm["Id"], "PositionTicks": 39_900_000}, 204)
+	if ud := app.do("GET", "/Items/"+phm["Id"].(string), nil, 200)["UserData"].(map[string]any); ud["Played"] != true {
+		t.Fatalf("audiobook position: %v", ud)
+	}
+	// Books download as they are.
+	resp, b = app.raw("GET", "/Items/"+ws["Id"].(string)+"/Download", nil, nil)
+	if resp.StatusCode != 200 || !strings.HasPrefix(string(b), "PK") {
+		t.Fatalf("book download: %d", resp.StatusCode)
+	}
+}

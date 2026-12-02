@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -441,7 +442,7 @@ func (s *server) itemDetail(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		out["userData"] = map[string]any{"played": ud.Played, "playCount": ud.PlayCount, "positionMs": ud.PositionMs,
-			"lastPlayedAt": ud.LastPlayedAt, "favorite": ud.Favorite}
+			"lastPlayedAt": ud.LastPlayedAt, "favorite": ud.Favorite, "locator": json.RawMessage(nonEmptyJSON(ud.Locator))}
 	case errors.Is(err, db.ErrNotFound):
 		out["userData"] = map[string]any{"played": false, "playCount": 0, "positionMs": 0, "favorite": false}
 	default:

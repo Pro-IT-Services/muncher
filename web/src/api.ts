@@ -101,7 +101,7 @@ export type BackupFile = { name: string; kind: string; size: number; createdAt: 
 export type Library = {
   id: string;
   name: string;
-  kind: "movie" | "show" | "music";
+  kind: "movie" | "show" | "music" | "book";
   paths?: string[];
   lastScanAt?: string;
   counts: {
@@ -118,7 +118,7 @@ export type Library = {
 
 export type Card = {
   id: string;
-  kind: "movie" | "show" | "season" | "episode" | "artist" | "album" | "track";
+  kind: "movie" | "show" | "season" | "episode" | "artist" | "album" | "track" | "audiobook" | "book";
   title: string;
   year?: number;
   indexNumber?: number;
@@ -259,7 +259,14 @@ export type ItemDetail = {
   artist?: { id: string; title: string };
   album?: { id: string; title: string; year?: number };
   artists?: string[];
-  userData: { played: boolean; playCount: number; positionMs: number; lastPlayedAt?: string; favorite?: boolean };
+  userData: {
+    played: boolean;
+    playCount: number;
+    positionMs: number;
+    lastPlayedAt?: string;
+    favorite?: boolean;
+    locator?: Record<string, number> | null;
+  };
   versions?: Version[];
   children?: Card[];
   nextUp?: Card;
@@ -320,6 +327,30 @@ export type Playlist = {
   updatedAt: string;
   posterIds: string[];
   tracks?: Track[];
+};
+
+/** An audiobook as one timeline over its files. */
+export type Audiobook = {
+  id: string;
+  title: string;
+  durationMs: number;
+  positionMs: number;
+  finished: boolean;
+  parts: { fileId: string; startMs: number; durationMs: number; container: string; codec: string }[];
+  chapters: { title: string; startMs: number }[];
+};
+
+/** What the reader needs to show a book file. */
+export type ReadInfo = {
+  itemId: string;
+  title: string;
+  format: "epub" | "cbz" | "pdf";
+  base: string;
+  spine?: string[];
+  toc?: { title: string; href: string; level: number }[];
+  pages?: number;
+  locator: { spine?: number; scroll?: number; page?: number } | null;
+  finished: boolean;
 };
 
 export type DatabaseConfig =

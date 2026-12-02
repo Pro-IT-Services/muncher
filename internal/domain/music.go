@@ -22,5 +22,13 @@ type PlaylistEntry struct {
 	AddedAt    time.Time
 }
 
+// CollectionCount is a collection (a book series) with its available titles.
+type CollectionCount struct {
+	ID       string
+	Title    string
+	Items    int64
+	PosterID string // the first title's cover
+}
+
 // MaxPlaylistEntries keeps a playlist to a size every client copes with.
 const MaxPlaylistEntries = 10000

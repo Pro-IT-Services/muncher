@@ -439,7 +439,7 @@ export function MusicLibrary({ lib, view, genre }: { lib: Library; view: View; g
 
 // ── album and artist pages ───────────────────────────────────────────────
 
-function AdminTools({ item, onChanged }: { item: ItemDetail; onChanged: () => void }) {
+export function AdminTools({ item, onChanged }: { item: ItemDetail; onChanged: () => void }) {
   const [dialog, setDialog] = useState<"edit" | "art" | null>(null);
   const [note, setNote] = useState("");
   async function refresh() {

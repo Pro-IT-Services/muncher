@@ -181,7 +181,7 @@ func (s *jfServer) jfAudio(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if it.Kind != domain.ItemTrack {
+	if it.Kind != domain.ItemTrack && it.Kind != domain.ItemAudiobook {
 		jfError(w, http.StatusNotFound, "Not found")
 		return
 	}
@@ -193,6 +193,16 @@ func (s *jfServer) jfAudio(w http.ResponseWriter, r *http.Request) {
 	}
 	src := sources[0]
 	codec, container := jfQuery(r, "AudioCodec"), jfQuery(r, "TranscodingContainer")
+	// An audiobook in several files is always one converted stream.
+	paths, err := s.partPaths(r, src)
+	if err != nil {
+		jfError(w, http.StatusNotFound, "Not found")
+		return
+	}
+	if len(paths) > 1 {
+		s.jfConvert(w, r, paths, codec, container)
+		return
+	}
 	if universal {
 		if audioDirectOK(r, src) {
 			s.jfStream(w, r)
@@ -213,11 +223,34 @@ func (s *jfServer) jfAudio(w http.ResponseWriter, r *http.Request) {
 		}
 		container = ext
 	}
-	path, _, err := s.safeFile(r, src.file.ID)
+	s.jfConvert(w, r, paths, codec, container)
+}
+
+// partPaths lists a source's files in order, checked to be inside the library.
+func (s *jfServer) partPaths(r *http.Request, src *jfMediaSource) ([]string, error) {
+	files, err := s.Store.Media().ListFilesByVersion(r.Context(), src.version.ID)
 	if err != nil {
-		jfError(w, http.StatusNotFound, "Not found")
-		return
+		return nil, err
 	}
+	var out []string
+	for _, f := range files {
+		if f.MissingSince != nil {
+			continue
+		}
+		p, _, err := s.safeFile(r, f.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return nil, db.ErrNotFound
+	}
+	return out, nil
+}
+
+// jfConvert streams files converted as the app asks.
+func (s *jfServer) jfConvert(w http.ResponseWriter, r *http.Request, paths []string, codec, container string) {
 	format := pickAudioFormat(codec, container)
 	kbps := 192
 	if format == "opus" {
@@ -235,7 +268,7 @@ func (s *jfServer) jfAudio(w http.ResponseWriter, r *http.Request) {
 	}
 	kbps = max(64, min(kbps, audioFormats[format].maxKbps))
 	startMs := ticksToMs(int64(jfQueryInt(r, "StartTimeTicks", 0)))
-	if err := s.convertAudio(w, r, path, format, kbps, startMs); err != nil {
+	if err := s.convertAudio(w, r, paths, format, kbps, startMs); err != nil {
 		jfError(w, http.StatusServiceUnavailable, err.Error())
 	}
 }
@@ -272,6 +305,13 @@ func (s *jfServer) audioPlaybackInfo(w http.ResponseWriter, r *http.Request, it 
 	token := parseJFAuth(r).Token
 	for _, src := range sources {
 		direct := p.maxRate == 0 || src.file.Bitrate == nil || *src.file.Bitrate <= p.maxRate || !src.SupportsTranscoding
+		if n, err := s.Store.Media().CountFilesInVersion(r.Context(), src.version.ID); err == nil && n > 1 {
+			direct = false // several files: only as one converted stream
+			if it.RuntimeMs != nil {
+				t := msToTicks(*it.RuntimeMs)
+				src.RunTimeTicks = &t
+			}
+		}
 		src.SupportsDirectPlay, src.SupportsDirectStream = direct, direct
 		q := url.Values{"MediaSourceId": {src.ID}, "PlaySessionId": {p.id}, "api_key": {token}}
 		if direct {
@@ -772,4 +812,18 @@ func (s *jfServer) jfDeleteItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// bookChapters lists an audiobook's chapters on the whole book's timeline.
+func (s *jfServer) bookChapters(c *jfCtx, it *domain.Item) []any {
+	_, chapters, _, err := s.audiobookParts(c.ctx, it)
+	if err != nil || len(chapters) < 2 {
+		return nil
+	}
+	out := make([]any, len(chapters))
+	for i, ch := range chapters {
+		out[i] = map[string]any{"StartPositionTicks": msToTicks(ch.StartMs), "Name": ch.Title,
+			"ImageDateModified": "0001-01-01T00:00:00.0000000Z"}
+	}
+	return out
 }

@@ -11,8 +11,8 @@ import (
 )
 
 const copyUserItemData = `-- name: CopyUserItemData :exec
-INSERT INTO user_item_data (user_id, item_id, played, play_count, position_ms, last_played_at, is_favorite, updated_at)
-SELECT d.user_id, ?1, d.played, d.play_count, d.position_ms, d.last_played_at, d.is_favorite, d.updated_at
+INSERT INTO user_item_data (user_id, item_id, played, play_count, position_ms, last_played_at, is_favorite, updated_at, locator)
+SELECT d.user_id, ?1, d.played, d.play_count, d.position_ms, d.last_played_at, d.is_favorite, d.updated_at, d.locator
 FROM user_item_data d WHERE d.item_id = ?2
 ON CONFLICT (user_id, item_id) DO NOTHING
 `
@@ -30,7 +30,7 @@ func (q *Queries) CopyUserItemData(ctx context.Context, arg CopyUserItemDataPara
 }
 
 const getUserItemData = `-- name: GetUserItemData :one
-SELECT user_id, item_id, played, play_count, position_ms, last_played_at, is_favorite, updated_at FROM user_item_data WHERE user_id = ?1 AND item_id = ?2
+SELECT user_id, item_id, played, play_count, position_ms, last_played_at, is_favorite, updated_at, locator FROM user_item_data WHERE user_id = ?1 AND item_id = ?2
 `
 
 type GetUserItemDataParams struct {
@@ -50,17 +50,19 @@ func (q *Queries) GetUserItemData(ctx context.Context, arg GetUserItemDataParams
 		&i.LastPlayedAt,
 		&i.IsFavorite,
 		&i.UpdatedAt,
+		&i.Locator,
 	)
 	return i, err
 }
 
 const upsertUserItemData = `-- name: UpsertUserItemData :exec
-INSERT INTO user_item_data (user_id, item_id, played, play_count, position_ms, last_played_at, is_favorite, updated_at)
+INSERT INTO user_item_data (user_id, item_id, played, play_count, position_ms, last_played_at, is_favorite, updated_at, locator)
 VALUES (?1, ?2, ?3, ?4, ?5,
-        ?6, ?7, ?8)
+        ?6, ?7, ?8, ?9)
 ON CONFLICT (user_id, item_id) DO UPDATE
 SET played = excluded.played, play_count = excluded.play_count, position_ms = excluded.position_ms,
-    last_played_at = excluded.last_played_at, is_favorite = excluded.is_favorite, updated_at = excluded.updated_at
+    last_played_at = excluded.last_played_at, is_favorite = excluded.is_favorite, updated_at = excluded.updated_at,
+    locator = excluded.locator
 `
 
 type UpsertUserItemDataParams struct {
@@ -72,6 +74,7 @@ type UpsertUserItemDataParams struct {
 	LastPlayedAt sql.NullInt64
 	IsFavorite   int64
 	UpdatedAt    int64
+	Locator      string
 }
 
 func (q *Queries) UpsertUserItemData(ctx context.Context, arg UpsertUserItemDataParams) error {
@@ -84,6 +87,7 @@ func (q *Queries) UpsertUserItemData(ctx context.Context, arg UpsertUserItemData
 		arg.LastPlayedAt,
 		arg.IsFavorite,
 		arg.UpdatedAt,
+		arg.Locator,
 	)
 	return err
 }

@@ -454,7 +454,7 @@ paths:
               required: [name, kind, paths]
               properties:
                 name: { type: string }
-                kind: { type: string, enum: [movie, show, music] }
+                kind: { type: string, enum: [movie, show, music, book] }
                 paths: { type: array, items: { type: string }, minItems: 1 }
       responses:
         "201":
@@ -2507,6 +2507,129 @@ paths:
               schema: { $ref: "#/components/schemas/Playlist" }
         "422": { $ref: "#/components/responses/Error" }
 
+  /api/v1/libraries/{id}/books/{view}:
+    get:
+      summary: A book library's books and audiobooks, or its authors, narrators or series
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: view, in: path, required: true, schema: { type: string, enum: [all, books, audiobooks, authors, narrators, series] } }
+        - { name: sort, in: query, schema: { type: string, enum: [title, added, year, played] } }
+        - { name: genre, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string, enum: [reading, finished] } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 500 } }
+        - { name: offset, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: Cards, or people or series with counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items: { type: array, items: {} }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/audiobook:
+    get:
+      summary: An audiobook as one timeline - its parts end to end, its chapters, and where the user is
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Parts and chapters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  title: { type: string }
+                  durationMs: { type: integer }
+                  positionMs: { type: integer }
+                  finished: { type: boolean }
+                  parts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        fileId: { type: string }
+                        startMs: { type: integer }
+                        durationMs: { type: integer }
+                        container: { type: string }
+                        codec: { type: string }
+                  chapters:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title: { type: string }
+                        startMs: { type: integer }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/reading:
+    put:
+      summary: Save where the user is in a book, and whether they finished it
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                locator: { description: "Any small JSON value the reader chooses, e.g. {\"spine\": 3} or {\"page\": 12}" }
+                finished: { type: boolean }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  finished: { type: boolean }
+                  locator: {}
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/files/{id}/read:
+    post:
+      summary: Open a book file for reading - its pages' address (valid 12 hours), chapters or page count, and where the user was
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: What the reader needs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  itemId: { type: string }
+                  title: { type: string }
+                  format: { type: string, enum: [epub, cbz, pdf] }
+                  base: { type: string, description: "Pages are under this address: EPUB entries by their path, comic pages as page/N, a PDF as file" }
+                  spine: { type: array, items: { type: string } }
+                  toc: { type: array, items: { type: object } }
+                  pages: { type: integer }
+                  locator: {}
+                  finished: { type: boolean }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/read/{token}/{rest...}:
+    get:
+      summary: A page of a book being read (no sign-in; the token opens one file for its reader, for 12 hours)
+      security: []
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: rest, in: path, required: true, schema: { type: string } }
+        - { name: theme, in: query, schema: { type: string, enum: [dark, light, sepia] } }
+        - { name: size, in: query, schema: { type: integer }, description: Text size in percent }
+      responses:
+        "200": { description: The page, picture or file, sandboxed }
+        "404": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -3209,7 +3332,7 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [movie, show, music] }
+        kind: { type: string, enum: [movie, show, music, book] }
         paths: { type: array, items: { type: string }, description: Admins only }
         lastScanAt: { type: string, format: date-time }
         counts:
@@ -3228,7 +3351,7 @@ components:
       type: object
       properties:
         id: { type: string }
-        kind: { type: string, enum: [movie, show, season, episode, artist, album, track] }
+        kind: { type: string, enum: [movie, show, season, episode, artist, album, track, audiobook, book] }
         title: { type: string }
         year: { type: integer }
         indexNumber: { type: integer }

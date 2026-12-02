@@ -489,7 +489,7 @@ func (s *jfServer) jfPlaybackInfo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if it.Kind == domain.ItemTrack {
+	if it.Kind == domain.ItemTrack || it.Kind == domain.ItemAudiobook {
 		s.audioPlaybackInfo(w, r, it)
 		return
 	}

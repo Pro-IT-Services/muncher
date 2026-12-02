@@ -14,11 +14,12 @@ func ContentAge(rating string) *int {
 	return nil
 }
 
-// ItemContentAge is the age stored for an item: music without a rating is
-// for everyone, so age limits that block unrated titles do not hide it.
+// ItemContentAge is the age stored for an item: music and books without a
+// rating are for everyone, so age limits that block unrated titles do not
+// hide them.
 func ItemContentAge(kind domain.ItemKind, rating string) *int {
 	age := ContentAge(rating)
-	if age == nil && kind.Music() {
+	if age == nil && (kind.Music() || kind.Book()) {
 		zero := 0
 		return &zero
 	}

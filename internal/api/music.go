@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -343,7 +344,7 @@ func (s *server) audioStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	startMs, _ := strconv.ParseInt(q.Get("startMs"), 10, 64)
-	switch err := s.convertAudio(w, r, path, name, kbps, startMs); {
+	switch err := s.convertAudio(w, r, []string{path}, name, kbps, startMs); {
 	case errors.Is(err, errNoFFmpeg):
 		writeError(w, http.StatusServiceUnavailable, "no_ffmpeg", "converting needs FFmpeg on the server")
 	case errors.Is(err, errAudioBusy):
@@ -356,9 +357,10 @@ var (
 	errAudioBusy = errors.New("too many songs are being converted")
 )
 
-// convertAudio streams a file converted to one of audioFormats. It returns
-// an error, without answering, only when it cannot start.
-func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, path, name string, kbps int, startMs int64) error {
+// convertAudio streams files, one after the other, converted to one of
+// audioFormats (an audiobook's parts become one stream). It returns an
+// error, without answering, only when it cannot start.
+func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, paths []string, name string, kbps int, startMs int64) error {
 	f := audioFormats[name]
 	if s.Playback == nil || s.Playback.FFmpeg == "" {
 		return errNoFFmpeg
@@ -373,8 +375,33 @@ func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, path, name
 	if startMs > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(float64(startMs)/1000, 'f', 3, 64))
 	}
-	// "file:" keeps a path that looks like an option or a protocol a path.
-	args = append(args, "-i", "file:"+path, "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1",
+	if len(paths) == 1 {
+		// "file:" keeps a path that looks like an option or a protocol a path.
+		args = append(args, "-i", "file:"+paths[0])
+	} else {
+		// FFmpeg's concat list: one quoted path per line.
+		list, err := os.CreateTemp("", "muncher-parts-*.txt")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(list.Name())
+		var b strings.Builder
+		b.WriteString("ffconcat version 1.0\n")
+		for _, p := range paths {
+			if strings.ContainsAny(p, "\r\n") {
+				list.Close()
+				return errors.New("a part's name cannot be listed")
+			}
+			b.WriteString("file '" + strings.ReplaceAll(p, "'", `'\''`) + "'\n")
+		}
+		if _, err := list.WriteString(b.String()); err != nil {
+			list.Close()
+			return err
+		}
+		list.Close()
+		args = append(args, "-f", "concat", "-safe", "0", "-i", "file:"+list.Name())
+	}
+	args = append(args, "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1",
 		"-c:a", f.codec, "-b:a", strconv.Itoa(kbps)+"k", "-f", f.muxer, "pipe:1")
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Hour)
 	defer cancel()
@@ -386,7 +413,7 @@ func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, path, name
 	h.Set("X-Content-Type-Options", "nosniff")
 	cmd.Stdout = flushWriter{w}
 	if err := cmd.Run(); err != nil && ctx.Err() == nil {
-		s.Log.Warn("audio conversion", "file", path, "err", err)
+		s.Log.Warn("audio conversion", "file", paths[0], "err", err)
 	}
 	return nil
 }

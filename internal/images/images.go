@@ -7,6 +7,7 @@
 package images
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +24,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"muncher/internal/books"
 	"muncher/internal/db"
 	"muncher/internal/domain"
 )
@@ -55,6 +57,13 @@ func (c *Cache) File(ctx context.Context, img *domain.Image) (string, error) {
 		if st, err := os.Stat(img.Path); err == nil && st.Mode().IsRegular() {
 			return img.Path, nil
 		}
+	}
+	if fileID, ok := strings.CutPrefix(img.URL, "bookcover:"); ok {
+		v, err, _ := c.group.Do(img.URL, func() (any, error) { return c.bookCover(ctx, img, fileID) })
+		if err != nil {
+			return "", err
+		}
+		return v.(string), nil
 	}
 	if fileID, ok := strings.CutPrefix(img.URL, "embedded:"); ok {
 		v, err, _ := c.group.Do(img.URL, func() (any, error) { return c.embedded(ctx, img, fileID) })
@@ -222,6 +231,75 @@ func (c *Cache) embedded(ctx context.Context, img *domain.Image, fileID string) 
 		return "", errors.New("embedded picture is not an image")
 	}
 	if err := os.Rename(tmp, final); err != nil {
+		return "", err
+	}
+	if err := c.Store.Metadata().SetImagePath(ctx, img.ID, final); err != nil {
+		return "", err
+	}
+	return final, nil
+}
+
+// bookCover takes an EPUB's cover or a comic's first page out of the
+// archive and keeps it in the cache.
+func (c *Cache) bookCover(ctx context.Context, img *domain.Image, fileID string) (string, error) {
+	f, err := c.Store.Media().GetFile(ctx, fileID)
+	if err != nil {
+		return "", err
+	}
+	if f.MissingSince != nil {
+		return "", db.ErrNotFound
+	}
+	sum := sha256.Sum256([]byte("book:" + f.ID + ":" + f.ContentHash))
+	name := hex.EncodeToString(sum[:])
+	dir := filepath.Join(c.Dir, "embedded", name[:2])
+	final := filepath.Join(dir, name)
+	if st, err := os.Stat(final); err == nil && st.Mode().IsRegular() {
+		_ = c.Store.Metadata().SetImagePath(ctx, img.ID, final)
+		return final, nil
+	}
+	zr, err := zip.OpenReader(f.Path)
+	if err != nil {
+		return "", err
+	}
+	defer zr.Close()
+	entry := ""
+	switch books.Format(f.Path) {
+	case "epub":
+		if e, err := books.OpenEPUB(&zr.Reader); err == nil {
+			entry = e.Cover
+		}
+	case "cbz":
+		if cm, err := books.OpenComic(&zr.Reader); err == nil {
+			entry = cm.Pages[0]
+		}
+	}
+	zf := books.Find(&zr.Reader, entry)
+	if entry == "" || zf == nil {
+		return "", db.ErrNotFound
+	}
+	data, err := books.ReadEntry(zf, MaxBytes)
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(http.DetectContentType(data), "image/") {
+		return "", errors.New("book cover is not an image")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, ".b-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp.Name(), final); err != nil {
 		return "", err
 	}
 	if err := c.Store.Metadata().SetImagePath(ctx, img.ID, final); err != nil {

@@ -115,3 +115,62 @@ func testMusic(t *testing.T, s db.Store) {
 		t.Fatalf("deleting a gone playlist: %v", err)
 	}
 }
+
+// testBooks: book kinds come from the kind tables (unknown kinds are
+// refused), books credit authors and narrators, and a reader's place is kept.
+func testBooks(t *testing.T, s db.Store) {
+	c := ctx()
+	lib := newLibrary(t, s, domain.LibraryBooks, "/books")
+	if err := s.Libraries().Insert(c, &domain.Library{ID: db.NewID(), Name: "x", Kind: "nonsense", CreatedAt: db.Now(), UpdatedAt: db.Now()}); err == nil {
+		t.Fatal("a library of an unknown kind was stored")
+	}
+	book := newItem(lib, domain.ItemBook, "book:a:b", "Book", "", "")
+	audio := newItem(lib, domain.ItemAudiobook, "audiobook:a:b", "Audio", "", "")
+	must(t, s.Items().Insert(c, book))
+	must(t, s.Items().Insert(c, audio))
+	if err := s.Items().Insert(c, newItem(lib, "nonsense", "x", "X", "", "")); err == nil {
+		t.Fatal("an item of an unknown kind was stored")
+	}
+	p, err := s.Metadata().UpsertPerson(c, &domain.Person{Name: "Ursula K. Le Guin"})
+	must(t, err)
+	n, err := s.Metadata().UpsertPerson(c, &domain.Person{Name: "A Narrator"})
+	must(t, err)
+	must(t, s.Metadata().SetItemCredits(c, audio.ID, []domain.Credit{{PersonID: p.ID, Role: "author"}, {PersonID: n.ID, Role: "narrator"}}))
+	addFile(t, s, lib, audio, "/books/a/1.mp3", "h1")
+	must(t, s.Items().RefreshAvailability(c, lib.ID))
+	admin := newUser("librarian", domain.RoleAdmin)
+	must(t, s.Users().Create(c, admin))
+	authors, err := s.Metadata().LibraryPeople(c, admin.ID, lib.ID, "author")
+	must(t, err)
+	if len(authors) != 1 || authors[0].Name != "Ursula K. Le Guin" || authors[0].Credits != 1 {
+		t.Fatalf("authors: %+v", authors)
+	}
+	col, err := s.Metadata().UpsertCollection(c, &domain.Collection{LibraryID: lib.ID, Title: "Earthsea", TmdbID: "series:earthsea"})
+	must(t, err)
+	must(t, s.Metadata().SetItemCollections(c, audio.ID, []string{col.ID}))
+	series, err := s.Metadata().LibraryCollections(c, admin.ID, lib.ID)
+	must(t, err)
+	if len(series) != 1 || series[0].Title != "Earthsea" || series[0].Items != 1 {
+		t.Fatalf("series: %+v", series)
+	}
+	// A book rated above a child's limit shows neither its author nor its series.
+	kid := newUser("bookkid", domain.RoleChild)
+	age := 7
+	kid.MaxAge = &age
+	must(t, s.Users().Create(c, kid))
+	must(t, s.Metadata().SetContentAge(c, audio.ID, &[]int{16}[0]))
+	if got, _ := s.Metadata().LibraryPeople(c, kid.ID, lib.ID, "author"); len(got) != 0 {
+		t.Fatalf("authors of a book a child may not see: %+v", got)
+	}
+	if got, _ := s.Metadata().LibraryCollections(c, kid.ID, lib.ID); len(got) != 0 {
+		t.Fatalf("series of a book a child may not see: %+v", got)
+	}
+	u := newUser("reader", domain.RoleUser)
+	must(t, s.Users().Create(c, u))
+	must(t, s.UserData().Upsert(c, &domain.UserItemData{UserID: u.ID, ItemID: book.ID, Locator: `{"spine":3}`, UpdatedAt: db.Now()}))
+	d, err := s.UserData().Get(c, u.ID, book.ID)
+	must(t, err)
+	if d.Locator != `{"spine":3}` && d.Locator != `{"spine": 3}` {
+		t.Fatalf("locator: %q", d.Locator)
+	}
+}

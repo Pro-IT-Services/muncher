@@ -126,6 +126,7 @@ type jfItemDto struct {
 var jfTypes = map[domain.ItemKind]string{
 	domain.ItemMovie: "Movie", domain.ItemShow: "Series", domain.ItemSeason: "Season", domain.ItemEpisode: "Episode",
 	domain.ItemArtist: "MusicArtist", domain.ItemAlbum: "MusicAlbum", domain.ItemTrack: "Audio",
+	domain.ItemAudiobook: "AudioBook", domain.ItemBook: "Book",
 }
 
 // jfKinds turns IncludeItemTypes into item kinds; ok is false when only
@@ -153,6 +154,10 @@ func jfKinds(types []string) (kinds []domain.ItemKind, ok bool) {
 			kinds = append(kinds, domain.ItemAlbum)
 		case "audio":
 			kinds = append(kinds, domain.ItemTrack)
+		case "audiobook":
+			kinds = append(kinds, domain.ItemAudiobook)
+		case "book":
+			kinds = append(kinds, domain.ItemBook)
 		}
 	}
 	return kinds, len(kinds) > 0
@@ -277,8 +282,10 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 	switch it.Kind {
 	case domain.ItemMovie, domain.ItemEpisode:
 		d.MediaType, d.VideoType = "Video", "VideoFile"
-	case domain.ItemTrack:
+	case domain.ItemTrack, domain.ItemAudiobook:
 		d.MediaType = "Audio"
+	case domain.ItemBook:
+		d.MediaType = "Book"
 	default:
 		d.IsFolder = true
 	}
@@ -419,6 +426,9 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 			}
 		}
 	}
+	if full && it.Kind == domain.ItemAudiobook {
+		d.Chapters = s.bookChapters(c, it)
+	}
 	if full && it.Kind.HasFiles() {
 		srcs, err := s.mediaSources(c.ctx, it, nil)
 		if err == nil && len(srcs) > 0 {
@@ -469,6 +479,10 @@ func jfPersonType(role string) string {
 		return "GuestStar"
 	case "creator":
 		return "Creator"
+	case "author":
+		return "Author"
+	case "narrator":
+		return "Actor" // Jellyfin has no narrators; apps show them with the cast
 	}
 	return "Actor"
 }
@@ -530,6 +544,8 @@ func (s *jfServer) viewDto(l *domain.Library) *jfItemDto {
 		ct = "tvshows"
 	case domain.LibraryMusic:
 		ct = "music"
+	case domain.LibraryBooks:
+		ct = "books"
 	}
 	return &jfItemDto{Name: l.Name, ServerID: s.serverID, ID: jfID(l.ID), Etag: jfID(l.ID)[:16], DateCreated: jfTime(l.CreatedAt),
 		SortName: strings.ToLower(l.Name), ProviderIds: map[string]string{}, IsFolder: true, Type: "CollectionFolder",

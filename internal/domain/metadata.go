@@ -18,7 +18,8 @@ const (
 	ProviderMusicBrainzGroup    = "musicbrainz_group"    // release group id
 	ProviderMusicBrainzAlbumArt = "musicbrainz_albumart" // album artist id
 	ProviderCoverArt            = "coverart"             // Cover Art Archive images
-	ProviderEmbedded            = "embedded"             // cover art inside an audio file
+	ProviderEmbedded            = "embedded"             // cover art inside an audio file or book
+	ProviderISBN                = "isbn"                 // books
 )
 
 // Match states.

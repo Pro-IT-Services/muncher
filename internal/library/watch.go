@@ -75,7 +75,7 @@ func ReportProgress(ctx context.Context, store db.Store, userID, itemID string, 
 		// Progress on a song changes nothing: plays count when it stops.
 		return loadUserData(ctx, store, userID, itemID)
 	}
-	if !it.Kind.Playable() {
+	if !it.Kind.Playable() && it.Kind != domain.ItemAudiobook {
 		return nil, ErrNotPlayable
 	}
 	dur := durationMs
@@ -90,8 +90,14 @@ func ReportProgress(ctx context.Context, store db.Store, userID, itemID string, 
 			return err
 		}
 		now := db.Now()
+		finished := dur > 0 && float64(positionMs) >= PlayedAt*float64(dur)
+		if it.Kind == domain.ItemAudiobook {
+			// Hours long, with credits at the end: finished in its last two
+			// minutes (or last twentieth, for a short one).
+			finished = dur > 0 && positionMs >= dur-min(2*60_000, dur/20)
+		}
 		switch {
-		case dur > 0 && float64(positionMs) >= PlayedAt*float64(dur):
+		case finished:
 			if !d.Played || d.PositionMs > 0 {
 				d.PlayCount++ // finished (again)
 			}
@@ -102,6 +108,39 @@ func ReportProgress(ctx context.Context, store db.Store, userID, itemID string, 
 			d.PositionMs = positionMs
 		}
 		d.LastPlayedAt, d.UpdatedAt = &now, now
+		out = d
+		return r.UserData().Upsert(ctx, d)
+	})
+	return out, err
+}
+
+// ErrNotReadable is returned for reading progress on something not a book.
+var ErrNotReadable = errors.New("only books are read")
+
+// SaveReading records where a user is in a book (locator, JSON chosen by
+// the reader) and whether they finished it.
+func SaveReading(ctx context.Context, store db.Store, userID, itemID, locator string, finished bool) (*domain.UserItemData, error) {
+	it, err := store.Items().Get(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	if it.Kind != domain.ItemBook {
+		return nil, ErrNotReadable
+	}
+	var out *domain.UserItemData
+	err = store.InTx(ctx, func(r db.Repos) error {
+		d, err := loadUserData(ctx, r, userID, itemID)
+		if err != nil {
+			return err
+		}
+		now := db.Now()
+		if finished && !d.Played {
+			d.PlayCount++
+		}
+		if finished {
+			d.Played = true
+		}
+		d.Locator, d.LastPlayedAt, d.UpdatedAt = locator, &now, now
 		out = d
 		return r.UserData().Upsert(ctx, d)
 	})
