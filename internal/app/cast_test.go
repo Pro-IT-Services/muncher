@@ -109,4 +109,12 @@ func TestCast(t *testing.T) {
 		"allLibraries": false, "libraryIds": []string{}}, 201)
 	bob := signIn(t, owner, "bob", "bobs long passphrase")
 	bob.do("POST", "/api/v1/items/"+clip+"/cast", map[string]any{}, 404)
+
+	// Nor end someone else's cast by stopping its play.
+	mine := owner.do("POST", "/api/v1/items/"+clip+"/cast", map[string]any{}, 200)
+	bob.do("POST", "/api/v1/playback/stop", map[string]any{"playId": mine["playId"]}, 204)
+	if resp, _ = get(mine["url"].(string), nil); resp.StatusCode != 200 {
+		t.Fatalf("another user ended the cast: %d", resp.StatusCode)
+	}
+	owner.do("POST", "/api/v1/playback/stop", map[string]any{"playId": mine["playId"]}, 204)
 }
