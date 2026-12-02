@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <mask id="bite">
-    <rect width="64" height="64" fill="#fff"/>
-    <circle cx="56" cy="8" r="9" fill="#000"/>
-    <circle cx="61" cy="20" r="6" fill="#000"/>
-    <circle cx="44" cy="3" r="6" fill="#000"/>
-  </mask>
-  <rect x="4" y="4" width="56" height="56" rx="14" fill="#f5b83d" mask="url(#bite)"/>
-  <path d="M24 22 L44 32 L24 42 Z" fill="#17120a"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Muncher"><title>Muncher</title><rect width="64" height="64" rx="14" fill="#1a1712"/><rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#352e24" stroke-width="1.5"/><g transform="translate(32 32) scale(0.84) translate(-32 -32)"><mask id="bite" maskUnits="userSpaceOnUse" x="-8" y="-8" width="80" height="80"><rect x="-8" y="-8" width="80" height="80" fill="#fff"/><g fill="#000"><circle cx="60.0" cy="7.0" r="11.0"/></g></mask><path d="M6 54V10H18L32 30L46 10H58V54H47V28L32 48L17 28V54Z" fill="#f5b83d" stroke="#f5b83d" stroke-width="3" stroke-linejoin="round" mask="url(#bite)"/></g></svg>

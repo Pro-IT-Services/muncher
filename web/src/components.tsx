@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import wordmarkUrl from "./assets/wordmark.svg";
 
 /** The dimmed layer behind a dialog. It is drawn at the page root, so no
  *  bar or page layer can sit on top of it; Escape or a click outside the
@@ -62,13 +63,11 @@ export function useDismiss(ref: RefObject<HTMLElement | null>, open: boolean, on
   }, [open, ref]);
 }
 
+/** The Muncher wordmark: the bitten M followed by "uncher" (made from
+ *  assets/brand). size is the height of the old square logo; the wordmark
+ *  is drawn a little lower than that, so its capitals match the text. */
 export function Logo({ size = 32 }: { size?: number }) {
-  return (
-    <span className="logo">
-      <img src="/favicon.svg" width={size} height={size} alt="" />
-      <span className="logo-word">Muncher</span>
-    </span>
-  );
+  return <img className="logo" src={wordmarkUrl} height={Math.round(size * 0.8)} alt="Muncher" />;
 }
 
 /** A labelled form control. The single child input gets an id, so the label

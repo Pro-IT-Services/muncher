@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muncher: logo propositions</title>
+<style>
+  :root {
+    --bg: #0f0d0a; --surface: #1a1712; --surface-2: #241f18; --border: #352e24;
+    --text: #f3ede2; --muted: #a89c8a; --accent: #f5b83d; --ink: #17120a;
+    --light: #f7f2e8; --light-2: #ece4d4; --light-border: #ddd2bd;
+    font-family: Inter, "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+    font-size: 15px; line-height: 1.5; color: var(--text); background: var(--bg); color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 2.5rem clamp(1rem, 4vw, 3rem) 4rem; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  h1 { font-size: 1.9rem; letter-spacing: -0.02em; margin: 0 0 0.4rem; }
+  .lede { color: var(--muted); max-width: 70ch; margin: 0 0 2rem; }
+  .muted { color: var(--muted); }
+  .wordfont { font-family: Inter, "Segoe UI Variable Display", "Segoe UI", ui-sans-serif, system-ui, sans-serif; }
+
+  /* overview strip */
+  .overview { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.8rem; margin-bottom: 3rem; }
+  .ov { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 1rem; text-align: center; text-decoration: none; color: inherit; }
+  .ov:hover { border-color: var(--accent); }
+  .ov img { width: 88px; height: 88px; display: block; margin: 0.4rem auto 0.7rem; }
+  .ov b { display: block; font-size: 1.05rem; }
+  .ov span { font-size: 0.8rem; color: var(--muted); }
+
+  section.dir { border-top: 1px solid var(--border); padding-top: 2.2rem; margin-top: 2.6rem; }
+  .dir-head { display: flex; align-items: baseline; gap: 0.9rem; flex-wrap: wrap; margin-bottom: 0.3rem; }
+  .letter { display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 8px; background: var(--accent); color: var(--ink); font-weight: 800; }
+  .dir-head h2 { font-size: 1.45rem; margin: 0; letter-spacing: -0.01em; }
+  .blurb { color: var(--muted); max-width: 80ch; margin: 0.3rem 0 1.2rem; }
+  .pros { display: flex; gap: 1.6rem; flex-wrap: wrap; font-size: 0.85rem; margin: -0.4rem 0 1.2rem; }
+  .pros b { color: var(--text); }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; }
+  .grid.row2 { grid-template-columns: 1.15fr 1fr 1.35fr; margin-top: 0.8rem; }
+  .panel { border-radius: 14px; padding: 1.1rem; min-height: 210px; display: flex; flex-direction: column; position: relative; }
+  .panel.dark { background: var(--surface); border: 1px solid var(--border); }
+  .panel.light { background: var(--light); border: 1px solid var(--light-border); color: var(--ink); }
+  .panel.mid { background: linear-gradient(135deg, #3b4450, #24292f); border: 1px solid #424a55; }
+  .cap { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; opacity: 0.55; margin-bottom: 0.6rem; }
+  .center { flex: 1; display: grid; place-items: center; }
+  .big { width: 150px; height: 150px; }
+
+  .lockup { display: inline-flex; align-items: center; gap: 0.6rem; white-space: nowrap; }
+  .lockup img { display: block; }
+  .stack { display: flex; flex-direction: column; gap: 1.2rem; align-items: flex-start; justify-content: center; flex: 1; }
+
+  .topbar { width: 100%; height: 3.2rem; border-radius: 10px; background: #14110d; border: 1px solid var(--border); display: flex; align-items: center; padding: 0 0.8rem; gap: 1rem; }
+  .topbar .nav { display: flex; gap: 0.9rem; font-size: 0.8rem; color: var(--muted); }
+
+  .sizes { display: flex; align-items: flex-end; gap: 1.1rem; flex-wrap: wrap; }
+  .sizes figure { margin: 0; text-align: center; }
+  .sizes figcaption { font-size: 0.7rem; opacity: 0.6; margin-top: 0.3rem; }
+  .app-big { width: 160px; height: 160px; filter: drop-shadow(0 10px 24px rgb(0 0 0 / 0.45)); }
+
+  .fav { display: grid; grid-template-columns: auto auto; gap: 0.7rem 1rem; align-items: center; }
+  .chip { border-radius: 8px; padding: 0.55rem; display: flex; gap: 0.9rem; align-items: center; }
+  .chip.d { background: #0f0d0a; border: 1px solid var(--border); }
+  .chip.l { background: #ffffff; border: 1px solid #ddd; }
+  canvas.px { image-rendering: pixelated; image-rendering: crisp-edges; }
+
+  .tabs { display: flex; flex-direction: column; gap: 0.7rem; }
+  .browser { border-radius: 10px; padding: 0.45rem 0.5rem 0; }
+  .browser.d { background: #202124; }
+  .browser.l { background: #dee1e6; }
+  .tabrow { display: flex; gap: 2px; }
+  .tab { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.7rem; border-radius: 8px 8px 0 0; font-size: 12px; width: 170px; white-space: nowrap; overflow: hidden; }
+  .browser.d .tab { color: #9aa0a6; }
+  .browser.l .tab { color: #5f6368; }
+  .browser.d .tab.on { background: #35363a; color: #e8eaed; }
+  .browser.l .tab.on { background: #fff; color: #202124; }
+  .tab .g { width: 16px; height: 16px; border-radius: 50%; background: currentColor; opacity: 0.35; flex: none; }
+  .addr { height: 8px; }
+  .browser.d .addr { background: #35363a; }
+  .browser.l .addr { background: #fff; }
+
+  .choose { margin-top: 3.5rem; background: var(--surface); border: 1px solid var(--accent); border-radius: 14px; padding: 1.3rem 1.5rem; }
+  .choose h2 { margin: 0 0 0.4rem; font-size: 1.15rem; }
+  .choose p { margin: 0; color: var(--muted); }
+
+  @media (max-width: 1000px) {
+    .grid, .grid.row2 { grid-template-columns: 1fr 1fr; }
+    .overview { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .grid, .grid.row2 { grid-template-columns: 1fr; }
+    .overview { grid-template-columns: 1fr 1fr; }
+    .panel { overflow: hidden; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Muncher: logo propositions</h1>
+  <p class="lede">Five directions for the Muncher mark, wordmark and app icon, all in the app's own palette (amber <code>#f5b83d</code> on warm black <code>#0f0d0a</code>, ink <code>#17120a</code>). Each one is shown large, as a lockup with the name, inside the app's top bar, as a 512&nbsp;px app icon, and at real favicon size (16 and 32&nbsp;px, plus the same pixels blown up 4&times; so you can judge how they hold together). Pick one, or mix parts of several.</p>
+
+  <div class="overview" id="overview"></div>
+  <div id="dirs"></div>
+
+  <div class="choose">
+    <h2>Which one?</h2>
+    <p>Reply with a letter (A&ndash;E), or a combination such as &ldquo;C, but with the wordmark from A&rdquo;. After that I will make the full set: the web app's logo component, favicon.svg/.ico, apple-touch and PWA icons, the social preview image, the Windows .ico for muncher.exe and the MSI, Linux hicolor icons, and the README header.</p>
+  </div>
+</div>
+
+<script>
+const AMBER = "#f5b83d", INK = "#17120a", TEXT = "#f3ede2", SURFACE = "#1a1712", BORDER = "#352e24";
+
+const svg = (inner, vb = "0 0 64 64") => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}">${inner}</svg>`;
+const url = (s) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
+
+// A dark rounded tile that holds a mark which has no tile of its own.
+const darkTile = (inner, scale) =>
+  `<rect width="64" height="64" rx="14" fill="${SURFACE}"/>` +
+  `<rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="${BORDER}" stroke-width="1.5"/>` +
+  `<g transform="translate(32 32) scale(${scale}) translate(-32 -32)">${inner}</g>`;
+
+/* ---------- A: Bite ---------- */
+function biteTile(small) {
+  const bites = small
+    ? `<circle cx="57" cy="7" r="12.5"/>`
+    : `<circle cx="57" cy="7" r="10"/><circle cx="45.5" cy="3.5" r="6"/><circle cx="60.5" cy="18.5" r="6"/>`;
+  return `<mask id="b"><rect width="64" height="64" fill="#fff"/><g fill="#000">${bites}</g></mask>` +
+    `<rect x="4" y="4" width="56" height="56" rx="14" fill="${AMBER}" mask="url(#b)"/>` +
+    `<path d="M25 21 L45 32 L25 43 Z" fill="${INK}" stroke="${INK}" stroke-width="${small ? 5 : 4}" stroke-linejoin="round"/>`;
+}
+
+/* ---------- B: Jaws ---------- */
+function jaws(color, small) {
+  // Interlocking teeth: the middle two form an M, the outer ones make it read as a bite.
+  const pts = small ? "-4,42 8,27 20,40 32,27 44,40 56,27 68,42" : "-2,40 6,29 14,40 23,28 32,40 41,28 50,40 58,29 66,40";
+  return `<mask id="j"><rect width="64" height="64" fill="#fff"/>` +
+    `<polyline points="${pts}" fill="none" stroke="#000" stroke-width="${small ? 6.5 : 4.5}" stroke-linejoin="miter" stroke-miterlimit="10"/></mask>` +
+    `<circle cx="32" cy="32" r="28" fill="${color}" mask="url(#j)"/>`;
+}
+
+/* ---------- C: Chomper ---------- */
+function chomper(small) {
+  if (small) {
+    return `<rect x="4" y="4" width="56" height="56" rx="22" fill="${AMBER}"/>` +
+      `<circle cx="22" cy="23" r="5.5" fill="${INK}"/><circle cx="42" cy="23" r="5.5" fill="${INK}"/>` +
+      `<path d="M12 33 H52 C52 45.5 43 53 32 53 C21 53 12 45.5 12 33 Z" fill="${INK}"/>`;
+  }
+  return `<rect x="5" y="5" width="54" height="54" rx="22" fill="${AMBER}"/>` +
+    `<circle cx="23" cy="25" r="4.5" fill="${INK}"/><circle cx="41" cy="25" r="4.5" fill="${INK}"/>` +
+    `<path d="M15 35 H49 C49 45.5 41.5 52 32 52 C22.5 52 15 45.5 15 35 Z" fill="${INK}"/>` +
+    `<path d="M21 35 h7 v2.5 a3.5 3.5 0 0 1 -7 0 Z M36 35 h7 v2.5 a3.5 3.5 0 0 1 -7 0 Z" fill="${AMBER}"/>`;
+}
+
+/* ---------- D: Ticket ---------- */
+function ticket(small) {
+  const n = small ? 8 : 7, y = small ? 11 : 13, h = small ? 42 : 38;
+  const perf = small ? "" : [18, 25, 32, 39, 46].map((cy) => `<circle cx="45" cy="${cy}" r="1.9"/>`).join("");
+  const play = small ? "M24 22.5 L41 32 L24 41.5 Z" : "M19.5 24.5 L34 32 L19.5 39.5 Z";
+  return `<g transform="rotate(-8 32 32)">` +
+    `<mask id="t"><rect x="-16" y="-16" width="96" height="96" fill="#fff"/><g fill="#000"><circle cx="4" cy="32" r="${n}"/><circle cx="60" cy="32" r="${n}"/>${perf}</g></mask>` +
+    `<rect x="4" y="${y}" width="56" height="${h}" rx="6" fill="${AMBER}" mask="url(#t)"/>` +
+    `<path d="${play}" fill="${INK}" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/></g>`;
+}
+
+/* ---------- E: Bitten M ---------- */
+function bittenM(color, small) {
+  const bites = small
+    ? `<circle cx="60" cy="7" r="11"/>`
+    : `<circle cx="59.5" cy="7.5" r="9"/><circle cx="50" cy="6.5" r="5.2"/><circle cx="62" cy="19.5" r="4.8"/>`;
+  return `<mask id="m"><rect x="-4" y="-4" width="72" height="72" fill="#fff"/><g fill="#000">${bites}</g></mask>` +
+    `<path d="M6 54 V10 H18 L32 30 L46 10 H58 V54 H47 V28 L32 48 L17 28 V54 Z" fill="${color}" stroke="${color}" stroke-width="3" stroke-linejoin="round" mask="url(#m)"/>`;
+}
+
+const dirs = [
+  {
+    key: "A", name: "Bite",
+    blurb: "The closest to today's icon, tidied up: the amber play tile with one clean, scalloped bite out of its corner. The play triangle says media, the bite says Muncher.",
+    pros: ["Keeps what users already see", "Very legible at 16 px", "The play button is common among media apps"],
+    mark: (t, s) => svg(biteTile(s)),
+    app: () => svg(biteTile(false)),
+    fav: () => svg(biteTile(true)),
+    word: { text: "Muncher", style: "font-weight:800;letter-spacing:-0.02em" },
+  },
+  {
+    key: "B", name: "Jaws",
+    blurb: "An amber disc split by a row of interlocking teeth, mid-chomp; the middle teeth trace an M. Abstract, so it fits movies, music, books and photos equally, with no play button.",
+    pros: ["Most distinctive silhouette", "Works for every media type", "Needs the dark tile on light tabs"],
+    mark: (t, s) => svg(jaws(t === "light" ? INK : AMBER, s)),
+    app: () => svg(darkTile(jaws(AMBER, false), 0.8)),
+    fav: () => svg(darkTile(jaws(AMBER, true), 0.92)),
+    word: { text: "MUNCHER", style: "font-weight:800;letter-spacing:0.16em;font-size:0.78em" },
+  },
+  {
+    key: "C", name: "Chomper",
+    blurb: "A friendly mascot: the little library creature that eats your media. The most playful and memorable of the five, and it can come back in empty states, the setup wizard and loading screens.",
+    pros: ["Most personality", "Reusable as a mascot", "Less serious than the others"],
+    mark: (t, s) => svg(chomper(s)),
+    app: () => svg(chomper(false)),
+    fav: () => svg(chomper(true)),
+    word: { text: "muncher", style: "font-weight:800;letter-spacing:-0.025em" },
+  },
+  {
+    key: "D", name: "Ticket",
+    blurb: "An admission ticket, tilted, with the side notches bitten out and a play triangle on it: your own cinema. Warm and easy to read, but it leans towards movies more than music or books.",
+    pros: ["Instantly says movie night", "Tilt gives it movement", "Leans on film over other media"],
+    mark: (t, s) => svg(ticket(s)),
+    app: () => svg(darkTile(ticket(false), 0.92)),
+    fav: () => svg(ticket(true)),
+    word: { text: "Muncher", style: "font-weight:700;letter-spacing:-0.01em" },
+  },
+  {
+    key: "E", name: "Bitten M",
+    blurb: "A heavy geometric M with a bite out of its shoulder. The mark doubles as the first letter of the wordmark, so the logo reads as one word; on its own it is a strong monogram.",
+    pros: ["Strongest as a wordmark", "Clean monogram", "Bite is subtle at 16 px"],
+    mark: (t, s) => svg(bittenM(t === "light" ? INK : AMBER, s)),
+    app: () => svg(darkTile(bittenM(AMBER, false), 0.72)),
+    fav: () => svg(darkTile(bittenM(AMBER, true), 0.84)),
+    word: { text: "uncher", style: "font-weight:800;letter-spacing:-0.02em", monogram: true },
+  },
+];
+
+function lockup(d, theme, px) {
+  const color = theme === "light" ? INK : TEXT;
+  if (d.word.monogram) {
+    // The M mark stands in for the first letter; crop the viewBox to the glyph so it sits on the baseline.
+    const m = url(svg(bittenM(theme === "light" ? INK : AMBER, px < 24), "4.5 8.5 55 47"));
+    return `<span class="wordfont" style="font-size:${px}px;color:${color};${d.word.style};white-space:nowrap;line-height:1">` +
+      `<img src="${m}" alt="" style="height:0.705em;width:auto;vertical-align:baseline;margin-right:0.04em;display:inline">${d.word.text}</span>`;
+  }
+  const mark = url(d.mark(theme, px < 24));
+  return `<span class="lockup"><img src="${mark}" alt="" width="${Math.round(px * 1.45)}" height="${Math.round(px * 1.45)}">` +
+    `<span class="wordfont" style="font-size:${px}px;color:${color};${d.word.style};line-height:1">${d.word.text}</span></span>`;
+}
+
+function tabMock(cls, fav) {
+  return `<div class="browser ${cls}"><div class="tabrow">` +
+    `<div class="tab on"><img src="${fav}" width="16" height="16" alt="">Muncher &middot; Movies</div>` +
+    `<div class="tab"><span class="g"></span>Inbox</div></div><div class="addr"></div></div>`;
+}
+
+const dirsEl = document.getElementById("dirs");
+const ovEl = document.getElementById("overview");
+
+for (const d of dirs) {
+  ovEl.insertAdjacentHTML("beforeend",
+    `<a class="ov" href="#dir-${d.key}"><img src="${url(d.app())}" alt=""><b>${d.key} &middot; ${d.name}</b><span>${d.pros[0]}</span></a>`);
+
+  const fav = url(d.fav());
+  dirsEl.insertAdjacentHTML("beforeend", `
+  <section class="dir" id="dir-${d.key}">
+    <div class="dir-head"><span class="letter">${d.key}</span><h2>${d.name}</h2></div>
+    <p class="blurb">${d.blurb}</p>
+    <div class="pros">${d.pros.map((p, i) => `<span>${i < 2 ? "<b>+</b>" : "<b>&minus;</b>"} ${p}</span>`).join("")}</div>
+    <div class="grid">
+      <div class="panel dark"><div class="cap">Mark on dark</div><div class="center"><img class="big" src="${url(d.mark("dark", false))}" alt=""></div></div>
+      <div class="panel light"><div class="cap">Mark on light</div><div class="center"><img class="big" src="${url(d.mark("light", false))}" alt=""></div></div>
+      <div class="panel dark"><div class="cap">Lockup on dark &middot; in the top bar</div>
+        <div class="stack">${lockup(d, "dark", 40)}
+          <div class="topbar">${lockup(d, "dark", 18)}<div class="nav"><span>Home</span><span>Movies</span><span>Shows</span><span>Music</span></div></div>
+        </div></div>
+      <div class="panel light"><div class="cap">Lockup on light</div>
+        <div class="stack">${lockup(d, "light", 40)}${lockup(d, "light", 18)}</div></div>
+    </div>
+    <div class="grid row2">
+      <div class="panel mid"><div class="cap" style="color:#fff">App icon &middot; 512 px source</div>
+        <div class="sizes" style="flex:1;align-items:center">
+          <figure><img class="app-big" src="${url(d.app())}" alt=""><figcaption>512 (shown 160)</figcaption></figure>
+          <figure><img src="${url(d.app())}" width="64" height="64" alt=""><figcaption>64</figcaption></figure>
+          <figure><img src="${url(d.app())}" width="48" height="48" alt=""><figcaption>48</figcaption></figure>
+          <figure><img src="${fav}" width="32" height="32" alt=""><figcaption>32</figcaption></figure>
+        </div></div>
+      <div class="panel dark"><div class="cap">Favicon &middot; real size and 4&times; pixels</div>
+        <div class="fav" style="flex:1;align-content:center">
+          <div class="chip d"><img src="${fav}" width="16" height="16" alt=""><img src="${fav}" width="32" height="32" alt=""></div>
+          <div class="chip d"><canvas class="px" data-src="${fav}" data-size="16" width="16" height="16" style="width:64px;height:64px"></canvas><canvas class="px" data-src="${fav}" data-size="32" width="32" height="32" style="width:64px;height:64px"></canvas></div>
+          <div class="chip l"><img src="${fav}" width="16" height="16" alt=""><img src="${fav}" width="32" height="32" alt=""></div>
+          <div class="chip l"><canvas class="px" data-src="${fav}" data-size="16" width="16" height="16" style="width:64px;height:64px"></canvas><canvas class="px" data-src="${fav}" data-size="32" width="32" height="32" style="width:64px;height:64px"></canvas></div>
+        </div></div>
+      <div class="panel dark"><div class="cap">Browser tab</div>
+        <div class="tabs" style="flex:1;justify-content:center">${tabMock("d", fav)}${tabMock("l", fav)}</div></div>
+    </div>
+  </section>`);
+}
+
+// Rasterise each favicon at its real pixel size, then show it enlarged without smoothing.
+for (const c of document.querySelectorAll("canvas.px")) {
+  const img = new Image();
+  const n = Number(c.dataset.size);
+  img.onload = () => c.getContext("2d").drawImage(img, 0, 0, n, n);
+  img.src = c.dataset.src;
+}
+</script>
+</body>
+</html>

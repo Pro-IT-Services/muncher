@@ -56,8 +56,7 @@ p { margin: 0 0 1rem; }
 .card.narrow { max-width: 400px; }
 .card.setup { max-width: 600px; }
 
-.logo { display: inline-flex; align-items: center; gap: 0.55rem; }
-.logo-word { font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; }
+.logo { display: block; width: auto; flex: none; }
 
 .field { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 1rem; }
 .field-label { font-size: 0.85rem; font-weight: 600; }
@@ -820,7 +819,6 @@ button:has(> svg), a:has(> svg), .watched, .badge-kind, .photo-badge, .photo-fav
 /* ── About ─────────────────────────────────────────────────────────────── */
 .about { max-width: 42rem; }
 .about-head { display: flex; align-items: baseline; gap: 1rem; margin: 0.6rem 0 1.2rem; }
-.about-head .logo-word { font-size: 1.6rem; }
 .about-head p { margin: 0; }
 .about h2 { margin-top: 2.2rem; }
 .credits { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.1rem; }
