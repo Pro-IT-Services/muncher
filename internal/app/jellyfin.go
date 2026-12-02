@@ -134,14 +134,25 @@ func (j *jellyfin) startDiscovery(port int) {
 	j.udp = pc
 	go func() {
 		buf := make([]byte, 512)
+		last := map[string]time.Time{}
 		for {
 			n, from, err := pc.ReadFrom(buf)
 			if err != nil {
 				return
 			}
-			if !strings.Contains(strings.ToLower(string(buf[:n])), "who is jellyfinserver") {
+			if !strings.Contains(strings.ToLower(string(buf[:n])), "who is jellyfinserver") || !localSender(from) {
 				continue
 			}
+			// At most one answer a second per sender, so the port cannot be
+			// used to bounce traffic at someone.
+			key := from.(*net.UDPAddr).IP.String()
+			if t, ok := last[key]; ok && time.Since(t) < time.Second {
+				continue
+			}
+			if len(last) > 1000 {
+				clear(last)
+			}
+			last[key] = time.Now()
 			host := localAddressFor(from)
 			if host == "" {
 				continue
@@ -151,6 +162,18 @@ func (j *jellyfin) startDiscovery(port int) {
 			_, _ = pc.WriteTo(reply, from)
 		}
 	}()
+}
+
+// localSender reports whether a discovery question came from the local
+// network (private, link-local or loopback addresses): servers are only
+// found that way, and answering anyone else invites abuse.
+func localSender(a net.Addr) bool {
+	ua, ok := a.(*net.UDPAddr)
+	if !ok {
+		return false
+	}
+	ip := ua.IP
+	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()
 }
 
 // localAddressFor is this machine's address on the route to a client.
