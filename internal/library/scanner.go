@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"muncher/internal/books"
 	"muncher/internal/db"
 	"muncher/internal/domain"
 	"muncher/internal/library/naming"
@@ -125,7 +126,7 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 	var files []found
 	safeRoots := []string{}
 	for _, root := range lib.Paths {
-		got, err := walkRoot(ctx, root, lib.Kind == domain.LibraryMusic)
+		got, err := walkRoot(ctx, root, lib.Kind)
 		if err != nil {
 			if ctx.Err() != nil {
 				return res, ctx.Err()
@@ -216,13 +217,13 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 				continue
 			}
 			ex.Size, ex.Mtime, ex.ContentHash = f.size, f.mtime, hash
-			if lib.Kind == domain.LibraryMusic {
+			if filedByTags(lib.Kind) {
 				tracks = append(tracks, musicTask{f: f, ex: ex})
 				continue
 			}
 			probes = append(probes, probeTask{file: ex, subs: f.subs})
 			res.Changed++
-		case lib.Kind == domain.LibraryMusic:
+		case filedByTags(lib.Kind):
 			tracks = append(tracks, musicTask{f: f})
 		default:
 			task, moved, err := s.addOrMove(ctx, lib, f)
@@ -275,9 +276,16 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 	return res, nil
 }
 
+// filedByTags reports whether a library's files are filed by what they say
+// (tags, book metadata), read before filing, rather than by their names.
+func filedByTags(k domain.LibraryKind) bool {
+	return k == domain.LibraryMusic || k == domain.LibraryBooks
+}
+
 // walkRoot lists the video files under root with their subtitle neighbours,
-// or for music the audio files.
-func walkRoot(ctx context.Context, root string, audio bool) ([]found, error) {
+// for music the audio files, for books the book and audio files.
+func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]found, error) {
+	audio := filedByTags(kind)
 	st, err := os.Stat(root)
 	if err != nil {
 		return nil, err
@@ -313,7 +321,7 @@ func walkRoot(ctx context.Context, root string, audio bool) ([]found, error) {
 		}
 		switch {
 		case audio:
-			if !naming.IsAudio(name) || strings.HasPrefix(name, ".") {
+			if strings.HasPrefix(name, ".") || !(naming.IsAudio(name) || (kind == domain.LibraryBooks && books.Format(name) != "")) {
 				return nil
 			}
 			info, err := d.Info()

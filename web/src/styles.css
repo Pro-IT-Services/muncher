@@ -607,3 +607,29 @@ tr:hover .play-num .p, tr.current .play-num .p { display: inline; color: var(--a
   .hide-narrow { display: none; }
   .detail.music { grid-template-columns: 120px 1fr; }
 }
+
+
+/* ── books ─────────────────────────────────────────────────────────────── */
+.badge-kind { position: absolute; left: 0.4rem; top: 0.4rem; font-size: 0.85rem; background: rgb(0 0 0 / 0.6); border-radius: 6px; padding: 0.1rem 0.3rem; }
+.people-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.people-grid .portrait { width: 100%; }
+.center-text { text-align: center; }
+.prewrap { white-space: pre-line; max-width: 75ch; }
+.chapters { list-style: none; margin: 0; padding: 0; max-width: 640px; }
+.chapters li { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; border-top: 1px solid var(--border); }
+.chapters .link { color: var(--text); font-weight: 500; }
+.book-bar select { padding: 0.3rem 0.4rem; font-size: 0.85rem; }
+
+.reader { position: fixed; inset: 0; display: flex; flex-direction: column; background: #16130f; z-index: 60; }
+.reader.reader-light { background: #fbfaf7; }
+.reader.reader-sepia { background: #f4ecd8; }
+.reader-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.8rem; background: var(--surface); border-bottom: 1px solid var(--border); }
+.reader-bar button, .reader-bar select { padding: 0.3rem 0.6rem; font-size: 0.9rem; }
+.reader-bar select { max-width: 16rem; }
+.reader-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; }
+.reader-frame { flex: 1; width: 100%; border: 0; background: transparent; }
+.reader-page { flex: 1; display: grid; place-items: center; overflow: auto; cursor: pointer; background: #111; }
+.reader-page img { max-width: 100%; max-height: calc(100vh - 3rem); object-fit: contain; }
+@media (max-width: 760px) {
+  .reader-title { display: none; }
+}

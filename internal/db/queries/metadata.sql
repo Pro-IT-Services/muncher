@@ -21,7 +21,7 @@ SELECT id, title, original_title FROM items WHERE search_text = '' ORDER BY id L
 -- before artists, so an artist can use what its albums' lookups found.
 -- name: ListItemsNeedingMetadata :many
 SELECT i.id FROM items i
-WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show', 'album', 'artist')
+WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show', 'album', 'artist', 'audiobook', 'book')
   AND (i.metadata_refreshed_at IS NULL OR i.metadata_refreshed_at < sqlc.arg(before)
     -- a show with new episodes
     OR (i.kind = 'show' AND EXISTS (SELECT 1 FROM items e WHERE e.show_id = i.id AND e.kind = 'episode'
@@ -116,12 +116,12 @@ INSERT INTO item_tags (item_id, tag_id) VALUES (sqlc.arg(item_id), sqlc.arg(tag_
 SELECT t.kind, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id
 WHERE it.item_id = sqlc.arg(item_id) ORDER BY t.kind, t.name;
 
--- Genres counted by title: movies, shows and albums.
+-- Genres counted by title: movies, shows, albums and books.
 -- name: ListLibraryGenres :many
 SELECT t.name, COUNT(*) AS items FROM tags t
 JOIN item_tags it ON it.tag_id = t.id
 JOIN items i ON i.id = it.item_id
-WHERE t.kind = 'genre' AND i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show', 'album') AND i.available = TRUE
+WHERE t.kind = 'genre' AND i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show', 'album', 'audiobook', 'book') AND i.available = TRUE
   -- Viewer access: admins see everything; others their libraries, within their age limit.
   AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
         AND (v.role IN ('owner', 'admin') OR (
@@ -224,3 +224,50 @@ LIMIT sqlc.arg(row_limit);
 
 -- name: MoveVersions :exec
 UPDATE media_versions SET item_id = sqlc.arg(to_item_id) WHERE item_id = sqlc.arg(from_item_id);
+
+-- People credited in a library in one role (books: authors, narrators),
+-- with how many available titles the viewer may see credit them.
+-- name: ListLibraryPeople :many
+SELECT p.id, p.name, COUNT(DISTINCT ip.item_id) AS credits,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.person_id = p.id AND im.kind = 'profile'
+                           ORDER BY im.is_selected DESC, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS image_id
+FROM people p
+JOIN item_people ip ON ip.person_id = p.id
+JOIN items i ON i.id = ip.item_id
+WHERE i.library_id = sqlc.arg(library_id) AND ip.role = sqlc.arg(role) AND i.available = TRUE
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
+GROUP BY p.id, p.name, p.name_norm
+ORDER BY p.name_norm, p.id;
+
+-- A library's collections (book series) with the available titles the
+-- viewer may see, and the cover of the first of them.
+-- name: ListLibraryCollections :many
+SELECT c.id, c.title, COUNT(*) AS items,
+       CAST(COALESCE(CAST((SELECT im.id FROM collection_items ci2
+                           JOIN items i2 ON i2.id = ci2.item_id
+                           JOIN images im ON im.item_id = i2.id AND im.kind = 'poster'
+                           WHERE ci2.collection_id = c.id AND i2.available = TRUE
+                             AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+                                 AND (v.role IN ('owner', 'admin') OR (
+                                      (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                                         WHERE vl.user_id = v.id AND vl.library_id = i2.library_id))
+                                      AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i2.show_id, i2.id)),
+                                             CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
+                           ORDER BY COALESCE(i2.index_number, 100000), im.is_selected DESC, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS poster_id
+FROM collections c
+JOIN collection_items ci ON ci.collection_id = c.id
+JOIN items i ON i.id = ci.item_id
+WHERE c.library_id = sqlc.arg(library_id) AND i.available = TRUE
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
+GROUP BY c.id, c.title, c.sort_title
+ORDER BY c.sort_title, c.id;

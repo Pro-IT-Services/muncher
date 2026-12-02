@@ -65,7 +65,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 
 const listItemsAddedSince = `-- name: ListItemsAddedSince :many
 SELECT id, kind, title, show_id, index_number, parent_index_number FROM items
-WHERE library_id = ?1 AND added_at >= ?2 AND kind IN ('movie', 'episode')
+WHERE library_id = ?1 AND added_at >= ?2 AND kind IN ('movie', 'episode', 'audiobook', 'book')
   AND available = TRUE
 ORDER BY added_at, id
 `

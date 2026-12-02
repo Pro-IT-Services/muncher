@@ -109,6 +109,7 @@ var BackupTables = []Table{
 	{Name: "user_item_data", OrderBy: "user_id, item_id", Columns: []Column{
 		{"user_id", ColID}, {"item_id", ColID}, {"played", ColBool}, {"play_count", ColInt},
 		{"position_ms", ColInt}, {"last_played_at", ColInt}, {"is_favorite", ColBool}, {"updated_at", ColInt},
+		{"locator", ColText},
 	}},
 	// Metadata. Ordered so that PostgreSQL's immediate foreign-key checks
 	// pass: people, tags and collections before the tables that link to them.
@@ -215,6 +216,8 @@ var BackupTables = []Table{
 var NotBackedUp = map[string]string{
 	"goose_db_version": "migration bookkeeping; recreated by migrations",
 	"jobs":             "transient work queue",
+	"library_kinds":    "the kinds a library may have; filled by migrations",
+	"item_kinds":       "the kinds an item may have; filled by migrations",
 	"trickplay":        "describes thumbnails in the cache; rebuilt by the trickplay task",
 	"downloads":        "copies for offline viewing kept in the cache; made again on request",
 	// SQLite's full-text index and its internal tables: rebuilt from

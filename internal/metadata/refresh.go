@@ -93,6 +93,8 @@ func (r *Refresher) RefreshItem(ctx context.Context, itemID string, opt Options)
 		return r.refreshAlbum(ctx, it, opt)
 	case domain.ItemArtist:
 		return r.refreshArtist(ctx, it, opt)
+	case domain.ItemAudiobook, domain.ItemBook:
+		return r.refreshBook(ctx, it, opt)
 	}
 	return nil
 }

@@ -220,6 +220,11 @@ type MetadataRepo interface {
 	SetItemTags(ctx context.Context, itemID, kind string, names []string) error
 	ItemTags(ctx context.Context, itemID string) ([]domain.Tag, error)
 	LibraryGenres(ctx context.Context, userID, libraryID string) ([]domain.GenreCount, error)
+	// LibraryPeople lists people credited in one role (author, narrator) in
+	// titles of a library the user may see.
+	LibraryPeople(ctx context.Context, userID, libraryID, role string) ([]domain.PersonHit, error)
+	// LibraryCollections lists a library's collections with titles the user may see.
+	LibraryCollections(ctx context.Context, userID, libraryID string) ([]domain.CollectionCount, error)
 	// ItemsMissingContentAge lists rated items whose age is not worked out yet.
 	ItemsMissingContentAge(ctx context.Context, after string, limit int) ([]*domain.Item, error)
 	SetContentAge(ctx context.Context, itemID string, age *int) error

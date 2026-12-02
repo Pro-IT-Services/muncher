@@ -5,6 +5,7 @@ import { useLiveEvent } from "../events";
 import { Grid } from "../media";
 import { navigate } from "../router";
 import { MusicLibrary } from "./Music";
+import { BooksLibrary } from "./Books";
 
 type Sort = "title" | "added" | "year" | "rating";
 
@@ -12,6 +13,11 @@ const PAGE = 120;
 
 export function LibraryPage(props: { id: string; libraries: Library[]; genre: string; isAdmin: boolean; view: string }) {
   const lib = props.libraries.find((l) => l.id === props.id);
+  if (lib?.kind === "book") {
+    const v = props.view;
+    const view = v === "books" || v === "audiobooks" || v === "authors" || v === "series" ? v : "all";
+    return <BooksLibrary lib={lib} view={view} genre={props.genre} />;
+  }
   if (lib?.kind === "music") {
     const view = props.view === "artists" || props.view === "tracks" ? props.view : "albums";
     return <MusicLibrary lib={lib} view={view} genre={props.genre} />;

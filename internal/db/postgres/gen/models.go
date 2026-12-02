@@ -193,6 +193,10 @@ type ItemExternalID struct {
 	ExternalID string
 }
 
+type ItemKind struct {
+	Kind string
+}
+
 type ItemPerson struct {
 	ItemID    uuid.UUID
 	PersonID  uuid.UUID
@@ -242,6 +246,10 @@ type Library struct {
 	CreatedAt  int64
 	UpdatedAt  int64
 	LastScanAt *int64
+}
+
+type LibraryKind struct {
+	Kind string
 }
 
 type LibraryPath struct {
@@ -496,6 +504,7 @@ type UserItemDatum struct {
 	LastPlayedAt *int64
 	IsFavorite   bool
 	UpdatedAt    int64
+	Locator      string
 }
 
 type UserLibrary struct {

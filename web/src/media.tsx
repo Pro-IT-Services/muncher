@@ -117,7 +117,12 @@ export function MediaCard({ card, wide = false }: { card: Card; wide?: boolean }
   return (
     <Link to={href(card)} className="card-link" title={title}>
       <div className="card-art">
-        <Poster title={title} wide={wide} imageId={wide ? card.backdropId : card.posterId} />
+        <Poster
+          title={title}
+          wide={wide}
+          square={!wide && ["artist", "album", "track", "audiobook"].includes(card.kind)}
+          imageId={wide ? card.backdropId : card.posterId}
+        />
         {card.played && (
           <span className="watched" title="Watched">
             ✓

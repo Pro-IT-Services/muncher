@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"muncher/internal/books"
 	"muncher/internal/db"
 	"muncher/internal/domain"
 	"muncher/internal/library/naming"
@@ -28,6 +29,8 @@ type musicTask struct {
 	hash  string
 	probe *probe.Result
 	err   error
+	// versionID is set for audiobook parts, whose order is settled at the end.
+	versionID string
 }
 
 // TrackExtra is what a track keeps in its extra JSON.
@@ -40,6 +43,7 @@ type TrackExtra struct {
 func (s *Scanner) scanMusic(ctx context.Context, lib *domain.Library, tasks []musicTask, res *Result, progress func(float64)) error {
 	const batch = 64
 	done := 0
+	parts := map[string]bool{}
 	for start := 0; start < len(tasks); start += batch {
 		part := tasks[start:min(len(tasks), start+batch)]
 		s.probeMusic(ctx, part)
@@ -50,11 +54,14 @@ func (s *Scanner) scanMusic(ctx context.Context, lib *domain.Library, tasks []mu
 			if err := s.fileMusic(ctx, lib, &part[i], res); err != nil {
 				return err
 			}
+			if part[i].versionID != "" && books.Format(part[i].f.rel) == "" {
+				parts[part[i].versionID] = true
+			}
 			done++
 			progress(float64(done) / float64(len(tasks)))
 		}
 	}
-	return nil
+	return s.renumberParts(ctx, parts)
 }
 
 func (s *Scanner) probeMusic(ctx context.Context, tasks []musicTask) {
@@ -72,6 +79,9 @@ func (s *Scanner) probeMusic(ctx context.Context, tasks []musicTask) {
 		go func() {
 			defer wg.Done()
 			for t := range ch {
+				if books.Format(t.f.rel) != "" {
+					continue // book files are read, not probed
+				}
 				t.probe, t.err = s.Prober.Probe(ctx, t.f.path)
 			}
 		}()
@@ -97,17 +107,15 @@ func trackOf(t *musicTask) music.Track {
 
 // fileMusic files one probed audio file and stores what the probe found.
 func (s *Scanner) fileMusic(ctx context.Context, lib *domain.Library, t *musicTask, res *Result) error {
+	if lib.Kind == domain.LibraryBooks {
+		return s.fileBook(ctx, lib, t, res)
+	}
 	if t.err != nil {
 		s.Log.Warn("probe failed", "path", t.f.path, "err", t.err)
 	}
 	tr := trackOf(t)
-	if t.ex == nil {
-		hash, err := ContentHash(t.f.path, t.f.size)
-		if err != nil {
-			s.Log.Warn("cannot read file", "path", t.f.path, "err", err)
-			return nil
-		}
-		t.hash = hash
+	if !s.hashNew(t) {
+		return nil
 	}
 	now := s.now()
 	versionKey := strings.TrimSuffix(t.f.rel, path.Ext(t.f.rel))
@@ -120,64 +128,92 @@ func (s *Scanner) fileMusic(ctx context.Context, lib *domain.Library, t *musicTa
 		if err != nil {
 			return err
 		}
-		var file *domain.MediaFile
-		switch {
-		case t.ex != nil:
-			file = t.ex
-			if file.VersionID != v.ID { // retagged: the file now belongs to another track
-				if err := relocate(ctx, r, file, t.f, v, 1, track.ID); err != nil {
-					return err
-				}
-				file.VersionID = v.ID
-			}
-			res.Changed++
-		default:
-			old, err := r.Media().FindMissingByHash(ctx, lib.ID, t.hash, t.f.size)
-			switch {
-			case err == nil:
-				if err := relocate(ctx, r, old, t.f, v, 1, track.ID); err != nil {
-					return err
-				}
-				old.Path, old.VersionID, old.MissingSince = t.f.path, v.ID, nil
-				file = old
-				res.Moved++
-			case errors.Is(err, db.ErrNotFound):
-				file = &domain.MediaFile{
-					ID: db.NewID(), VersionID: v.ID, LibraryID: lib.ID, PartIndex: 1, Path: t.f.path, Size: t.f.size,
-					Mtime: t.f.mtime, ContentHash: t.hash, CreatedAt: now, UpdatedAt: now,
-				}
-				if err := r.Media().InsertFile(ctx, file); err != nil {
-					return err
-				}
-				res.Added++
-			default:
-				return err
-			}
+		file, err := placeFile(ctx, r, lib, t, v, track.ID, now, res)
+		if err != nil {
+			return err
 		}
-		switch {
-		case t.probe != nil:
-			file.ProbedAt = &now
-			file.ProbeError, file.Probe, file.Container = "", t.probe.Raw, t.probe.Container
-			file.DurationMs, file.Bitrate = t.probe.DurationMs, t.probe.Bitrate
-			if err := r.Media().UpdateFileProbe(ctx, file); err != nil {
-				return err
-			}
-			if err := r.Media().ReplaceStreams(ctx, file.ID, t.probe.Streams); err != nil {
-				return err
-			}
-			if err := r.Media().ReplaceChapters(ctx, file.ID, t.probe.Chapters); err != nil {
-				return err
-			}
-			res.Probed++
-			return updateVersionFromFiles(ctx, r, v.ID, t.probe)
-		case t.err != nil:
-			file.ProbedAt = &now
-			file.ProbeError, file.Probe = t.err.Error(), "{}"
-			res.ProbeErrors++
-			return r.Media().UpdateFileProbe(ctx, file)
-		}
-		return nil
+		return storeProbe(ctx, r, t, file, v, now, res)
 	})
+}
+
+// hashNew fingerprints a new file; false when it cannot be read.
+func (s *Scanner) hashNew(t *musicTask) bool {
+	if t.ex != nil {
+		return true
+	}
+	hash, err := ContentHash(t.f.path, t.f.size)
+	if err != nil {
+		s.Log.Warn("cannot read file", "path", t.f.path, "err", err)
+		return false
+	}
+	t.hash = hash
+	return true
+}
+
+// placeFile puts a file under its version: a changed file moves there if
+// it was filed elsewhere, a new one is recognised as a moved missing file
+// or added.
+func placeFile(ctx context.Context, r db.Repos, lib *domain.Library, t *musicTask, v *domain.Version, itemID string,
+	now time.Time, res *Result) (*domain.MediaFile, error) {
+	if t.ex != nil {
+		file := t.ex
+		if file.VersionID != v.ID { // retagged: the file now belongs to another item
+			if err := relocate(ctx, r, file, t.f, v, 1, itemID); err != nil {
+				return nil, err
+			}
+			file.VersionID = v.ID
+		}
+		res.Changed++
+		return file, nil
+	}
+	old, err := r.Media().FindMissingByHash(ctx, lib.ID, t.hash, t.f.size)
+	switch {
+	case err == nil:
+		if err := relocate(ctx, r, old, t.f, v, 1, itemID); err != nil {
+			return nil, err
+		}
+		old.Path, old.VersionID, old.MissingSince = t.f.path, v.ID, nil
+		res.Moved++
+		return old, nil
+	case errors.Is(err, db.ErrNotFound):
+		file := &domain.MediaFile{
+			ID: db.NewID(), VersionID: v.ID, LibraryID: lib.ID, PartIndex: 1, Path: t.f.path, Size: t.f.size,
+			Mtime: t.f.mtime, ContentHash: t.hash, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := r.Media().InsertFile(ctx, file); err != nil {
+			return nil, err
+		}
+		res.Added++
+		return file, nil
+	}
+	return nil, err
+}
+
+// storeProbe records what ffprobe found (or that it failed).
+func storeProbe(ctx context.Context, r db.Repos, t *musicTask, file *domain.MediaFile, v *domain.Version, now time.Time, res *Result) error {
+	switch {
+	case t.probe != nil:
+		file.ProbedAt = &now
+		file.ProbeError, file.Probe, file.Container = "", t.probe.Raw, t.probe.Container
+		file.DurationMs, file.Bitrate = t.probe.DurationMs, t.probe.Bitrate
+		if err := r.Media().UpdateFileProbe(ctx, file); err != nil {
+			return err
+		}
+		if err := r.Media().ReplaceStreams(ctx, file.ID, t.probe.Streams); err != nil {
+			return err
+		}
+		if err := r.Media().ReplaceChapters(ctx, file.ID, t.probe.Chapters); err != nil {
+			return err
+		}
+		res.Probed++
+		return updateVersionFromFiles(ctx, r, v.ID, t.probe)
+	case t.err != nil:
+		file.ProbedAt = &now
+		file.ProbeError, file.Probe = t.err.Error(), "{}"
+		res.ProbeErrors++
+		return r.Media().UpdateFileProbe(ctx, file)
+	}
+	return nil
 }
 
 // ensureTrack finds or creates a track with its album and artist. Call

@@ -23,7 +23,7 @@ var VideoExts = map[string]bool{
 
 // AudioExts are the file extensions scanned in music libraries.
 var AudioExts = map[string]bool{
-	".mp3": true, ".flac": true, ".m4a": true, ".aac": true, ".ogg": true, ".oga": true, ".opus": true,
+	".mp3": true, ".flac": true, ".m4a": true, ".m4b": true, ".aac": true, ".ogg": true, ".oga": true, ".opus": true,
 	".wav": true, ".wma": true, ".aif": true, ".aiff": true, ".alac": true, ".ape": true, ".wv": true,
 	".mka": true, ".dsf": true, ".mpc": true,
 }

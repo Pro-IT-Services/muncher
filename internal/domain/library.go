@@ -9,11 +9,12 @@ const (
 	LibraryMovies LibraryKind = "movie"
 	LibraryShows  LibraryKind = "show"
 	LibraryMusic  LibraryKind = "music"
+	LibraryBooks  LibraryKind = "book"
 )
 
 // Valid reports whether k is a supported library kind.
 func (k LibraryKind) Valid() bool {
-	return k == LibraryMovies || k == LibraryShows || k == LibraryMusic
+	return k == LibraryMovies || k == LibraryShows || k == LibraryMusic || k == LibraryBooks
 }
 
 // Library is a set of folders scanned as one collection.
@@ -61,6 +62,10 @@ const (
 	ItemArtist ItemKind = "artist"
 	ItemAlbum  ItemKind = "album"
 	ItemTrack  ItemKind = "track"
+	// Books: a book has one version per format (EPUB, PDF, comic archive);
+	// an audiobook one version whose files are its parts, in order.
+	ItemAudiobook ItemKind = "audiobook"
+	ItemBook      ItemKind = "book"
 )
 
 // Playable reports whether items of this kind are videos with media files.
@@ -69,8 +74,11 @@ func (k ItemKind) Playable() bool { return k == ItemMovie || k == ItemEpisode }
 // Music reports whether the kind belongs to a music library.
 func (k ItemKind) Music() bool { return k == ItemArtist || k == ItemAlbum || k == ItemTrack }
 
-// HasFiles reports whether items of this kind have media files: videos and tracks.
-func (k ItemKind) HasFiles() bool { return k.Playable() || k == ItemTrack }
+// HasFiles reports whether items of this kind have media files.
+func (k ItemKind) HasFiles() bool { return k.Playable() || k == ItemTrack || k.Book() }
+
+// Book reports whether the kind belongs to a book library.
+func (k ItemKind) Book() bool { return k == ItemAudiobook || k == ItemBook }
 
 // Item is a movie, show, season or episode.
 type Item struct {
@@ -219,6 +227,8 @@ type UserItemData struct {
 	LastPlayedAt *time.Time
 	Favorite     bool
 	UpdatedAt    time.Time
+	// Locator is where a reader is in a book (JSON), "" for other items.
+	Locator string
 }
 
 // Item query sort orders (besides the browse sorts in db).

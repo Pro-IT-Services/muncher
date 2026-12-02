@@ -248,6 +248,11 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/playlists/{id}/entries", s.authed(s.addPlaylistEntries)},
 		{"DELETE", "/api/v1/playlists/{id}/entries/{entry}", s.authed(s.removePlaylistEntry)},
 		{"PUT", "/api/v1/playlists/{id}/order", s.authed(s.orderPlaylist)},
+		{"GET", "/api/v1/libraries/{id}/books/{view}", s.authed(s.libraryScoped(s.libraryBooks))},
+		{"GET", "/api/v1/items/{id}/audiobook", s.authed(s.itemScoped(s.audiobook))},
+		{"PUT", "/api/v1/items/{id}/reading", s.authed(s.itemScoped(s.saveReading))},
+		{"POST", "/api/v1/files/{id}/read", s.authed(s.fileScoped(s.openRead))},
+		{"GET", "/api/v1/read/{token}/{rest...}", http.HandlerFunc(s.readFile)},
 		{"GET", "/api/v1/admin/settings/jellyfin", s.admin(s.getJellyfinSettings)},
 		{"PUT", "/api/v1/admin/settings/jellyfin", s.admin(s.putJellyfinSettings)},
 	}

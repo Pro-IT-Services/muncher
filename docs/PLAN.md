@@ -471,6 +471,53 @@ Implementation notes (Phase 8, first round: music):
   API as Finamp and Symfonium call it (`internal/app/jellyfin_music_test.go`). Finamp and
   Symfonium themselves are to be tried on devices, like the other apps.
 
+Implementation notes (Phase 8, second round: books):
+
+- Scope agreed: audiobooks first, then ebooks and comics with a reader in the web app; books in
+  apps that know Jellyfin's Book and AudioBook types.
+- Model: a book library holds books and audiobooks. A book has one version per file, so the EPUB
+  and the PDF of one book are two versions of it; an audiobook has one version whose files are its
+  parts, in name order ("CD1/2.mp3" before "CD1/10.mp3" before "CD2/01.mp3"); an .m4b is a whole
+  audiobook by itself. Authors and narrators are people (new credit roles), a series is a
+  collection with the book's number in it, subjects are genres, the ISBN an external id.
+  Migration 00011 moves the kinds a library or item may have into two small tables
+  (`library_kinds`, `item_kinds`), so later kinds are rows rather than another table rebuild,
+  allows the new credit roles, and adds `user_item_data.locator` for a reader's place.
+- Reading what books say (`internal/books`, pure Go, with size limits on archive entries): EPUB 2
+  and 3 package documents (title, authors and narrators by role, description, language, date,
+  subjects, ISBN, Calibre and EPUB 3 series, cover, spine, table of contents from the nav document
+  or the NCX), ComicInfo.xml and page order in CBZ files, PDF document information, audiobook tags
+  (album as the book, album artist or artist as the author, composer or narrator tags, series in
+  MVNM/MVIN or series tags). Calibre's metadata.opf and Audiobookshelf's desc.txt and reader.txt
+  next to a book are read too, and folder names fill gaps (Calibre's "Author/Title (12)/",
+  "Author/Series/03 - Title/"). CBR (RAR) files are listed and can be downloaded, not read in the
+  browser. There is no online book provider yet (see below).
+- Covers: a picture in the book's own folder, else one named after the file, else the EPUB's
+  cover, the comic's first page or the picture inside the audio file, taken out when first shown
+  and cached.
+- Reading: opening a book gives the reader a signed address (12 hours, one file, for a user who
+  may still see it). EPUB pages are served from the archive into a sandboxed frame with no
+  scripts and a strict content security policy, with the reader's own stylesheet added (dark,
+  light or sepia, text size); the place (chapter and how far down) is kept per person. Comics are
+  shown page by page; PDFs in the browser's own viewer. Reaching the last page marks a book
+  finished.
+- Listening: the audiobook player is its own bar (one bar shows at a time; music and books pause
+  each other) with chapters, 30-second skips, speed (0.8× to 2×), a sleep timer (minutes or the
+  end of the chapter), lock-screen controls, and the place saved on the server every 15 seconds.
+  An audiobook counts as finished in its last two minutes (or last twentieth when it is short).
+- Jellyfin-compatible API: a "books" library view, Book and AudioBook items with authors and
+  chapters, audiobook PlaybackInfo and streams; an audiobook in several files is joined by
+  FFmpeg into one converted stream as long as the book (single-file ones play as they are), so
+  apps can seek across parts. Books download as they are.
+- Not yet: an online book provider (Open Library or Google Books) for descriptions and covers of
+  books without them, reading CBR and MOBI/AZW3, OPDS for e-readers, and syncing reading places
+  with apps.
+- Tests: the readers in `internal/books`, the book scan with real audio parts and archives,
+  conformance on both databases (kind tables, credits, series, the reader's place), the web API
+  end to end (`internal/app/books_test.go`: covers, people, series, sandboxed pages, comic pages,
+  the PDF, progress, audiobook parts and chapters, access) and the compatible API
+  (`TestJellyfinBooks`).
+
 ### 4.2 Dependency policy
 
 - Before every build: `govulncheck ./...` and `npm audit`. CI fails on known vulnerabilities.
@@ -809,7 +856,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly. **Status 2026-12-02: done.** Covered by a real crash-and-resume test, a scanned-library rename and undo, and an API test on both databases; checked in the browser. OMDb, fanart.tv and provider caching moved on to Phase 6 (see notes) |
 | 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues; OMDb and fanart.tv providers, provider response caching (from Phase 5) | Request to available loop verified against real Radarr and Sonarr instances. **Status 2026-12-02: built**; the loop passes end to end against stand-ins and in the browser; the run against real Radarr and Sonarr is still to do (see notes) |
 | 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play. **Status 2026-12-02: Jellyfin-compatible API built** for Findroid, Swiftfin, Infuse and Jellyfin for Android TV (agreed list); scripted end to end in tests, to be tried on devices with `docs/jellyfin-apps.md`. Downloads, watch together and Chromecast casting built and tested on the server; Chromecast and the apps still to be tried on devices |
-| 8. More media | Music first (this round); then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Music: a tagged music library scans into artists, albums and songs; covers and MusicBrainz details are added; the web player plays FLAC, MP3, AAC and converted files with a queue; playlists work; Finamp and Symfonium can browse, play and keep playlists. **Status 2026-12-02: music built**; covered by tests on both databases and checked in the browser; Finamp and Symfonium still to be tried on devices. Later rounds are planned when music is accepted |
+| 8. More media | Music (round 1), books (round 2); then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Music: a tagged music library scans into artists, albums and songs; covers and MusicBrainz details are added; the web player plays FLAC, MP3, AAC and converted files with a queue; playlists work; Finamp and Symfonium can browse, play and keep playlists. **Status 2026-12-02: music built**; covered by tests on both databases and checked in the browser; Finamp and Symfonium still to be tried on devices. **Books built 2026-12-02**: EPUB, PDF and comics with a reader, audiobooks with chapters, speed and a sleep timer, books in apps; tests on both databases. Next rounds: Live TV and DVR, photos, DLNA and plugins |
 
 ## 11. Risks
 

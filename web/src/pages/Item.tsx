@@ -10,6 +10,7 @@ import { SubtitleDialog } from "./Subtitles";
 import { ReportIssueDialog } from "./Issues";
 import { DownloadDialog } from "./Downloads";
 import { MusicItem } from "./Music";
+import { BookItem } from "./Books";
 
 const RATING_NAMES = { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic" } as const;
 
@@ -80,6 +81,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
 
   if (error) return <Alert>{error}</Alert>;
   if (!item) return <p className="muted">Loading…</p>;
+  if (item.kind === "book" || item.kind === "audiobook") return <BookItem item={item} isAdmin={isAdmin} reload={load} />;
   if (item.kind === "artist" || item.kind === "album" || item.kind === "track")
     return <MusicItem item={item} isAdmin={isAdmin} reload={load} />;
 
