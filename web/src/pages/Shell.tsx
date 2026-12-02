@@ -12,6 +12,7 @@ import { AdminPage } from "./AdminPage";
 import { CollectionPage, PersonPage, SearchBox, SearchPage } from "./Browse";
 import { LinkPage } from "./Link";
 import { NotificationBell } from "./Notifications";
+import { ManagePage } from "./Manage";
 
 export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => void; onUserChanged: () => void }) {
   const { user } = props;
@@ -41,7 +42,8 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   let page;
   let m: Record<string, string> | null;
   if ((m = match("/library/:id", path)))
-    page = <LibraryPage key={m.id} id={m.id} libraries={libraries} genre={params.get("genre") ?? ""} />;
+    page = <LibraryPage key={m.id} id={m.id} libraries={libraries} genre={params.get("genre") ?? ""} isAdmin={isAdmin} />;
+  else if ((m = match("/admin/library/:id", path)) && isAdmin) page = <ManagePage key={m.id} id={m.id} libraries={libraries} />;
   else if ((m = match("/item/:id", path))) page = <ItemPage key={m.id} id={m.id} isAdmin={isAdmin} />;
   else if ((m = match("/person/:id", path))) page = <PersonPage key={m.id} id={m.id} />;
   else if ((m = match("/collection/:id", path))) page = <CollectionPage key={m.id} id={m.id} />;

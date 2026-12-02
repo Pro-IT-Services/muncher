@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Card, type Library } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
@@ -9,13 +9,15 @@ type Sort = "title" | "added" | "year" | "rating";
 
 const PAGE = 120;
 
-export function LibraryPage({ id, libraries, genre }: { id: string; libraries: Library[]; genre: string }) {
+export function LibraryPage({ id, libraries, genre, isAdmin }: { id: string; libraries: Library[]; genre: string; isAdmin: boolean }) {
   const lib = libraries.find((l) => l.id === id);
   const [sort, setSort] = useState<Sort>(() => (localStorage.getItem(`muncher.sort.${id}`) as Sort) ?? "title");
   const [genres, setGenres] = useState<{ name: string; items: number }[]>([]);
   const [items, setItems] = useState<Card[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const load = useCallback(
     (offset = 0) => {
@@ -76,6 +78,17 @@ export function LibraryPage({ id, libraries, genre }: { id: string; libraries: L
             </select>
           </label>
         )}
+        {isAdmin && (
+          <button
+            className="small"
+            onClick={() => {
+              setSelecting(!selecting);
+              setSelected(new Set());
+            }}
+          >
+            {selecting ? "Done" : "Edit several"}
+          </button>
+        )}
         <label className="sort">
           <span className="muted small">Sort</span>
           <select value={sort} onChange={(e) => changeSort(e.target.value as Sort)}>
@@ -95,7 +108,49 @@ export function LibraryPage({ id, libraries, genre }: { id: string; libraries: L
         </p>
       ) : (
         <>
-          <Grid cards={items} />
+          {selecting ? (
+            <>
+              <BulkBar
+                ids={[...selected]}
+                onDone={() => {
+                  load(0);
+                  loadGenres();
+                }}
+              />
+              <div className="actions">
+                <button className="small" onClick={() => setSelected(new Set(items.map((c) => c.id)))}>
+                  Select all {items.length < total ? `${items.length} shown` : ""}
+                </button>
+                <button className="small" onClick={() => setSelected(new Set())}>
+                  Select none
+                </button>
+                <span className="muted small">{selected.size} selected</span>
+              </div>
+              <ul className="list select-list">
+                {items.map((c) => (
+                  <li key={c.id}>
+                    <label className="check grow">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(c.id)}
+                        onChange={(e) => {
+                          const next = new Set(selected);
+                          if (e.target.checked) next.add(c.id);
+                          else next.delete(c.id);
+                          setSelected(next);
+                        }}
+                      />
+                      <span>
+                        {c.title} {c.year && <span className="muted">({c.year})</span>}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <Grid cards={items} />
+          )}
           {items.length < total && (
             <div className="actions center-row">
               <button onClick={() => load(items.length)}>Show more</button>
@@ -104,5 +159,69 @@ export function LibraryPage({ id, libraries, genre }: { id: string; libraries: L
         </>
       )}
     </>
+  );
+}
+
+const split = (v: string) =>
+  v
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+/** Changes the selected titles at once. Changed fields are kept on refresh, as with single edits. */
+function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+  const [add, setAdd] = useState("");
+  const [remove, setRemove] = useState("");
+  const [rating, setRating] = useState("");
+  const [unlock, setUnlock] = useState(false);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNote("");
+    const body: Record<string, unknown> = { itemIds: ids, addGenres: split(add), removeGenres: split(remove) };
+    if (rating.trim()) body.contentRating = rating.trim();
+    if (unlock) body.unlock = ["genres", "contentRating"];
+    try {
+      const r = await api.post<{ updated: number }>("/api/v1/admin/items/bulk", body);
+      setNote(`${r.updated} title(s) changed.`);
+      setAdd("");
+      setRemove("");
+      setRating("");
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const nothing = !add.trim() && !remove.trim() && !rating.trim() && !unlock;
+  return (
+    <form className="panel bulk-bar" onSubmit={submit}>
+      <div className="inline-form">
+        <label>
+          <span className="muted small">Add genres</span> <input value={add} onChange={(e) => setAdd(e.target.value)} placeholder="Classic, Noir" />
+        </label>
+        <label>
+          <span className="muted small">Remove genres</span> <input value={remove} onChange={(e) => setRemove(e.target.value)} />
+        </label>
+        <label>
+          <span className="muted small">Age rating</span> <input value={rating} onChange={(e) => setRating(e.target.value)} size={6} placeholder="PG-13" />
+        </label>
+        <label className="check" title="Let the next metadata refresh replace genres and the age rating again">
+          <input type="checkbox" checked={unlock} onChange={(e) => setUnlock(e.target.checked)} /> Unlock genres and rating
+        </label>
+        <button className="primary" disabled={busy || ids.length === 0 || nothing}>
+          Change {ids.length} title(s)
+        </button>
+      </div>
+      <Alert>{error}</Alert>
+      <Alert kind="ok">{note}</Alert>
+    </form>
   );
 }

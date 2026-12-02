@@ -239,16 +239,11 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := principal(r).User
-	u, err := s.Store.Users().Get(r.Context(), r.PathValue("id"))
-	if err != nil {
-		s.libraryError(w, "get user", err)
+	u, ok := s.managedUser(w, r)
+	if !ok {
 		return
 	}
-	// Admins do not manage the owner or (unless owner) other admins.
-	if u.ID != me.ID && (u.Role == domain.RoleOwner || (u.Role == domain.RoleAdmin && me.Role != domain.RoleOwner)) {
-		writeError(w, http.StatusForbidden, "forbidden", "only the owner can change this account")
-		return
-	}
+	var err error
 	wasDisabled := u.Disabled
 	libs, status, msg := s.applyChange(r, me, u, c, false)
 	if status != 0 {
@@ -256,6 +251,11 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var hash string
+	if c.Password != nil && u.ID == me.ID {
+		// Your own password needs your current one: /me/password.
+		writeError(w, http.StatusForbidden, "forbidden", "change your own password under Your account; it asks for the current one")
+		return
+	}
 	if c.Password != nil {
 		if err := auth.ValidatePassword(*c.Password, u.Username); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
@@ -301,12 +301,11 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	me := principal(r).User
-	u, err := s.Store.Users().Get(r.Context(), r.PathValue("id"))
-	if err != nil {
-		s.libraryError(w, "get user", err)
+	u, ok := s.managedUser(w, r)
+	if !ok {
 		return
 	}
-	if u.ID == me.ID || u.Role == domain.RoleOwner || (u.Role == domain.RoleAdmin && me.Role != domain.RoleOwner) {
+	if u.ID == me.ID || u.Role == domain.RoleOwner {
 		writeError(w, http.StatusForbidden, "forbidden", "this account cannot be deleted by you")
 		return
 	}
@@ -318,8 +317,29 @@ func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// managedUser loads the account in the path and checks the caller may
+// manage it: admins do not manage the owner, and only the owner manages
+// other admins. Everyone may manage their own account.
+func (s *server) managedUser(w http.ResponseWriter, r *http.Request) (*domain.User, bool) {
+	me := principal(r).User
+	u, err := s.Store.Users().Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.libraryError(w, "get user", err)
+		return nil, false
+	}
+	if u.ID != me.ID && (u.Role == domain.RoleOwner || (u.Role == domain.RoleAdmin && me.Role != domain.RoleOwner)) {
+		writeError(w, http.StatusForbidden, "forbidden", "only the owner can manage this account")
+		return nil, false
+	}
+	return u, true
+}
+
 func (s *server) userDevices(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Store.Devices().ListByUser(r.Context(), r.PathValue("id"))
+	u, ok := s.managedUser(w, r)
+	if !ok {
+		return
+	}
+	list, err := s.Store.Devices().ListByUser(r.Context(), u.ID)
 	if err != nil {
 		s.internalError(w, "devices", err)
 		return
@@ -340,7 +360,11 @@ func (s *server) userDevices(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) deleteUserDevice(w http.ResponseWriter, r *http.Request) {
-	err := s.Store.Devices().Delete(r.Context(), r.PathValue("device"), r.PathValue("id"))
+	u, ok := s.managedUser(w, r)
+	if !ok {
+		return
+	}
+	err := s.Store.Devices().Delete(r.Context(), r.PathValue("device"), u.ID)
 	switch {
 	case errors.Is(err, db.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "no such device")
@@ -369,7 +393,9 @@ func (s *server) updateMe(w http.ResponseWriter, r *http.Request) {
 		}
 		u.DisplayName = name
 	}
-	if err := s.Store.Users().Update(r.Context(), u); err != nil {
+	// Only the name: writing back the whole account as loaded at the start
+	// of the request could undo a restriction an admin made meanwhile.
+	if err := s.Store.Users().SetDisplayName(r.Context(), u.ID, u.DisplayName); err != nil {
 		s.internalError(w, "update me", err)
 		return
 	}

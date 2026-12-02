@@ -308,3 +308,47 @@ export function browserDevice() {
     platform: "web",
   };
 }
+
+export type Templates = { movieFolder: string; movieFile: string; showFolder: string; seasonFolder: string; episodeFile: string };
+
+export type ManagerSettings = {
+  writeMode: "readonly" | "managed";
+  templates: Templates;
+  defaults: Templates;
+  fields: string[];
+  examples: { movie: string; episode: string };
+};
+
+export type FileOp = { seq: number; op: string; src?: string; dst?: string; state: string; error?: string; itemId?: string };
+
+export type Batch = {
+  id: string;
+  libraryId: string;
+  kind: "rename" | "export" | "subtitles";
+  state: "planned" | "running" | "done" | "failed" | "undoing" | "undone";
+  summary: Record<string, unknown>;
+  error?: string;
+  createdAt: string;
+  finishedAt?: string;
+  ops?: FileOp[];
+};
+
+export type PlanResult = {
+  batch: Batch | null;
+  unchanged: number;
+  conflicts: { itemId: string; title: string; reason: string }[];
+};
+
+export type ReportItem = { itemId: string; title: string; detail: string };
+
+export type SubtitleSettings = { hasKey: boolean; username: string; hasPassword: boolean; languages: string[] };
+
+export type SubtitleResult = {
+  fileId: number;
+  language: string;
+  release: string;
+  downloads: number;
+  hashMatch: boolean;
+  hearingImpaired: boolean;
+  forced: boolean;
+};

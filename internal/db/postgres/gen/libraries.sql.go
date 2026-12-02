@@ -226,13 +226,15 @@ func (q *Queries) SetLibraryScanned(ctx context.Context, arg SetLibraryScannedPa
 }
 
 const updateLibrary = `-- name: UpdateLibrary :execrows
-UPDATE libraries SET name = $1, settings = $2, updated_at = $3
-WHERE id = $4
+UPDATE libraries SET name = $1, settings = $2, write_mode = $3,
+                     updated_at = $4
+WHERE id = $5
 `
 
 type UpdateLibraryParams struct {
 	Name      string
 	Settings  string
+	WriteMode string
 	UpdatedAt int64
 	ID        uuid.UUID
 }
@@ -241,6 +243,7 @@ func (q *Queries) UpdateLibrary(ctx context.Context, arg UpdateLibraryParams) (i
 	result, err := q.db.Exec(ctx, updateLibrary,
 		arg.Name,
 		arg.Settings,
+		arg.WriteMode,
 		arg.UpdatedAt,
 		arg.ID,
 	)

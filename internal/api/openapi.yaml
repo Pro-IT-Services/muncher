@@ -1252,6 +1252,248 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
 
+  /api/v1/admin/libraries/{id}/manager:
+    get:
+      summary: A library's write mode and naming templates, with examples (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { type: object }
+    put:
+      summary: Set write mode (readonly or managed) and naming templates (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [writeMode, templates]
+              properties:
+                writeMode: { type: string, enum: [readonly, managed] }
+                templates: { $ref: "#/components/schemas/Templates" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { type: object }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/libraries/{id}/manager/rename:
+    post:
+      summary: Plan renaming and organising a library by its templates (admins). Nothing changes until the batch is applied.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Nothing to do
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanResult" }
+        "201":
+          description: A planned batch to review
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanResult" }
+
+  /api/v1/admin/libraries/{id}/manager/export:
+    post:
+      summary: Plan writing NFO files and artwork next to the media (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nfo: { type: boolean }
+                artwork: { type: boolean }
+                overwrite: { type: boolean, description: Replace existing files (kept in the trash for undo) }
+      responses:
+        "200":
+          description: Nothing to do
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanResult" }
+        "201":
+          description: A planned batch to review
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanResult" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/libraries/{id}/manager/batches:
+    get:
+      summary: Recent batches of a library, newest first (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Batches
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Batch" } }
+
+  /api/v1/admin/libraries/{id}/reports:
+    get:
+      summary: Duplicates, unmatched, broken and low-quality titles, missing subtitles and missing episodes (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: subtitleLanguage, in: query, schema: { type: string } }
+        - { name: minHeight, in: query, schema: { type: integer, default: 720 } }
+        - { name: episodes, in: query, description: Check missing episodes with TMDb, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Reports by kind
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/admin/manager/batches/{id}:
+    get:
+      summary: A batch with its steps (paths relative to the library folder) (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The batch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Batch" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Discard a plan that was never applied (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Discarded }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/manager/batches/{id}/apply:
+    post:
+      summary: Apply a planned batch, or carry on with a failed one (admins; managed libraries only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/manager/batches/{id}/undo:
+    post:
+      summary: Undo an applied batch (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/items/bulk:
+    post:
+      summary: Edit many titles at once (admins); edited fields are locked as with single edits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemIds]
+              properties:
+                itemIds: { type: array, items: { type: string }, maxItems: 1000 }
+                addGenres: { type: array, items: { type: string } }
+                removeGenres: { type: array, items: { type: string } }
+                contentRating: { type: string }
+                unlock: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: How many were changed
+          content:
+            application/json:
+              schema: { type: object, properties: { updated: { type: integer } } }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/items/{id}/subtitles:
+    get:
+      summary: Search OpenSubtitles for a movie or episode, exact-file matches first (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: language, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Subtitles on offer
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+        "409": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Download a subtitle and save it next to the video as an undoable batch (admins; managed libraries)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileId, language]
+              properties:
+                fileId: { type: integer }
+                language: { type: string }
+                forced: { type: boolean }
+      responses:
+        "202":
+          description: Saving
+          content:
+            application/json:
+              schema: { type: object, properties: { batchId: { type: string } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/settings/subtitles:
+    get:
+      summary: OpenSubtitles account (secrets are never returned) and languages (admins)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { type: object }
+    put:
+      summary: Change the OpenSubtitles account and languages (admins); key and password are stored encrypted
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                apiKey: { type: string, description: Absent keeps the stored key }
+                username: { type: string }
+                password: { type: string, description: Absent keeps the stored password }
+                languages: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { type: object }
+        "422": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -1265,6 +1507,48 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    Templates:
+      type: object
+      description: "{field} is replaced, {field:02} pads numbers, [text] is left out when a field in it is empty"
+      properties:
+        movieFolder: { type: string }
+        movieFile: { type: string }
+        showFolder: { type: string }
+        seasonFolder: { type: string }
+        episodeFile: { type: string }
+
+    Batch:
+      type: object
+      properties:
+        id: { type: string }
+        libraryId: { type: string }
+        kind: { type: string, enum: [rename, export, subtitles] }
+        state: { type: string, enum: [planned, running, done, failed, undoing, undone] }
+        summary: { type: object }
+        error: { type: string }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        ops:
+          type: array
+          items:
+            type: object
+            properties:
+              seq: { type: integer }
+              op: { type: string, enum: [mkdir, move, write, trash, rmdir] }
+              src: { type: string }
+              dst: { type: string }
+              state: { type: string }
+              error: { type: string }
+
+    PlanResult:
+      type: object
+      properties:
+        batch: { $ref: "#/components/schemas/Batch" }
+        unchanged: { type: integer }
+        conflicts:
+          type: array
+          items: { type: object, properties: { itemId: { type: string }, title: { type: string }, reason: { type: string } } }
+
     AdminUser:
       type: object
       properties:

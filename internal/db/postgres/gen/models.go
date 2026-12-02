@@ -70,6 +70,21 @@ type Device struct {
 	LastIp         string
 }
 
+type FileOperation struct {
+	ID      uuid.UUID
+	BatchID uuid.UUID
+	Seq     int32
+	Op      string
+	Src     string
+	Dst     string
+	Staged  string
+	Backup  string
+	ItemID  *uuid.UUID
+	State   string
+	Error   string
+	DoneAt  *int64
+}
+
 type Image struct {
 	ID           uuid.UUID
 	ItemID       *uuid.UUID
@@ -261,6 +276,18 @@ type Notification struct {
 	Link      string
 	CreatedAt int64
 	ReadAt    *int64
+}
+
+type OperationBatch struct {
+	ID         uuid.UUID
+	LibraryID  uuid.UUID
+	Kind       string
+	State      string
+	CreatedBy  *uuid.UUID
+	Summary    string
+	Error      string
+	CreatedAt  int64
+	FinishedAt *int64
 }
 
 type Person struct {

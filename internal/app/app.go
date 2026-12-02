@@ -32,6 +32,7 @@ import (
 	"muncher/internal/images"
 	"muncher/internal/jobs"
 	"muncher/internal/library"
+	"muncher/internal/manager"
 	"muncher/internal/metadata"
 	"muncher/internal/notify"
 	"muncher/internal/playback"
@@ -318,6 +319,23 @@ func (a *App) enterNormal(store db.Store) {
 		}
 	}()
 
+	imageHost := metadata.NewTMDb("", "", "").ImageHost()
+	imgs := &images.Cache{Store: store, Dir: filepath.Join(a.paths.CacheDir, "images"),
+		Hosts: func() []string { return []string{imageHost} }}
+	// The manager: renames, exports and subtitles as journaled batches.
+	mgr := &manager.Service{
+		Store: store, Log: a.log, Journal: &manager.Journal{Store: store, Log: a.log}, Box: a.box, Images: imgs,
+		Guide: refresher, StageDir: filepath.Join(a.paths.DataDir, "manager"),
+		Rescan: func(ctx context.Context, libraryID string) {
+			if _, err := libs.Scan(ctx, libraryID); err != nil {
+				a.log.Warn("queue scan after a change", "err", err)
+			}
+		},
+	}
+	mgr.Register(runner)
+	// Batches a crash interrupted carry on before anything else changes.
+	go mgr.Journal.Resume(a.ctx)
+
 	libs.AfterScan = func(ctx context.Context, libraryID string, res library.Result) {
 		if res.Added+res.Changed+res.Restored == 0 {
 			return
@@ -334,9 +352,6 @@ func (a *App) enterNormal(store db.Store) {
 			pb.QueueAnalysis(ctx, runner, libraryID)
 		}
 	}
-	imageHost := metadata.NewTMDb("", "", "").ImageHost()
-	imgs := &images.Cache{Store: store, Dir: filepath.Join(a.paths.CacheDir, "images"),
-		Hosts: func() []string { return []string{imageHost} }}
 	go func() {
 		if n, err := metadata.BackfillSearchText(a.ctx, store); err != nil {
 			a.log.Warn("building the search index", "err", err)
@@ -360,7 +375,7 @@ func (a *App) enterNormal(store db.Store) {
 	a.setHandler(api.NewHandler(api.Deps{
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
-		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb,
+		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb, Manager: mgr,
 	}))
 	a.log.Info("server is ready")
 }

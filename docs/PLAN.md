@@ -237,6 +237,57 @@ Implementation notes (Phase 4):
   server: accounts and roles, what each person sees and cannot reach, a TV signing in with a code
   and being signed out, per-person history and statistics, notifications only for visible titles,
   limits changed and lifted, disabling an account, preferences and passwords.
+- Fixed after Phase 4 (with Phase 5): an admin could list and sign out the owner's (or another
+  admin's) devices, and could set their own password without the current one through the user
+  admin API; both are refused now. Changing your display name no longer writes back a stale copy
+  of your account.
+
+Implementation notes (Phase 5):
+
+- Libraries are read-only unless an admin makes them `managed` on the library's Manage files
+  page (the change is logged as a warning). Plans can be made on read-only libraries; applying,
+  undoing and saving subtitles need `managed`.
+- Every change is a batch in `operation_batches` with its steps in `file_operations`: mkdir, move,
+  write, trash and rmdir. A plan is made first and shown with paths relative to the library;
+  applying runs as the `manager.apply` job, one batch per library at a time. Each step is done on
+  disk first and then recorded, in the same transaction that moves the catalogue's paths (files,
+  external subtitles, local artwork; exact paths and folder prefixes), so items, watch state and
+  ids stay put. Every step is safe to repeat: a move whose source is gone and whose target exists
+  counts as done, a write whose target already has the content counts as done. Batches left
+  running or undoing are resumed at startup. Undo walks the done steps backwards; a written file
+  that was changed afterwards is kept, with a note on the step.
+- Nothing is deleted. Replaced files go to `<library folder>/.muncher-trash/<batch>/`, which the
+  scanner skips; writes are staged in `<data dir>/manager/<batch>/` and put in place with a
+  temporary file, fsync and rename. Every path must be inside a library folder (symlinks
+  resolved) and never the folder itself.
+- Templates per library: `{title}[ ({year})]` folders, `{show} - S{season:02}E{episode:02}[ - {title}]`
+  episodes and so on; `[ ]` drops a part whose field is empty. Names are made safe for Windows,
+  macOS and Linux (reserved names, `:`, control characters, 200 bytes). Sidecar files (NFO,
+  subtitles, `-poster.jpg` …) move with their video. Titles whose new names would clash are left
+  alone and listed, so a plan never overwrites anything.
+- Export writes Kodi-layout NFO files (read back by our own NFO reader in the tests) and the
+  selected artwork: `poster.jpg`/`fanart.jpg` in a movie's own folder (or `<name>-poster.jpg`
+  when several share one), `tvshow.nfo`, `seasonXX-poster.jpg`, `<episode>-thumb.jpg`. Existing
+  files are kept unless "replace" is chosen, and then go to the trash.
+- Reports: unmatched, broken (missing or unreadable files), duplicates, low quality (below a chosen
+  height), missing subtitles in a language (embedded or next to the file) and missing episodes
+  (aired episodes from TMDb, specials skipped).
+- Bulk edit adds or removes genres and sets the age rating for up to 1000 titles; edited fields
+  are locked as with single edits, and can be unlocked the same way.
+- Subtitles come from OpenSubtitles.com with the admin's own API key and account (stored
+  encrypted, never returned). Search uses the file's OpenSubtitles hash plus TMDb ids, exact-file
+  matches first. A download is checked (5 MB, HTTPS link, really a subtitle), converted to UTF-8
+  and saved as `<video>.<lang>[.forced].srt` through a batch, so it can be undone.
+- Exit criterion: `internal/manager/journal_test.go` crashes a real child process twice during a
+  rename (once after a step is done on disk but before it is recorded, once after it is
+  recorded), resumes, then crashes the undo half-way and resumes that too; the folder tree and the
+  catalogue end up exactly as they began. `rename_test.go` renames a scanned messy library, checks
+  that a rescan finds nothing new and a second plan is empty, then undoes it byte for byte;
+  `internal/app/manager_test.go` runs the same through the API with export, reports, bulk edit
+  and subtitles against a stand-in OpenSubtitles. Checked in the browser too.
+- Not done in Phase 5: OMDb and fanart.tv providers and caching provider responses in `cache.db`
+  were moved here from Phase 2 and are moved again, to Phase 6, where Discover needs ratings,
+  logos and cached TMDb lists anyway. Manual match and the artwork picker were done in Phase 2.
 
 ### 4.2 Dependency policy
 
@@ -570,11 +621,11 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 |---|---|---|
 | 0. Foundations | Repo, CI, config, logging, `Store` with both adapters and conformance suite, migrations, jobs, events, auth, setup mode and wizard, empty web UI shell | Fresh start reaches a signed-in empty dashboard on SQLite and on PostgreSQL; backup round trip passes. **Status 2026-12-01: done.** Both criteria met and covered by automated tests (setup-to-dashboard on both backends; SQLite → PostgreSQL → SQLite backup round trip with identical data). Open: license (D3) |
 | 1. Library core | Libraries, scanner, watcher, filename parser, ffprobe, four-layer model, browse UI, direct play in the browser, resume | A movie and a TV library scan correctly; moves and unreachable drives lose nothing; direct play and resume work. **Status 2026-12-01: done.** All three criteria covered by automated tests and checked in the browser (see notes below) |
-| 2. Metadata | TMDb, OMDb, fanart, local NFO and artwork reading, people, genres, collections, images, search | Corpus libraries match at an agreed rate; manual match and locked fields work; search works on both backends. **Status 2026-12-01: done** for TMDb, NFO and local artwork; all three criteria covered by automated tests on both backends and checked in the browser against a stand-in TMDb. OMDb and fanart.tv moved to Phase 5 (see notes) |
+| 2. Metadata | TMDb, OMDb, fanart, local NFO and artwork reading, people, genres, collections, images, search | Corpus libraries match at an agreed rate; manual match and locked fields work; search works on both backends. **Status 2026-12-01: done** for TMDb, NFO and local artwork; all three criteria covered by automated tests on both backends and checked in the browser against a stand-in TMDb. OMDb and fanart.tv moved to Phase 5, then to Phase 6 (see notes) |
 | 3. Playback engine | Decision function, device profiles, HLS transcoding, hardware acceleration, subtitles, trickplay, markers | Fixture matrix passes; software and at least Quick Sync, NVENC and VA-API transcodes verified on real hardware. **Status 2026-12-01: built; fixture matrix, software and NVENC verified. Quick Sync and VA-API still need verification on Intel/AMD hardware** (see notes) |
 | 4. Household | Roles, library access, parental limits, device management, device-code sign-in, play history and stats, notifications, scheduled backups | Multi-user household scenario passes end to end. **Status 2026-12-02: done.** The scenario test passes on SQLite and PostgreSQL, the access rules have their own conformance test, and the pages were checked in the browser |
-| 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly |
-| 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues | Request to available loop verified against real Radarr and Sonarr instances |
+| 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly. **Status 2026-12-02: done.** Covered by a real crash-and-resume test, a scanned-library rename and undo, and an API test on both databases; checked in the browser. OMDb, fanart.tv and provider caching moved on to Phase 6 (see notes) |
+| 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues; OMDb and fanart.tv providers, provider response caching (from Phase 5) | Request to available loop verified against real Radarr and Sonarr instances |
 | 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play |
 | 8. More media | Music, then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Planned separately when Phase 6 is done |
 

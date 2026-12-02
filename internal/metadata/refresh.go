@@ -1097,3 +1097,90 @@ func ParseYear(s string) int {
 	}
 	return y
 }
+
+// ── episode guide and bulk edits ─────────────────────────────────────────
+
+// Aired lists, per season, the episodes of a TMDb show that had aired by
+// before (for the missing-episodes report).
+func (r *Refresher) Aired(ctx context.Context, tmdbID string, before time.Time) (map[int][]int, error) {
+	client, _, err := r.Client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if client == nil {
+		return nil, ErrNoTMDbKey
+	}
+	show, err := client.Show(ctx, tmdbID)
+	if err != nil {
+		return nil, err
+	}
+	cutoff := before.Format("2006-01-02")
+	out := map[int][]int{}
+	for _, s := range show.Seasons {
+		season, err := client.Season(ctx, tmdbID, s.Number)
+		if err != nil {
+			if errors.Is(err, errNotFound) {
+				continue
+			}
+			return nil, err
+		}
+		for _, e := range season.Episodes {
+			if e.AirDate != "" && e.AirDate <= cutoff {
+				out[s.Number] = append(out[s.Number], e.Episode)
+			}
+		}
+	}
+	return out, nil
+}
+
+// BulkChange is one edit applied to many items.
+type BulkChange struct {
+	AddGenres     []string `json:"addGenres"`
+	RemoveGenres  []string `json:"removeGenres"`
+	ContentRating *string  `json:"contentRating"`
+	Unlock        []string `json:"unlock"`
+}
+
+// BulkEdit applies a change to each item; edited fields are locked as with
+// single edits.
+func (r *Refresher) BulkEdit(ctx context.Context, ids []string, c BulkChange) (int, error) {
+	n := 0
+	for _, id := range ids {
+		e := Edit{ContentRating: c.ContentRating, Unlock: c.Unlock}
+		if len(c.AddGenres) > 0 || len(c.RemoveGenres) > 0 {
+			tags, err := r.Store.Metadata().ItemTags(ctx, id)
+			if err != nil {
+				return n, err
+			}
+			var genres []string
+			for _, t := range tags {
+				if t.Kind == "genre" && !containsFold(c.RemoveGenres, t.Name) {
+					genres = append(genres, t.Name)
+				}
+			}
+			for _, g := range c.AddGenres {
+				if g = strings.TrimSpace(g); g != "" && !containsFold(genres, g) {
+					genres = append(genres, g)
+				}
+			}
+			if genres == nil {
+				genres = []string{}
+			}
+			e.Genres = &genres
+		}
+		if _, err := r.EditItem(ctx, id, e); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+func containsFold(list []string, s string) bool {
+	for _, x := range list {
+		if strings.EqualFold(x, s) {
+			return true
+		}
+	}
+	return false
+}

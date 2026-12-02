@@ -147,6 +147,15 @@ var BackupTables = []Table{
 		{"id", ColID}, {"user_id", ColID}, {"kind", ColText}, {"title", ColText}, {"body", ColText},
 		{"link", ColText}, {"created_at", ColInt}, {"read_at", ColInt},
 	}},
+	{Name: "operation_batches", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"library_id", ColID}, {"kind", ColText}, {"state", ColText}, {"created_by", ColID},
+		{"summary", ColJSON}, {"error", ColText}, {"created_at", ColInt}, {"finished_at", ColInt},
+	}},
+	{Name: "file_operations", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"batch_id", ColID}, {"seq", ColInt}, {"op", ColText}, {"src", ColText}, {"dst", ColText},
+		{"staged", ColText}, {"backup", ColText}, {"item_id", ColID}, {"state", ColText}, {"error", ColText},
+		{"done_at", ColInt},
+	}},
 	{Name: "markers", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"version_id", ColID}, {"kind", ColText}, {"start_ms", ColInt}, {"end_ms", ColInt},
 		{"source", ColText}, {"created_at", ColInt},
