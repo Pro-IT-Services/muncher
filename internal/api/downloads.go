@@ -121,6 +121,8 @@ func (s *server) createDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.Downloads.Create(r.Context(), principal(r).User, it, req.VersionID, req.Quality)
 	switch {
+	case errors.Is(err, db.ErrNotFound):
+		notVisible(w)
 	case errors.Is(err, downloads.ErrBadInput):
 		writeError(w, http.StatusUnprocessableEntity, "invalid", "choose a movie or episode, one of its versions, and 1080p, 720p or 480p")
 	case errors.Is(err, downloads.ErrTooMany):

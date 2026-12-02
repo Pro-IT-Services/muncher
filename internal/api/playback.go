@@ -178,6 +178,7 @@ func (s *server) stopPlayback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	endCast(req.PlayID) // a cast's addresses stop working with it
 	if err := s.Playback.Stop(r.Context(), p.User.ID, req.PlayID, req.SessionID, req.PositionMs); err != nil {
 		s.internalError(w, "stop playback", err)
 		return

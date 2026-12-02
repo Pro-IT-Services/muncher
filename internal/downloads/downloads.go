@@ -167,6 +167,11 @@ func (s *Service) Create(ctx context.Context, u *domain.User, it *domain.Item, v
 	if !it.Kind.Playable() || !slices.Contains(domain.DownloadQualities, quality) {
 		return nil, ErrBadInput
 	}
+	if vis, err := s.Store.Items().Visible(ctx, u.ID, it.ID); err != nil {
+		return nil, err
+	} else if !vis {
+		return nil, db.ErrNotFound
+	}
 	versions, err := s.Store.Media().ListVersions(ctx, it.ID)
 	if err != nil {
 		return nil, err

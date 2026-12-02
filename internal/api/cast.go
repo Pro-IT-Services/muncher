@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -40,18 +41,42 @@ type CastSettings struct {
 // castOn mirrors the setting for the security headers.
 var castOn atomic.Bool
 
-// castKey signs cast tokens. It is made at start-up: a restart ends casts.
-var castKey = func() []byte {
+// castKey signs cast tokens. It is made at start-up and made anew when
+// casting is switched off: either ends every cast.
+var castKey atomic.Pointer[[]byte]
+
+func newCastKey() {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
-	return b
-}()
+	castKey.Store(&b)
+}
+
+func init() { newCastKey() }
+
+// castEnded holds plays whose cast was stopped: their tokens stop working
+// at once instead of when they expire.
+var castEnded sync.Map // play id → expiry (Unix seconds)
+
+func endCast(playID string) {
+	if playID == "" {
+		return
+	}
+	now := time.Now().Unix()
+	castEnded.Store(playID, now+int64(castLifetime/time.Second))
+	castEnded.Range(func(k, v any) bool {
+		if v.(int64) < now {
+			castEnded.Delete(k)
+		}
+		return true
+	})
+}
 
 const castLifetime = 6 * time.Hour
 
 type castClaims struct {
 	User    string `json:"u"`
 	Item    string `json:"i"`
+	Play    string `json:"p"`
 	File    string `json:"f,omitempty"` // played as it is
 	Session string `json:"s,omitempty"` // or an HLS session
 	Sub     string `json:"t,omitempty"` // a text subtitle stream
@@ -61,7 +86,7 @@ type castClaims struct {
 func signCast(c castClaims) string {
 	b, _ := json.Marshal(c)
 	payload := base64.RawURLEncoding.EncodeToString(b)
-	m := hmac.New(sha256.New, castKey)
+	m := hmac.New(sha256.New, *castKey.Load())
 	m.Write([]byte(payload))
 	return payload + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
@@ -78,13 +103,16 @@ func verifyCast(tok string) (castClaims, error) {
 	if err != nil {
 		return c, errCastToken
 	}
-	m := hmac.New(sha256.New, castKey)
+	m := hmac.New(sha256.New, *castKey.Load())
 	m.Write([]byte(payload))
 	if !hmac.Equal(got, m.Sum(nil)) {
 		return c, errCastToken
 	}
 	b, err := base64.RawURLEncoding.DecodeString(payload)
 	if err != nil || json.Unmarshal(b, &c) != nil || time.Now().Unix() > c.Expires {
+		return c, errCastToken
+	}
+	if _, ended := castEnded.Load(c.Play); ended {
 		return c, errCastToken
 	}
 	return c, nil
@@ -121,7 +149,9 @@ func (s *server) putCastSettings(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "save cast settings", err)
 		return
 	}
-	castOn.Store(st.Enabled)
+	if castOn.Swap(st.Enabled) && !st.Enabled {
+		newCastKey() // switching off ends every cast
+	}
 	p := principal(r)
 	s.Activity.Add(r.Context(), p.User.ID, "info", "settings.cast", "Casting settings changed by "+p.User.Username, nil)
 	writeJSON(w, http.StatusOK, st)
@@ -157,7 +187,7 @@ func (s *server) startCast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plan := run.started.Plan
-	c := castClaims{User: principal(r).User.ID, Item: item.ID, Expires: time.Now().Add(castLifetime).Unix()}
+	c := castClaims{User: principal(r).User.ID, Item: item.ID, Play: run.started.PlayID, Expires: time.Now().Add(castLifetime).Unix()}
 	out := map[string]any{"playId": run.started.PlayID, "method": plan.Method, "durationMs": int64(run.started.Duration * 1000)}
 	if plan.Method == decision.Direct {
 		c.File = run.file.ID
@@ -196,6 +226,9 @@ func (s *server) castScoped(h func(http.ResponseWriter, *http.Request, castClaim
 	return func(w http.ResponseWriter, r *http.Request) {
 		castCORS(w)
 		c, err := verifyCast(r.PathValue("token"))
+		if err == nil && !castOn.Load() {
+			err = errCastToken // switched off
+		}
 		if err != nil {
 			writeError(w, http.StatusNotFound, "not_found", "this cast has ended")
 			return
