@@ -179,7 +179,7 @@ func (x libraryRepo) Counts(ctx context.Context, id string) (domain.LibraryCount
 		return domain.LibraryCounts{}, mapErr(err)
 	}
 	return domain.LibraryCounts{Movies: c.Movies, Shows: c.Shows, Episodes: c.Episodes, Artists: c.Artists, Albums: c.Albums,
-		Tracks: c.Tracks, Files: c.Files, MissingFiles: c.MissingFiles}, nil
+		Tracks: c.Tracks, Photos: c.Photos, HomeVideos: c.HomeVideos, Files: c.Files, MissingFiles: c.MissingFiles}, nil
 }
 
 // ── items ────────────────────────────────────────────────────────────────
@@ -265,7 +265,7 @@ func (x itemRepo) RefreshAvailability(ctx context.Context, libraryID string) err
 	if err := x.w.RefreshLeafAvailability(ctx, libraryID); err != nil {
 		return mapErr(err)
 	}
-	for _, kind := range []string{"season", "show", "album", "artist"} {
+	for _, kind := range []string{"season", "show", "album", "artist", "photoalbum", "photoalbum", "photoalbum", "photoalbum", "photoalbum", "photoalbum"} {
 		if err := x.w.RefreshContainerAvailability(ctx, gen.RefreshContainerAvailabilityParams{LibraryID: libraryID, Kind: kind}); err != nil {
 			return mapErr(err)
 		}
@@ -281,7 +281,7 @@ func (x itemRepo) DeleteUnavailable(ctx context.Context, libraryID string) (int6
 	if err != nil {
 		return 0, mapErr(err)
 	}
-	for _, kind := range []string{"season", "show", "album", "artist"} {
+	for _, kind := range []string{"season", "show", "album", "artist", "photoalbum", "photoalbum", "photoalbum", "photoalbum", "photoalbum", "photoalbum"} {
 		m, err := x.w.DeleteEmptyContainers(ctx, gen.DeleteEmptyContainersParams{LibraryID: libraryID, Kind: kind})
 		if err != nil {
 			return n, mapErr(err)

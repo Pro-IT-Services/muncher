@@ -80,7 +80,7 @@ func (q *Queries) DeleteItem(ctx context.Context, id uuid.UUID) error {
 
 const deleteUnavailableLeaves = `-- name: DeleteUnavailableLeaves :execrows
 DELETE FROM items
-WHERE library_id = $1 AND kind IN ('movie', 'episode', 'track', 'audiobook', 'book') AND available = FALSE
+WHERE library_id = $1 AND kind IN ('movie', 'episode', 'track', 'audiobook', 'book', 'photo', 'homevideo') AND available = FALSE
 `
 
 func (q *Queries) DeleteUnavailableLeaves(ctx context.Context, libraryID uuid.UUID) (int64, error) {
@@ -847,7 +847,7 @@ const refreshLeafAvailability = `-- name: RefreshLeafAvailability :exec
 UPDATE items SET available = EXISTS (
     SELECT 1 FROM media_versions v JOIN media_files f ON f.version_id = v.id
     WHERE v.item_id = items.id AND f.missing_since IS NULL)
-WHERE items.library_id = $1 AND items.kind IN ('movie', 'episode', 'track', 'audiobook', 'book')
+WHERE items.library_id = $1 AND items.kind IN ('movie', 'episode', 'track', 'audiobook', 'book', 'photo', 'homevideo')
 `
 
 // Availability: movies, episodes and tracks are available when one of their

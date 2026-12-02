@@ -45,6 +45,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   const showMusic = music.index >= 0 && !showBook;
   const hasMusic = libraries.some((l) => l.kind === "music");
   const hasBooks = libraries.some((l) => l.kind === "book");
+  const hasPhotos = libraries.some((l) => l.kind === "photo");
 
   const loadLibraries = useCallback(() => {
     api.get<Library[]>("/api/v1/libraries").then(setLibraries).catch(() => undefined);
@@ -78,6 +79,8 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
         libraries={libraries}
         genre={params.get("genre") ?? ""}
         view={params.get("view") ?? ""}
+        album={params.get("album") ?? ""}
+        place={params.get("place") ?? ""}
         isAdmin={isAdmin}
       />
     );
@@ -160,6 +163,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
         </a>
         . This product uses the TMDb API but is not endorsed or certified by TMDb.
         {hasBooks && " Book details come from the books themselves."}
+        {hasPhotos && " Place names from GeoNames (geonames.org), CC BY 4.0."}
         {hasMusic && (
           <>
             {" "}

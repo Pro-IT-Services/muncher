@@ -40,5 +40,7 @@ SELECT
   (SELECT COUNT(*) FROM items i WHERE i.library_id = sqlc.arg(library_id) AND i.kind = 'artist' AND i.available = TRUE) AS artists,
   (SELECT COUNT(*) FROM items i WHERE i.library_id = sqlc.arg(library_id) AND i.kind = 'album' AND i.available = TRUE) AS albums,
   (SELECT COUNT(*) FROM items i WHERE i.library_id = sqlc.arg(library_id) AND i.kind = 'track' AND i.available = TRUE) AS tracks,
+  (SELECT COUNT(*) FROM items i WHERE i.library_id = sqlc.arg(library_id) AND i.kind = 'photo' AND i.available = TRUE) AS photos,
+  (SELECT COUNT(*) FROM items i WHERE i.library_id = sqlc.arg(library_id) AND i.kind = 'homevideo' AND i.available = TRUE) AS home_videos,
   (SELECT COUNT(*) FROM media_files f WHERE f.library_id = sqlc.arg(library_id)) AS files,
   (SELECT COUNT(*) FROM media_files f WHERE f.library_id = sqlc.arg(library_id) AND f.missing_since IS NOT NULL) AS missing_files;

@@ -518,6 +518,43 @@ Implementation notes (Phase 8, second round: books):
   the PDF, progress, audiobook parts and chapters, access) and the compatible API
   (`TestJellyfinBooks`).
 
+Implementation notes (Phase 8, third round: photos and home videos):
+
+- Scope agreed: photo libraries with JPEG, PNG, WebP, GIF, HEIC/HEIF and camera RAW, plus home
+  videos; place names from an offline city list (no request leaves the server).
+- Model: every folder of a photo library is a photo album (albums nest); albums hold photos and
+  home videos. A photo is known by its path and, when moved, recognised by its content as other
+  files are (it keeps its favourite mark; an album left empty goes). Migration 00012 adds the
+  kinds as rows (photo library; photoalbum, photo, homevideo items) and `photo_info`: when it was
+  taken (local time as the camera kept it), size, orientation, format, camera, lens, exposure,
+  GPS position and the place's name. A photo's date is its EXIF time, else its file's; a home
+  video's is the recording time it carries (creation_time), else its file's.
+- Reading photos (`internal/photos`, pure Go, bounds-checked): EXIF in JPEG, PNG (eXIf), WebP,
+  HEIC/HEIF/AVIF (the Exif item through iinf/iloc, sizes from ispe), TIFF-based RAW files (CR2,
+  NEF, ARW, DNG, ORF, RW2, PEF, SRW …), Fujifilm RAF (its embedded JPEG) and Canon CR3 (CMT boxes).
+- Places (`internal/places`): GeoNames' cities over 15,000 people (about 31,800, districts and
+  historical places left out; CC BY 4.0, credited in the footer and on the Places page), built by
+  `scripts/gen-places` into a 490 KB file embedded in the binary. The nearest city within 40 km
+  names the place; within 150 km only its region and country do.
+- Pictures (`photos.Renderer`): thumbnails (fit 480 px) and views (fit 2048 px, never larger
+  than the photo) made by FFmpeg when first asked for, at most four at a time, cached by the
+  file's content, turned upright by the EXIF orientation. Camera RAW files are developed by
+  LibRaw's `dcraw_emu` when it is installed, else shown by the preview the camera embedded
+  (every camera stores one); HEIC goes through libheif's `heif-dec` when installed, else FFmpeg
+  (7.1 reads HEIF). Originals in browser formats are sent as they are; others as the view.
+- Web app: a timeline by month, albums, places by country, videos and favourites; a full-screen
+  viewer with arrows and keys, an information panel (camera, exposure, place with an
+  OpenStreetMap link, album, file and its download), favourites and a slideshow. Home videos play
+  in the normal player (they are videos in every way: versions, conversion, casting).
+- Jellyfin-compatible API: a "homevideos" view of PhotoAlbum, Photo and Video items; a photo's
+  primary image is a picture of it, its tag taken from the file's content.
+- Not yet: faces, a map view (it would need map tiles from an outside server), editing, sharing
+  albums by link, Live Photos and motion photos as pairs, and pre-making thumbnails after a scan.
+- Tests: the EXIF reader and RAW previews, picture making (orientation, no enlarging, RAW, video,
+  HEIC), place lookups, the scan with nested albums and moves, conformance on both databases, and
+  the web and compatible APIs end to end (`internal/app/photos_test.go`). HEIC and LibRaw tests
+  run where `heif-enc` and `dcraw_emu` are installed (Debian: libheif-examples, libraw-bin).
+
 ### 4.2 Dependency policy
 
 - Before every build: `govulncheck ./...` and `npm audit`. CI fails on known vulnerabilities.
@@ -856,7 +893,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly. **Status 2026-12-02: done.** Covered by a real crash-and-resume test, a scanned-library rename and undo, and an API test on both databases; checked in the browser. OMDb, fanart.tv and provider caching moved on to Phase 6 (see notes) |
 | 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues; OMDb and fanart.tv providers, provider response caching (from Phase 5) | Request to available loop verified against real Radarr and Sonarr instances. **Status 2026-12-02: built**; the loop passes end to end against stand-ins and in the browser; the run against real Radarr and Sonarr is still to do (see notes) |
 | 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play. **Status 2026-12-02: Jellyfin-compatible API built** for Findroid, Swiftfin, Infuse and Jellyfin for Android TV (agreed list); scripted end to end in tests, to be tried on devices with `docs/jellyfin-apps.md`. Downloads, watch together and Chromecast casting built and tested on the server; Chromecast and the apps still to be tried on devices |
-| 8. More media | Music (round 1), books (round 2); then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Music: a tagged music library scans into artists, albums and songs; covers and MusicBrainz details are added; the web player plays FLAC, MP3, AAC and converted files with a queue; playlists work; Finamp and Symfonium can browse, play and keep playlists. **Status 2026-12-02: music built**; covered by tests on both databases and checked in the browser; Finamp and Symfonium still to be tried on devices. **Books built 2026-12-02**: EPUB, PDF and comics with a reader, audiobooks with chapters, speed and a sleep timer, books in apps; tests on both databases. Next rounds: Live TV and DVR, photos, DLNA and plugins |
+| 8. More media | Music (round 1), books (round 2), photos (round 3); then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Music: a tagged music library scans into artists, albums and songs; covers and MusicBrainz details are added; the web player plays FLAC, MP3, AAC and converted files with a queue; playlists work; Finamp and Symfonium can browse, play and keep playlists. **Status 2026-12-02: music built**; covered by tests on both databases and checked in the browser; Finamp and Symfonium still to be tried on devices. **Books built 2026-12-02**: EPUB, PDF and comics with a reader, audiobooks with chapters, speed and a sleep timer, books in apps; tests on both databases. **Photos and home videos built 2026-12-02**: timeline, albums, places named offline, HEIC and RAW, a viewer; tests on both databases. Next rounds: Live TV and DVR, DLNA and plugins |
 
 ## 11. Risks
 

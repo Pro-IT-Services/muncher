@@ -47,7 +47,7 @@ func (b *itemQuery) build(q domain.ItemQuery) (where, order string) {
 		}
 	}
 	if q.TopLevel {
-		w = append(w, "i.kind IN ('movie', 'show', 'artist', 'audiobook', 'book')")
+		w = append(w, "(i.kind IN ('movie', 'show', 'artist', 'audiobook', 'book') OR (i.kind IN ('photoalbum', 'photo', 'homevideo') AND i.parent_id IS NULL))")
 	}
 	if len(q.Kinds) > 0 {
 		ks := make([]string, len(q.Kinds))
@@ -94,6 +94,18 @@ func (b *itemQuery) build(q domain.ItemQuery) (where, order string) {
 	if q.NameStartsWith != "" {
 		n := len([]rune(q.NameStartsWith))
 		w = append(w, "substr(lower(i.sort_title), 1, "+strconv.Itoa(n)+") = "+b.arg(q.NameStartsWith))
+	}
+	if q.Country != "" || q.Region != "" || q.City != "" {
+		pw := []string{"p.item_id = i.id"}
+		for _, f := range []struct{ col, v string }{{"country", q.Country}, {"region", q.Region}, {"city", q.City}} {
+			if f.v != "" {
+				pw = append(pw, "p."+f.col+" = "+b.arg(f.v))
+			}
+		}
+		w = append(w, "EXISTS (SELECT 1 FROM photo_info p WHERE "+strings.Join(pw, " AND ")+")")
+	}
+	if q.Month != "" {
+		w = append(w, "substr(i.premiere_date, 1, 7) = "+b.arg(q.Month))
 	}
 	dir := " ASC"
 	if q.Desc {

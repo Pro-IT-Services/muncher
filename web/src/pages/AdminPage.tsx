@@ -194,6 +194,10 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
               <strong>Books</strong>
               <span>EPUB, PDF and comics (CBZ), and audiobooks: "Author/Book/01.mp3" or one .m4b per book</span>
             </button>
+            <button type="button" className={kind === "photo" ? "choice-item selected" : "choice-item"} onClick={() => setKind("photo")}>
+              <strong>Photos and home videos</strong>
+              <span>Each folder is an album; JPEG, PNG, WebP, GIF, HEIC and camera RAW, and your own videos</span>
+            </button>
           </div>
         )}
         <div className="field">

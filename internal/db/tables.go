@@ -203,6 +203,13 @@ var BackupTables = []Table{
 	{Name: "item_ratings", OrderBy: "item_id, source", Columns: []Column{
 		{"item_id", ColID}, {"source", ColText}, {"value", ColFloat}, {"votes", ColInt}, {"updated_at", ColInt},
 	}},
+	{Name: "photo_info", OrderBy: "item_id", Columns: []Column{
+		{"item_id", ColID}, {"taken_at", ColText}, {"width", ColInt}, {"height", ColInt}, {"orientation", ColInt},
+		{"format", ColText}, {"camera_make", ColText}, {"camera_model", ColText}, {"lens", ColText},
+		{"exposure", ColText}, {"aperture", ColFloat}, {"iso", ColInt}, {"focal_mm", ColFloat},
+		{"latitude", ColFloat}, {"longitude", ColFloat}, {"altitude", ColFloat}, {"city", ColText},
+		{"region", ColText}, {"country", ColText}, {"country_code", ColText}, {"updated_at", ColInt},
+	}},
 	// Music.
 	{Name: "playlists", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"user_id", ColID}, {"name", ColText}, {"created_at", ColInt}, {"updated_at", ColInt},

@@ -30,5 +30,46 @@ type CollectionCount struct {
 	PosterID string // the first title's cover
 }
 
+// PhotoInfo is what a photo's EXIF data says, and where it was taken.
+type PhotoInfo struct {
+	ItemID      string
+	TakenAt     string // local time as the camera kept it: YYYY-MM-DDTHH:MM:SS
+	Width       *int
+	Height      *int
+	Orientation int // EXIF orientation, 1 to 8
+	Format      string
+	CameraMake  string
+	CameraModel string
+	Lens        string
+	Exposure    string
+	Aperture    *float64
+	ISO         *int
+	FocalMm     *float64
+	Latitude    *float64
+	Longitude   *float64
+	Altitude    *float64
+	City        string
+	Region      string
+	Country     string
+	CountryCode string
+	UpdatedAt   time.Time
+}
+
+// PlaceCount is a place photos were taken, with how many.
+type PlaceCount struct {
+	Country     string
+	CountryCode string
+	Region      string
+	City        string
+	Count       int64
+	CoverID     string // the newest photo there
+}
+
+// MonthCount is how many photos and videos a month holds.
+type MonthCount struct {
+	Month string // YYYY-MM
+	Count int64
+}
+
 // MaxPlaylistEntries keeps a playlist to a size every client copes with.
 const MaxPlaylistEntries = 10000

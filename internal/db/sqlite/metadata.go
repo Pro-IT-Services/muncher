@@ -504,7 +504,7 @@ func (x metadataRepo) Search(ctx context.Context, userID, query string, limit in
 	}
 	rows, err := x.raw.QueryContext(ctx, `
 		SELECT f.item_id FROM items_fts f JOIN items i ON i.id = f.item_id
-		WHERE items_fts MATCH ? AND i.available = 1 AND i.kind IN ('movie', 'show', 'episode', 'artist', 'album', 'track', 'audiobook', 'book')
+		WHERE items_fts MATCH ? AND i.available = 1 AND i.kind IN ('movie', 'show', 'episode', 'artist', 'album', 'track', 'audiobook', 'book', 'photoalbum', 'homevideo')
 		ORDER BY CASE i.kind WHEN 'episode' THEN 1 WHEN 'track' THEN 1 ELSE 0 END, bm25(items_fts), i.sort_title
 		LIMIT ?`, fq, limit)
 	if err != nil {

@@ -30,6 +30,7 @@ import (
 	"muncher/internal/db"
 	"muncher/internal/domain"
 	"muncher/internal/library/naming"
+	"muncher/internal/photos"
 	"muncher/internal/probe"
 )
 
@@ -94,6 +95,8 @@ type probeTask struct {
 	file   *domain.MediaFile
 	subs   []extSub
 	itemID string
+	// homeVideo: date the item by the recording time the video carries.
+	homeVideo bool
 }
 
 // Scan runs one full scan. progress receives values from 0 to 1.
@@ -217,6 +220,13 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 				continue
 			}
 			ex.Size, ex.Mtime, ex.ContentHash = f.size, f.mtime, hash
+			if lib.Kind == domain.LibraryPhotos && photos.Format(f.path) != "" {
+				if err := s.rereadPhoto(ctx, ex); err != nil {
+					s.Log.Warn("cannot read photo", "path", f.path, "err", err)
+				}
+				res.Changed++
+				continue
+			}
 			if filedByTags(lib.Kind) {
 				tracks = append(tracks, musicTask{f: f, ex: ex})
 				continue
@@ -225,6 +235,14 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 			res.Changed++
 		case filedByTags(lib.Kind):
 			tracks = append(tracks, musicTask{f: f})
+		case lib.Kind == domain.LibraryPhotos:
+			task, err := s.addPhoto(ctx, lib, f, &res)
+			if err != nil {
+				return res, err
+			}
+			if task != nil {
+				probes = append(probes, *task)
+			}
 		default:
 			task, moved, err := s.addOrMove(ctx, lib, f)
 			if err != nil {
@@ -286,6 +304,7 @@ func filedByTags(k domain.LibraryKind) bool {
 // for music the audio files, for books the book and audio files.
 func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]found, error) {
 	audio := filedByTags(kind)
+	photo := kind == domain.LibraryPhotos
 	st, err := os.Stat(root)
 	if err != nil {
 		return nil, err
@@ -311,7 +330,7 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 		name := d.Name()
 		if d.IsDir() {
 			// Music keeps "Bonus" and "Extras" folders: they hold real tracks.
-			if p != root && ((audio && naming.SystemDir(name)) || (!audio && naming.IgnoredDir(name))) {
+			if p != root && (((audio || photo) && naming.SystemDir(name)) || (!audio && !photo && naming.IgnoredDir(name))) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -320,6 +339,19 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 			return nil
 		}
 		switch {
+		case photo:
+			if strings.HasPrefix(name, ".") || (photos.Format(name) == "" && !naming.IsVideo(name)) {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return nil
+			}
+			out = append(out, found{path: p, rel: filepath.ToSlash(rel), size: info.Size(), mtime: info.ModTime()})
 		case audio:
 			if strings.HasPrefix(name, ".") || !(naming.IsAudio(name) || (kind == domain.LibraryBooks && books.Format(name) != "")) {
 				return nil
@@ -701,6 +733,11 @@ func (s *Scanner) probeOne(ctx context.Context, t probeTask) error {
 	return s.Store.InTx(ctx, func(r db.Repos) error {
 		if err := r.Media().UpdateFileProbe(ctx, f); err != nil {
 			return err
+		}
+		if t.homeVideo && t.itemID != "" {
+			if err := dateHomeVideo(ctx, r, t.itemID, result.Tags); err != nil {
+				return err
+			}
 		}
 		if err := r.Media().ReplaceStreams(ctx, f.ID, streams); err != nil {
 			return err

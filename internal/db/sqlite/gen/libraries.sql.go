@@ -106,6 +106,8 @@ SELECT
   (SELECT COUNT(*) FROM items i WHERE i.library_id = ?1 AND i.kind = 'artist' AND i.available = TRUE) AS artists,
   (SELECT COUNT(*) FROM items i WHERE i.library_id = ?1 AND i.kind = 'album' AND i.available = TRUE) AS albums,
   (SELECT COUNT(*) FROM items i WHERE i.library_id = ?1 AND i.kind = 'track' AND i.available = TRUE) AS tracks,
+  (SELECT COUNT(*) FROM items i WHERE i.library_id = ?1 AND i.kind = 'photo' AND i.available = TRUE) AS photos,
+  (SELECT COUNT(*) FROM items i WHERE i.library_id = ?1 AND i.kind = 'homevideo' AND i.available = TRUE) AS home_videos,
   (SELECT COUNT(*) FROM media_files f WHERE f.library_id = ?1) AS files,
   (SELECT COUNT(*) FROM media_files f WHERE f.library_id = ?1 AND f.missing_since IS NOT NULL) AS missing_files
 `
@@ -117,6 +119,8 @@ type LibraryCountsRow struct {
 	Artists      int64
 	Albums       int64
 	Tracks       int64
+	Photos       int64
+	HomeVideos   int64
 	Files        int64
 	MissingFiles int64
 }
@@ -131,6 +135,8 @@ func (q *Queries) LibraryCounts(ctx context.Context, libraryID string) (LibraryC
 		&i.Artists,
 		&i.Albums,
 		&i.Tracks,
+		&i.Photos,
+		&i.HomeVideos,
 		&i.Files,
 		&i.MissingFiles,
 	)
