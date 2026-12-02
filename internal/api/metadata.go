@@ -15,6 +15,7 @@ import (
 	"muncher/internal/events"
 	"muncher/internal/images"
 	"muncher/internal/jobs"
+	"muncher/internal/library/naming"
 	"muncher/internal/metadata"
 )
 
@@ -81,7 +82,7 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "search", err)
 		return
 	}
-	out["items"] = toCards(cards)
+	out["items"] = s.cards(r.Context(), principal(r).User, cards)
 	people, err := s.Store.Metadata().SearchPeople(r.Context(), principal(r).User.ID, q, 12)
 	if err != nil {
 		s.internalError(w, "search people", err)
@@ -119,7 +120,7 @@ func (s *server) person(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": p.ID, "name": p.Name, "birthday": p.Birthday, "biography": p.Biography, "imageId": imageID,
 		"externalIds": nonEmpty(map[string]string{domain.ProviderTMDb: p.TmdbID, domain.ProviderIMDb: p.ImdbID}),
-		"items":       toCards(cards),
+		"items":       s.cards(r.Context(), principal(r).User, cards),
 	})
 }
 
@@ -143,7 +144,7 @@ func (s *server) collection(w http.ResponseWriter, r *http.Request) {
 	sel := selectedImages(imgs)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": c.ID, "libraryId": c.LibraryID, "title": c.Title, "overview": c.Overview,
-		"posterId": sel[domain.ImagePoster], "backdropId": sel[domain.ImageBackdrop], "items": toCards(cards),
+		"posterId": sel[domain.ImagePoster], "backdropId": sel[domain.ImageBackdrop], "items": s.cards(r.Context(), principal(r).User, cards),
 	})
 }
 
@@ -160,12 +161,15 @@ func (s *server) libraryGenres(w http.ResponseWriter, r *http.Request) {
 	}
 	type genreJSON struct {
 		Name  string `json:"name"`
+		Label string `json:"label"` // in the viewer's language
 		Items int64  `json:"items"`
 	}
+	names := s.genreNames(r.Context(), principal(r).User)
 	out := make([]genreJSON, len(list))
 	for i, g := range list {
-		out[i] = genreJSON{g.Name, g.Items}
+		out[i] = genreJSON{g.Name, names.name(g.Name), g.Items}
 	}
+	slices.SortStableFunc(out, func(a, b genreJSON) int { return strings.Compare(naming.Fold(a.Label), naming.Fold(b.Label)) })
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -328,6 +332,8 @@ type metadataSettingsJSON struct {
 	UseBuiltIn      bool `json:"useBuiltIn"`
 	TMDbIsBuiltIn   bool `json:"tmdbIsBuiltIn"`
 	FanartIsBuiltIn bool `json:"fanartIsBuiltIn"`
+	// StandIns are providers reached at another address (development).
+	StandIns []string `json:"standIns,omitempty"`
 }
 
 func (s *server) getMetadataSettings(w http.ResponseWriter, r *http.Request) {
@@ -340,7 +346,7 @@ func (s *server) getMetadataSettings(w http.ResponseWriter, r *http.Request) {
 	bt, bf := metadata.BuiltIn()
 	writeJSON(w, http.StatusOK, metadataSettingsJSON{st.Language, st.Country, st.TMDbKey != "", st.TMDbFromEnv,
 		st.OMDbKey != "", st.OMDbFromEnv, st.FanartKey != "", st.FanartFromEnv, !st.MusicBrainzOff,
-		bt, bf, st.UseBuiltIn, st.TMDbBuiltIn, st.FanartBuiltIn})
+		bt, bf, st.UseBuiltIn, st.TMDbBuiltIn, st.FanartBuiltIn, metadata.StandIns()})
 }
 
 func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {

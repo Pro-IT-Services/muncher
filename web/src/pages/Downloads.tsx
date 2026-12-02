@@ -3,6 +3,7 @@ import { api, type ItemDetail } from "../api";
 import { Alert, Backdrop, Field } from "../components";
 import { useLiveEvent } from "../events";
 import { bytes } from "../format";
+import { N_, t } from "../i18n";
 import { Link } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -36,7 +37,7 @@ export function useMyDownloads() {
   return { downloads: d, reload: load };
 }
 
-const QUALITY_HINT: Record<string, string> = { "1080p": "best", "720p": "phones and tablets", "480p": "smallest" };
+const QUALITY_HINT: Record<string, string> = { "1080p": N_("best"), "720p": N_("phones and tablets"), "480p": N_("smallest") };
 
 /** Take a title along: the file as it is, or a smaller copy made on the server. */
 export function DownloadDialog({ item, versionIndex, onClose }: { item: ItemDetail; versionIndex: number; onClose: () => void }) {
@@ -52,7 +53,7 @@ export function DownloadDialog({ item, versionIndex, onClose }: { item: ItemDeta
     setError("");
     try {
       await api.post(`/api/v1/items/${item.id}/downloads`, { versionId: version?.id ?? "", quality });
-      setNote(`Making a ${quality} copy. It appears under Your account → Downloads when it is ready.`);
+      setNote(t("Making a {quality} copy. It appears under Your account → Downloads when it is ready.", { quality }));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -62,34 +63,34 @@ export function DownloadDialog({ item, versionIndex, onClose }: { item: ItemDeta
 
   return (
     <Backdrop onClose={onClose}>
-      <div className="card modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Download">
-        <h2>Download {item.title}</h2>
+      <div className="card modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("Download")}>
+        <h2>{t("Download {title}", { title: item.title })}</h2>
         {!downloads ? (
-          <p className="muted">Loading…</p>
+          <p className="muted">{t("Loading…")}</p>
         ) : !downloads.files ? (
-          <p className="muted">Your account may not download.</p>
+          <p className="muted">{t("Your account may not download.")}</p>
         ) : (
           <>
             {file && (
               <div className="field">
-                <span className="field-label">As it is</span>
+                <span className="field-label">{t("As it is")}</span>
                 <div className="actions">
                   <a className="button" href={`/api/v1/files/${file.id}/download`} download>
-                    Original file ({file.container.toUpperCase()}, {bytes(file.size)})
+                    {t("Original file ({format}, {size})", { format: file.container.toUpperCase(), size: bytes(file.size) })}
                   </a>
                 </div>
               </div>
             )}
             {downloads.copies && (
               <div className="field">
-                <span className="field-label">A smaller copy</span>
+                <span className="field-label">{t("A smaller copy")}</span>
                 <span className="field-hint">
-                  Plays on almost anything (H.264, stereo). Made on the server first, then kept for {downloads.keepDays} days.
+                  {t("Plays on almost anything (H.264, stereo). Made on the server first, then kept for {days} days.", { days: downloads.keepDays })}
                 </span>
                 <div className="actions">
                   {downloads.qualities.map((q) => (
                     <button key={q} disabled={busy} onClick={() => void copy(q)}>
-                      {q} <span className="muted small">({QUALITY_HINT[q] ?? ""})</span>
+                      {q} <span className="muted small">({QUALITY_HINT[q] ? t(QUALITY_HINT[q]) : ""})</span>
                     </button>
                   ))}
                 </div>
@@ -101,7 +102,7 @@ export function DownloadDialog({ item, versionIndex, onClose }: { item: ItemDeta
         <Alert kind="ok">{note}</Alert>
         <div className="actions">
           <span className="spacer" />
-          <button onClick={onClose}>Close</button>
+          <button onClick={onClose}>{t("Close")}</button>
         </div>
       </div>
     </Backdrop>
@@ -126,23 +127,23 @@ export function DownloadsPanel() {
   const label = (d: DownloadCopy) => {
     switch (d.state) {
       case "queued":
-        return "Waiting";
+        return t("Waiting");
       case "converting":
-        return `Making… ${Math.round(d.progress * 100)}%`;
+        return t("Making… {percent}%", { percent: Math.round(d.progress * 100) });
       case "ready":
-        return d.size ? bytes(d.size) : "Ready";
+        return d.size ? bytes(d.size) : t("Ready");
       case "failed":
-        return "Failed";
+        return t("Failed");
       case "expired":
-        return "Removed after its time";
+        return t("Removed after its time");
     }
   };
   return (
     <section className="panel">
-      <h2>Downloads</h2>
+      <h2>{t("Downloads")}</h2>
       {downloads.items.length === 0 ? (
         <p className="muted small">
-          Nothing yet. Use Download on a movie or episode to take the file, or a smaller copy, with you.
+          {t("Nothing yet. Use Download on a movie or episode to take the file, or a smaller copy, with you.")}
         </p>
       ) : (
         <ul className="list compact">
@@ -161,11 +162,11 @@ export function DownloadsPanel() {
               </span>
               {d.state === "ready" && (
                 <a className="button small" href={`/api/v1/downloads/${d.id}/file`} download>
-                  Save
+                  {t("Save")}
                 </a>
               )}
               <button className="small" onClick={() => void remove(d)}>
-                Remove
+                {t("Remove")}
               </button>
             </li>
           ))}
@@ -209,7 +210,7 @@ export function DownloadSettingsPanel() {
     try {
       const r = await api.put<{ settings: DownloadSettings }>("/api/v1/admin/settings/downloads", st);
       setSt(r.settings);
-      setNote("Saved.");
+      setNote(t("Saved."));
     } catch (err) {
       setError(message(err));
     }
@@ -219,30 +220,31 @@ export function DownloadSettingsPanel() {
   const num = (v: string) => Math.floor(Number(v) || 0);
   return (
     <section className="panel">
-      <h2>Downloads</h2>
+      <h2>{t("Downloads")}</h2>
       <p className="muted small">
-        People can take titles with them: the file as it is, or a smaller copy (1080p, 720p or 480p) the server makes and keeps in
-        the cache folder for a while. Admins can always download.
+        {t(
+          "People can take titles with them: the file as it is, or a smaller copy (1080p, 720p or 480p) the server makes and keeps in the cache folder for a while. Admins can always download.",
+        )}
       </p>
       <form onSubmit={save}>
         <label className="check">
-          <input type="checkbox" checked={st.enabled} onChange={(e) => setSt({ ...st, enabled: e.target.checked })} /> Allow downloads
+          <input type="checkbox" checked={st.enabled} onChange={(e) => setSt({ ...st, enabled: e.target.checked })} /> {t("Allow downloads")}
         </label>
         <label className="check indent">
-          <input type="checkbox" checked={st.usersCan} onChange={(e) => setSt({ ...st, usersCan: e.target.checked })} /> Adults
+          <input type="checkbox" checked={st.usersCan} onChange={(e) => setSt({ ...st, usersCan: e.target.checked })} /> {t("Adults")}
         </label>
         <label className="check indent">
-          <input type="checkbox" checked={st.childrenCan} onChange={(e) => setSt({ ...st, childrenCan: e.target.checked })} /> Children
+          <input type="checkbox" checked={st.childrenCan} onChange={(e) => setSt({ ...st, childrenCan: e.target.checked })} /> {t("Children")}
         </label>
         <label className="check">
-          <input type="checkbox" checked={st.converted} onChange={(e) => setSt({ ...st, converted: e.target.checked })} /> Make smaller
-          copies on request{!ffmpeg && " (needs FFmpeg, which was not found)"}
+          <input type="checkbox" checked={st.converted} onChange={(e) => setSt({ ...st, converted: e.target.checked })} />{" "}
+          {ffmpeg ? t("Make smaller copies on request") : t("Make smaller copies on request (needs FFmpeg, which was not found)")}
         </label>
         <div className="grid2">
-          <Field label="Keep copies for (days)">
+          <Field label={t("Keep copies for (days)")}>
             <input type="number" min={1} max={90} value={st.keepDays} onChange={(e) => setSt({ ...st, keepDays: num(e.target.value) })} />
           </Field>
-          <Field label="Copies per person">
+          <Field label={t("Copies per person")}>
             <input
               type="number"
               min={1}
@@ -255,7 +257,7 @@ export function DownloadSettingsPanel() {
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <div className="actions">
-          <button className="primary">Save</button>
+          <button className="primary">{t("Save")}</button>
         </div>
       </form>
     </section>

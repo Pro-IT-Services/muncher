@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useLiveEvent } from "../events";
 import { relative } from "../format";
 import { navigate } from "../router";
+import { t } from "../i18n";
 
 type Note = { id: string; kind: string; title: string; body?: string; link?: string; createdAt: string; readAt?: string };
 
@@ -55,13 +56,13 @@ export function NotificationBell() {
 
   return (
     <div className="bell" ref={ref}>
-      <button className="nav-btn" onClick={toggle} aria-label={unread ? `Notifications, ${unread} new` : "Notifications"} aria-expanded={open}>
+      <button className="nav-btn" onClick={toggle} aria-label={unread ? t("Notifications, {n} new", { n: unread }) : t("Notifications")} aria-expanded={open}>
         <BellIcon aria-hidden />
         {unread > 0 && <span className="bell-count">{unread > 9 ? "9+" : unread}</span>}
       </button>
       {open && (
-        <div className="bell-menu" role="dialog" aria-label="Notifications">
-          {items.length === 0 && <p className="muted small">Nothing new.</p>}
+        <div className="bell-menu" role="dialog" aria-label={t("Notifications")}>
+          {items.length === 0 && <p className="muted small">{t("Nothing new.")}</p>}
           <ul>
             {items.map((n) => (
               <li key={n.id} className={n.readAt ? "" : "unread"}>

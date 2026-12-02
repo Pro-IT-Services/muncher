@@ -124,6 +124,8 @@ button.small { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
 .choice-item.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.9rem; }
+/* Long translated option text must not widen a column. */
+.grid2 > * { min-width: 0; }
 
 .shell { min-height: 100vh; display: flex; flex-direction: column; }
 /* ── Top bar: one line at every width ─────────────────────────────────── */
@@ -838,3 +840,19 @@ button:has(> svg), a:has(> svg), .watched, .badge-kind, .photo-badge, .photo-fav
 .segmented button:hover { color: var(--text); }
 .segmented button.selected { background: var(--accent); color: var(--accent-ink); }
 .segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── Choosing a language ───────────────────────────────────────────────── */
+.language-prompt { max-width: 44rem; width: 100%; }
+.language-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.5rem; margin: 1rem 0 0.4rem; }
+.language-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; padding: 0.65rem 0.8rem; text-align: left; font-weight: 400; }
+.language-choice strong { font-weight: 700; }
+.language-choice.current { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* Account → Top bar: places with a show switch and move buttons. */
+.place-list { list-style: none; margin: 0.6rem 0 0; padding: 0; }
+.place-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.15rem 0; border-bottom: 1px solid var(--border); }
+.place-list li:last-child { border-bottom: 0; }
+.place-list .check { margin: 0.25rem 0; min-width: 0; }
+.place-list .check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-moves { display: flex; flex-shrink: 0; }
+.place-moves .icon-btn:disabled { opacity: 0.3; cursor: default; }

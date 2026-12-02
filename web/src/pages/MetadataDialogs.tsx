@@ -8,6 +8,8 @@ import {
   type MatchCandidate,
 } from "../api";
 import { Alert, Backdrop, Field } from "../components";
+import { N_, t } from "../i18n";
+import { displayTitle } from "../media";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -44,12 +46,12 @@ type Draft = {
 
 function draftOf(item: ItemDetail): Draft {
   return {
-    title: item.title,
+    title: item.ownText?.title ?? item.title,
     sortTitle: item.sortTitle ?? "",
     originalTitle: item.originalTitle ?? "",
     year: item.year ? String(item.year) : "",
-    overview: item.overview ?? "",
-    tagline: item.tagline ?? "",
+    overview: item.ownText?.overview ?? item.overview ?? "",
+    tagline: item.ownText?.tagline ?? item.tagline ?? "",
     contentRating: item.contentRating ?? "",
     premiereDate: item.premiereDate ?? "",
     genres: (item.genres ?? []).join(", "),
@@ -84,7 +86,7 @@ export function EditDialog({ item, onClose, onSaved }: { item: ItemDetail; onClo
     }
     if (unlock.length > 0) body.unlock = unlock;
     if (Object.keys(body).length === 0) return onClose();
-    if (body.year !== undefined && !Number.isInteger(body.year)) return setError("Year must be a number.");
+    if (body.year !== undefined && !Number.isInteger(body.year)) return setError(t("Year must be a number."));
     setBusy(true);
     setError("");
     try {
@@ -106,56 +108,56 @@ export function EditDialog({ item, onClose, onSaved }: { item: ItemDetail; onClo
           checked={unlock.includes(f)}
           onChange={(e) => setUnlock(e.target.checked ? [...unlock, f] : unlock.filter((x) => x !== f))}
         />{" "}
-        Locked. Tick to let metadata refreshes change it again
+        {t("Locked. Tick to let metadata refreshes change it again")}
       </label>
     ) : undefined;
 
   return (
-    <Modal title={`Edit ${item.title}`} onClose={onClose} wide>
+    <Modal title={t("Edit {title}", { title: displayTitle(item.title) })} onClose={onClose} wide>
       <form onSubmit={submit}>
-        <p className="muted small">Fields you change are kept when metadata is refreshed.</p>
-        <Field label="Title" hint={lockNote("title")}>
+        <p className="muted small">{t("Fields you change are kept when metadata is refreshed.")}</p>
+        <Field label={t("Title")} hint={lockNote("title")}>
           <input value={draft.title} onChange={set("title")} required maxLength={300} />
         </Field>
         <div className="grid2">
-          <Field label="Sort title" hint={lockNote("sortTitle") ?? "Leave empty to sort by the title"}>
+          <Field label={t("Sort title")} hint={lockNote("sortTitle") ?? t("Leave empty to sort by the title")}>
             <input value={draft.sortTitle} onChange={set("sortTitle")} maxLength={300} />
           </Field>
-          <Field label="Original title" hint={lockNote("originalTitle")}>
+          <Field label={t("Original title")} hint={lockNote("originalTitle")}>
             <input value={draft.originalTitle} onChange={set("originalTitle")} maxLength={300} />
           </Field>
-          <Field label="Year" hint={lockNote("year")}>
+          <Field label={t("Year")} hint={lockNote("year")}>
             <input value={draft.year} onChange={set("year")} inputMode="numeric" pattern="[0-9]{4}" />
           </Field>
-          <Field label="Release date" hint={lockNote("premiereDate") ?? "YYYY-MM-DD"}>
+          <Field label={t("Release date")} hint={lockNote("premiereDate") ?? "YYYY-MM-DD"}>
             <input value={draft.premiereDate} onChange={set("premiereDate")} pattern="\d{4}-\d{2}-\d{2}" />
           </Field>
           {topLevel && (
-            <Field label="Content rating" hint={lockNote("contentRating")}>
+            <Field label={t("Content rating")} hint={lockNote("contentRating")}>
               <input value={draft.contentRating} onChange={set("contentRating")} maxLength={20} />
             </Field>
           )}
           {topLevel && (
-            <Field label="Genres" hint={lockNote("genres") ?? "Separated by commas"}>
+            <Field label={t("Genres")} hint={lockNote("genres") ?? t("Separated by commas")}>
               <input value={draft.genres} onChange={set("genres")} />
             </Field>
           )}
         </div>
         {topLevel && (
-          <Field label="Tagline" hint={lockNote("tagline")}>
+          <Field label={t("Tagline")} hint={lockNote("tagline")}>
             <input value={draft.tagline} onChange={set("tagline")} maxLength={500} />
           </Field>
         )}
-        <Field label="Overview" hint={lockNote("overview")}>
+        <Field label={t("Description")} hint={lockNote("overview")}>
           <textarea value={draft.overview} onChange={set("overview")} rows={5} maxLength={10000} />
         </Field>
         <Alert>{error}</Alert>
         <div className="actions">
           <button type="submit" className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save"}
+            {busy ? t("Saving…") : t("Save")}
           </button>
           <button type="button" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
         </div>
       </form>
@@ -214,7 +216,7 @@ export function MatchDialog(props: { item: ItemDetail; onClose: () => void; onMa
   }
 
   async function unmatch() {
-    if (!confirm(`Remove the match? ${item.title} goes back to what its file names and NFO files say.`)) return;
+    if (!confirm(t("Remove the match? {title} goes back to what its file names and NFO files say.", { title: displayTitle(item.title) }))) return;
     setBusy("unmatch");
     try {
       const r = await api.del<{ id: string }>(`/api/v1/admin/items/${item.id}/match`);
@@ -228,24 +230,24 @@ export function MatchDialog(props: { item: ItemDetail; onClose: () => void; onMa
   }
 
   return (
-    <Modal title={`Fix match: ${item.title}`} onClose={props.onClose} wide>
+    <Modal title={t("Fix match: {title}", { title: displayTitle(item.title) })} onClose={props.onClose} wide>
       <form className="search-row" onSubmit={search}>
-        <input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Title" placeholder="Title" maxLength={200} />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("Title")} placeholder={t("Title")} maxLength={200} />
         <input
           value={year}
           onChange={(e) => setYear(e.target.value)}
-          aria-label="Year"
-          placeholder="Year"
+          aria-label={t("Year")}
+          placeholder={t("Year")}
           inputMode="numeric"
           className="year-input"
         />
         <button type="submit" disabled={busy !== null}>
-          Search
+          {t("Search")}
         </button>
       </form>
       <Alert>{error}</Alert>
-      {results === null && <p className="muted">Searching…</p>}
-      {results?.length === 0 && !error && <p className="muted">Nothing found. Try another spelling or remove the year.</p>}
+      {results === null && <p className="muted">{t("Searching…")}</p>}
+      {results?.length === 0 && !error && <p className="muted">{t("Nothing found. Try another spelling or remove the year.")}</p>}
       <ul className="candidates">
         {results?.map((c) => {
           const current = item.externalIds?.[c.provider === "anilist" ? "anilist" : "tmdb"] === c.id;
@@ -258,7 +260,7 @@ export function MatchDialog(props: { item: ItemDetail; onClose: () => void; onMa
                 {c.overview && <div className="small clamp">{c.overview}</div>}
               </div>
               <button className={current ? "small" : "small primary"} disabled={busy !== null || current} onClick={() => void choose(c)}>
-                {current ? "Current" : busy === c.id ? "Matching…" : "Use this"}
+                {current ? t("Current") : busy === c.id ? t("Matching…") : t("Use this")}
               </button>
             </li>
           );
@@ -267,11 +269,11 @@ export function MatchDialog(props: { item: ItemDetail; onClose: () => void; onMa
       <div className="actions">
         {item.matchState !== "unmatched" && (
           <button className="danger" disabled={busy !== null} onClick={() => void unmatch()}>
-            Remove match
+            {t("Remove match")}
           </button>
         )}
         <span className="spacer" />
-        <button onClick={props.onClose}>Close</button>
+        <button onClick={props.onClose}>{t("Close")}</button>
       </div>
     </Modal>
   );
@@ -280,11 +282,11 @@ export function MatchDialog(props: { item: ItemDetail; onClose: () => void; onMa
 // ── artwork ──────────────────────────────────────────────────────────────
 
 const KIND_NAMES: Record<string, string> = {
-  poster: "Poster",
-  backdrop: "Backdrop",
-  logo: "Logo",
-  still: "Still",
-  thumb: "Thumbnail",
+  poster: N_("Poster"),
+  backdrop: N_("Backdrop"),
+  logo: N_("Logo"),
+  still: N_("Still"),
+  thumb: N_("Thumbnail"),
 };
 
 export function ArtworkDialog(props: { item: ItemDetail; onClose: () => void; onChanged: () => void }) {
@@ -312,13 +314,13 @@ export function ArtworkDialog(props: { item: ItemDetail; onClose: () => void; on
 
   const kinds = [...new Set((images ?? []).map((i) => i.kind))];
   return (
-    <Modal title={`Artwork: ${item.title}`} onClose={props.onClose} wide>
+    <Modal title={t("Artwork: {title}", { title: displayTitle(item.title) })} onClose={props.onClose} wide>
       <Alert>{error}</Alert>
-      {images === null && <p className="muted">Loading…</p>}
-      {images?.length === 0 && <p className="muted">No artwork found for this title.</p>}
+      {images === null && <p className="muted">{t("Loading…")}</p>}
+      {images?.length === 0 && <p className="muted">{t("No artwork found for this title.")}</p>}
       {kinds.map((k) => (
         <section key={k} className="art-section">
-          <h3>{KIND_NAMES[k] ?? k}</h3>
+          <h3>{KIND_NAMES[k] ? t(KIND_NAMES[k]) : k}</h3>
           <div className={k === "poster" ? "art-grid" : "art-grid wide"}>
             {images!
               .filter((i) => i.kind === k)
@@ -328,13 +330,13 @@ export function ArtworkDialog(props: { item: ItemDetail; onClose: () => void; on
                   className={i.selected ? "art-choice selected" : "art-choice"}
                   onClick={() => void choose(i)}
                   aria-pressed={i.selected}
-                  title={[i.source === "local" ? "From the media folder" : `From ${providerName(i.provider)}`, i.language?.toUpperCase(), i.width && `${i.width}×${i.height}`]
+                  title={[i.source === "local" ? t("From the media folder") : t("From {provider}", { provider: providerName(i.provider) }), i.language?.toUpperCase(), i.width && `${i.width}×${i.height}`]
                     .filter(Boolean)
                     .join(" · ")}
                 >
                   <img src={imageUrl(i.id)} alt="" loading="lazy" />
                   <span className="art-label small">
-                    {i.source === "local" ? "Local" : providerName(i.provider)}
+                    {i.source === "local" ? t("Local") : providerName(i.provider)}
                     {i.language ? ` · ${i.language.toUpperCase()}` : ""}
                   </span>
                 </button>
@@ -344,7 +346,7 @@ export function ArtworkDialog(props: { item: ItemDetail; onClose: () => void; on
       ))}
       <div className="actions">
         <span className="spacer" />
-        <button onClick={props.onClose}>Close</button>
+        <button onClick={props.onClose}>{t("Close")}</button>
       </div>
     </Modal>
   );

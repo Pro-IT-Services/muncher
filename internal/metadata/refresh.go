@@ -466,7 +466,16 @@ func (r *Refresher) saveTopLevel(ctx context.Context, it *domain.Item, m *ItemMe
 	now := db.Now()
 	applyFields(it, m)
 	it.MatchState = matchState(it, tmdbID, m, opt)
-	it.SearchText = naming.SearchText(it.Title, it.OriginalTitle)
+	wanted := r.wanted(ctx, lang)
+	var translations []domain.Translation
+	if m != nil {
+		translations = keepTranslations(m.Translations, wanted)
+	}
+	titles := []string{it.Title, it.OriginalTitle}
+	for _, t := range translations {
+		titles = append(titles, t.Title)
+	}
+	it.SearchText = naming.SearchText(titles...)
 	it.MetadataRefreshedAt, it.UpdatedAt = &now, now
 	locked := lockedSet(it.LockedFields)
 	return r.Store.InTx(ctx, func(tx db.Repos) error {
@@ -493,6 +502,11 @@ func (r *Refresher) saveTopLevel(ctx context.Context, it *domain.Item, m *ItemMe
 		}
 		if err := md.SetExternalIDs(ctx, it.ID, ids); err != nil {
 			return err
+		}
+		if opt.Unmatch || (m != nil && remoteFetched) {
+			if err := md.SetTranslations(ctx, it.ID, translations); err != nil {
+				return err
+			}
 		}
 		if opt.Unmatch {
 			if err := md.SetItemCredits(ctx, it.ID, nil); err != nil {
@@ -825,8 +839,10 @@ func (r *Refresher) refreshShow(ctx context.Context, show *domain.Item, opt Opti
 	}
 	var remote *ItemMeta
 	tmdbID := ""
-	// seasonMeta gives a season's details from the provider, nil when unknown.
+	// seasonMeta gives a season's details from the provider, nil when unknown;
+	// seasonIn the same in another language (TMDb shows only).
 	var seasonMeta func(n int) *SeasonMeta
+	var seasonIn func(n int, code string) *SeasonMeta
 	if lib.Kind == domain.LibraryAnime {
 		var match *animeMatch
 		if remote, match, err = r.animeMeta(ctx, show, ids, nfo, opt, client, settings, AnimeTitlesOf(lib)); err != nil {
@@ -846,6 +862,15 @@ func (r *Refresher) refreshShow(ctx context.Context, show *domain.Item, opt Opti
 			}
 		}
 		r.addFanart(ctx, show, remote, settings)
+		if remote != nil {
+			seasonIn = func(n int, code string) *SeasonMeta {
+				sm, err := client.SeasonIn(ctx, tmdbID, n, code)
+				if err != nil && !errors.Is(err, errNotFound) {
+					r.Log.Warn("season in another language", "show", show.Title, "season", n, "language", code, "err", err)
+				}
+				return sm
+			}
+		}
 		seasonMeta = func(n int) *SeasonMeta {
 			if remote == nil {
 				return nil
@@ -894,9 +919,54 @@ func (r *Refresher) refreshShow(ctx context.Context, show *domain.Item, opt Opti
 				return err
 			}
 		}
+		if seasonIn != nil || opt.Unmatch {
+			per := map[string]*SeasonMeta{}
+			if seasonIn != nil {
+				for _, code := range r.wanted(ctx, settings.LanguageCode()) {
+					if tsm := seasonIn(*season.IndexNumber, code); tsm != nil {
+						per[code] = tsm
+					}
+				}
+			}
+			if err := r.saveSeasonTranslations(ctx, season, eps, per); err != nil {
+				return err
+			}
+		}
 	}
 	r.publish(show.ID)
 	return nil
+}
+
+// saveSeasonTranslations stores a season's name and description, and its
+// episodes' titles and descriptions, in the other languages kept.
+func (r *Refresher) saveSeasonTranslations(ctx context.Context, season *domain.Item, eps []*domain.Item, per map[string]*SeasonMeta) error {
+	return r.Store.InTx(ctx, func(tx db.Repos) error {
+		var st []domain.Translation
+		for code, sm := range per {
+			if sm.Name != "" || sm.Overview != "" {
+				st = append(st, domain.Translation{Language: code, Title: sm.Name, Overview: sm.Overview})
+			}
+		}
+		if err := tx.Metadata().SetTranslations(ctx, season.ID, st); err != nil {
+			return err
+		}
+		for _, ep := range eps {
+			var et []domain.Translation
+			if ep.IndexNumber != nil {
+				for code, sm := range per {
+					for _, e := range sm.Episodes {
+						if e.Episode == *ep.IndexNumber && (e.Title != "" || e.Overview != "") {
+							et = append(et, domain.Translation{Language: code, Title: e.Title, Overview: e.Overview})
+						}
+					}
+				}
+			}
+			if err := tx.Metadata().SetTranslations(ctx, ep.ID, et); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (r *Refresher) saveSeason(ctx context.Context, season *domain.Item, sm *SeasonMeta, showDir, seasonDir string, remoteFetched bool, lang string) error {

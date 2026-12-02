@@ -99,7 +99,7 @@ func (q *Queries) DeleteUserLibraries(ctx context.Context, userID uuid.UUID) err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated FROM users WHERE id = $1
+SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -120,12 +120,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.AllLibraries,
 		&i.MaxAge,
 		&i.BlockUnrated,
+		&i.Language,
 	)
 	return i, err
 }
 
 const getUserByUsernameNorm = `-- name: GetUserByUsernameNorm :one
-SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated FROM users WHERE username_norm = $1
+SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language FROM users WHERE username_norm = $1
 `
 
 func (q *Queries) GetUserByUsernameNorm(ctx context.Context, usernameNorm string) (User, error) {
@@ -146,6 +147,7 @@ func (q *Queries) GetUserByUsernameNorm(ctx context.Context, usernameNorm string
 		&i.AllLibraries,
 		&i.MaxAge,
 		&i.BlockUnrated,
+		&i.Language,
 	)
 	return i, err
 }
@@ -207,6 +209,30 @@ func (q *Queries) LibraryVisible(ctx context.Context, arg LibraryVisibleParams) 
 	return count, err
 }
 
+const listUserLanguages = `-- name: ListUserLanguages :many
+SELECT DISTINCT language FROM users WHERE language <> '' AND is_disabled = FALSE ORDER BY language
+`
+
+func (q *Queries) ListUserLanguages(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUserLanguages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var language string
+		if err := rows.Scan(&language); err != nil {
+			return nil, err
+		}
+		items = append(items, language)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserLibraries = `-- name: ListUserLibraries :many
 SELECT library_id FROM user_libraries WHERE user_id = $1 ORDER BY library_id
 `
@@ -232,7 +258,7 @@ func (q *Queries) ListUserLibraries(ctx context.Context, userID uuid.UUID) ([]uu
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated FROM users ORDER BY username_norm
+SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language FROM users ORDER BY username_norm
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -259,6 +285,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.AllLibraries,
 			&i.MaxAge,
 			&i.BlockUnrated,
+			&i.Language,
 		); err != nil {
 			return nil, err
 		}
@@ -281,6 +308,20 @@ type SetUserDisplayNameParams struct {
 
 func (q *Queries) SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) error {
 	_, err := q.db.Exec(ctx, setUserDisplayName, arg.DisplayName, arg.ID)
+	return err
+}
+
+const setUserLanguage = `-- name: SetUserLanguage :exec
+UPDATE users SET language = $1 WHERE id = $2
+`
+
+type SetUserLanguageParams struct {
+	Language string
+	ID       uuid.UUID
+}
+
+func (q *Queries) SetUserLanguage(ctx context.Context, arg SetUserLanguageParams) error {
+	_, err := q.db.Exec(ctx, setUserLanguage, arg.Language, arg.ID)
 	return err
 }
 

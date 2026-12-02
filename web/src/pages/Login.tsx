@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, browserDevice, type SystemInfo } from "../api";
 import { Alert, Field, Logo } from "../components";
+import { t } from "../i18n";
 
 export function Login(props: { info: SystemInfo; notice?: string; onSignedIn: () => void }) {
   const [username, setUsername] = useState("");
@@ -30,9 +31,9 @@ export function Login(props: { info: SystemInfo; notice?: string; onSignedIn: ()
     <div className="center">
       <form className="card narrow" onSubmit={submit}>
         <Logo />
-        <h1>Sign in</h1>
+        <h1>{t("Sign in")}</h1>
         <Alert kind="info">{props.notice}</Alert>
-        <Field label="Username">
+        <Field label={t("Username")}>
           <input
             autoFocus
             value={username}
@@ -41,7 +42,7 @@ export function Login(props: { info: SystemInfo; notice?: string; onSignedIn: ()
             required
           />
         </Field>
-        <Field label="Password">
+        <Field label={t("Password")}>
           <input
             type="password"
             value={password}
@@ -54,7 +55,7 @@ export function Login(props: { info: SystemInfo; notice?: string; onSignedIn: ()
         <div className="actions">
           <span className="spacer" />
           <button className="primary" disabled={busy}>
-            {busy ? "Signing in…" : "Sign in"}
+            {busy ? t("Signing in…") : t("Sign in")}
           </button>
         </div>
         <p className="footnote muted">Muncher {props.info.version}</p>

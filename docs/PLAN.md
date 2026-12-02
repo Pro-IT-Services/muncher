@@ -174,6 +174,17 @@ Implementation notes (Phase 2):
   MUNCHER_FFPROBE and before PATH; the Server page says which FFmpeg is in use. The version and the
   SHA-256 of every archive are pinned in packaging/ffmpeg/ffmpeg.lock (scripts/package.sh refuses a
   mismatch). The plain binaries stay in each release for systems with their own FFmpeg.
+- Installers (2026-12-02): each release also has a Windows MSI (WiX 5, packaging/windows: Program
+  Files, the "muncher" service as LocalSystem with data in C:\ProgramData\Muncher and restart on
+  failure, firewall rules for ports 8585 and 8096 on private and domain networks, a Start menu
+  shortcut), .deb and .rpm packages (nfpm, packaging/linux: /usr/lib/muncher, a systemd unit
+  running as the muncher user, who is added to video and render for hardware encoding, data in
+  /var/lib/muncher, kept on removal), and a container image ghcr.io/pro-it-services/muncher for
+  amd64 and arm64 (packaging/docker, health check `muncher health`). `muncher service
+  install|uninstall|start|stop|status` sets up the same service from the plain download (Windows
+  service, systemd, launchd). Not done: an apt/dnf repository for updates, macOS .pkg (needs
+  signing and notarisation), code signing of the MSI and muncher.exe (Windows SmartScreen warns
+  until then).
 - Anime and documentary libraries (2026-12-02): two more library kinds, chosen under TV shows when a
   library is added (Shows, Anime, Documentaries). Both are "mixed": a file is an episode when its
   name says so (S01E02, "Title - 05", "Title S2 - 05", a season folder) and a movie otherwise, so
@@ -185,6 +196,30 @@ Implementation notes (Phase 2):
   titles. Documentaries use TMDb for films and series. Fix match searches AniList for anime. Not
   done: remapping absolute episode numbers across seasons (all in season 1 unless a season folder or
   "S2" says otherwise), AniDB, and ASS subtitle rendering in the web player.
+- Languages (2026-12-02): the web app is in 17 languages (English, Slovak, Czech, German, French,
+  Spanish, Italian, Portuguese (Brazil), Polish, Dutch, Hungarian, Russian, Ukrainian, Turkish,
+  Chinese (simplified), Japanese, Korean). Each user has a language (`users.language`); on their
+  first sign-in the app asks for it, and Account can change it. The server's default language is
+  the metadata language (Server, Metadata; the wizard sets it and the owner's language). Items keep
+  their text in the server's language; titles, overviews and taglines in every other language a
+  user has chosen are stored in `item_translations` (TMDb's translations, one request per title;
+  seasons and episodes per language; generic names like "Episode 5" are dropped). A new language
+  queues a refresh of every library. Shown text falls back: the user's language, then for Slovak
+  Czech and for Czech Slovak, then English, then the server's text. Jellyfin clients get the same.
+  Anime titles stay the library's choice (English or romaji); only overviews come from TMDb.
+  Genres keep their stored name (filters and links use it); their names in other languages come
+  from TMDb's genre lists (matched by TMDb's genre id, refreshed after each library refresh) into
+  `tag_translations`, and are shown with the same fallback. Genres TMDb does not list (AniList's,
+  NFO files', music's) are shown as stored.
+- Features and the top bar (2026-12-02): Server, Features switches problem reports and playlists
+  off for everyone (setting `features`; their pages, links and API go away, answering 404
+  `feature_off`; what they hold is kept). Requests and Discover keep their own switch in the request
+  settings. Each person arranges their own top bar in Account (show or hide each place, move it up
+  or down; stored in the user's prefs as `nav`); hidden places stay reachable by link.
+  The web app's text: English is the source (`t("...")`, `count(n, "song")`, `N_("...")` for
+  constants), catalogs are `web/src/locales/<code>.json`, and `node scripts/i18n.mjs check` lists
+  missing entries, plural forms and placeholders. The catalogs were machine-written and need a
+  native speaker's review.
 - Search: SQLite FTS5 and a PostgreSQL GIN index over accent-folded titles; every word matches a word
   start ("bla run" finds Blade Runner, "amelie" finds Amélie). People are searched by name.
 - Not done in Phase 2 (moved to Phase 5, the manager): OMDb and fanart.tv providers, and caching
@@ -742,6 +777,8 @@ images            (id, owner_kind [item|person|user|library], owner_id,
                    kind [poster|backdrop|logo|thumb|banner|clearart|disc|profile],
                    path, source_url, provider, language, width, height, blurhash,
                    is_selected, sort_order)
+item_translations (item_id, language, title, overview, tagline, PK(item_id, language))
+tag_translations  (tag_id, language, name, PK(tag_id, language))
 collection_items  (collection_id, item_id, sort_order, PK(collection_id, item_id))
 playlists         (id, user_id, name, is_public, created_at, updated_at)
 playlist_items    (id, playlist_id, item_id, sort_order)          -- one row per entry

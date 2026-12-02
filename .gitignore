@@ -24,3 +24,6 @@ graphify-out/
 
 # Local dev credentials
 /.dev/
+
+# Packaging tools installed by scripts (WiX)
+/.tools/

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Library, type RequestRules } from "../api";
 import { Alert, Backdrop, Field } from "../components";
-import { count, relative } from "../format";
+import { count, relative, reasonName } from "../format";
+import { N_, t } from "../i18n";
 import { Link } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -22,7 +23,7 @@ type AdminUser = {
 };
 type AgeLimit = { age: number; label: string };
 
-const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", user: "Adult", child: "Child" };
+const ROLE: Record<string, string> = { owner: N_("Owner"), admin: N_("Admin"), user: N_("Adult"), child: N_("Child") };
 
 export function PeoplePanel({ libraries, me }: { libraries: Library[]; me: { id: string; role: string } }) {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
@@ -45,9 +46,9 @@ export function PeoplePanel({ libraries, me }: { libraries: Library[]; me: { id:
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>People</h2>
+        <h2>{t("People")}</h2>
         <button className="small primary" onClick={() => setEditing("new")}>
-          Add person
+          {t("Add person")}
         </button>
       </div>
       <Alert>{error}</Alert>
@@ -56,25 +57,25 @@ export function PeoplePanel({ libraries, me }: { libraries: Library[]; me: { id:
           <li key={u.id}>
             <div className="grow">
               <strong>{u.displayName || u.username}</strong>
-              <span className={u.role === "child" ? "badge" : "badge muted-badge"}>{ROLE[u.role]}</span>
-              {u.disabled && <span className="badge warn-badge">Disabled</span>}
+              <span className={u.role === "child" ? "badge" : "badge muted-badge"}>{t(ROLE[u.role])}</span>
+              {u.disabled && <span className="badge warn-badge">{t("Disabled")}</span>}
               <div className="muted small">
                 {u.role === "owner" || u.role === "admin"
-                  ? "Sees everything"
+                  ? t("Sees everything")
                   : [
-                      u.allLibraries ? "All libraries" : u.libraryIds.map(libName).join(", ") || "No libraries",
-                      u.maxAge !== null ? `up to ${u.maxContentRating || `age ${u.maxAge}`}` : "",
-                      u.maxAge !== null && u.blockUnrated ? "no unrated titles" : "",
+                      u.allLibraries ? t("All libraries") : u.libraryIds.map(libName).join(", ") || t("No libraries"),
+                      u.maxAge !== null ? t("up to {limit}", { limit: u.maxContentRating || t("age {age}", { age: u.maxAge }) }) : "",
+                      u.maxAge !== null && u.blockUnrated ? t("no unrated titles") : "",
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                 {" · "}
-                {u.lastLoginAt ? `last signed in ${relative(u.lastLoginAt)}` : "never signed in"}
-                {u.devices > 0 ? ` · ${u.devices} device${u.devices > 1 ? "s" : ""}` : ""}
+                {u.lastLoginAt ? t("last signed in {when}", { when: relative(u.lastLoginAt) }) : t("never signed in")}
+                {u.devices > 0 ? ` · ${count(u.devices, "device")}` : ""}
               </div>
             </div>
             <button className="small" onClick={() => setEditing(u)}>
-              Edit
+              {t("Edit")}
             </button>
           </li>
         ))}
@@ -164,7 +165,7 @@ function UserDialog(props: {
   }
 
   async function remove() {
-    if (!u || !confirm(`Delete ${u.username}? Their watch history and devices go with them. This cannot be undone.`)) return;
+    if (!u || !confirm(t("Delete {name}? Their watch history and devices go with them. This cannot be undone.", { name: u.username }))) return;
     try {
       await api.del(`/api/v1/admin/users/${u.id}`);
       props.onSaved();
@@ -180,21 +181,21 @@ function UserDialog(props: {
 
   return (
     <Backdrop onClose={props.onClose}>
-      <form className="card modal modal-wide" onSubmit={submit} onClick={(e) => e.stopPropagation()} aria-label="Person">
-        <h2>{u ? `Edit ${u.username}` : "Add a person"}</h2>
+      <form className="card modal modal-wide" onSubmit={submit} onClick={(e) => e.stopPropagation()} aria-label={t("Person")}>
+        <h2>{u ? t("Edit {name}", { name: u.username }) : t("Add a person")}</h2>
         <div className="grid2">
           {!u && (
-            <Field label="Username" hint="Used to sign in">
+            <Field label={t("Username")} hint={t("Used to sign in")}>
               <input value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="off" />
             </Field>
           )}
-          <Field label="Display name">
+          <Field label={t("Display name")}>
             <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={100} />
           </Field>
-          <Field label={u ? "New password" : "Password"} hint={u ? "Leave empty to keep it. Setting one signs them out everywhere." : "At least 10 characters"}>
+          <Field label={u ? t("New password") : t("Password")} hint={u ? t("Leave empty to keep it. Setting one signs them out everywhere.") : t("At least 10 characters")}>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required={!u} minLength={10} />
           </Field>
-          <Field label="Kind of account">
+          <Field label={t("Kind of account")}>
             <select
               value={role}
               disabled={lockedRole}
@@ -207,22 +208,22 @@ function UserDialog(props: {
                 }
               }}
             >
-              {u?.role === "owner" && <option value="owner">Owner</option>}
-              {(isOwner || u?.role === "admin") && <option value="admin">Admin: manages the server</option>}
-              <option value="user">Adult</option>
-              <option value="child">Child</option>
+              {u?.role === "owner" && <option value="owner">{t("Owner")}</option>}
+              {(isOwner || u?.role === "admin") && <option value="admin">{t("Admin: manages the server")}</option>}
+              <option value="user">{t("Adult")}</option>
+              <option value="child">{t("Child")}</option>
             </select>
           </Field>
         </div>
 
         {admin ? (
-          <p className="muted small">Admins see every library without limits.</p>
+          <p className="muted small">{t("Admins see every library without limits.")}</p>
         ) : (
           <>
-            <h3 className="subhead">Libraries</h3>
+            <h3 className="subhead">{t("Libraries")}</h3>
             <label className="check">
-              <input type="checkbox" checked={allLibraries} onChange={(e) => setAllLibraries(e.target.checked)} /> All libraries, including ones
-              added later
+              <input type="checkbox" checked={allLibraries} onChange={(e) => setAllLibraries(e.target.checked)} />{" "}
+              {t("All libraries, including ones added later")}
             </label>
             {!allLibraries &&
               props.libraries.map((l) => (
@@ -235,11 +236,11 @@ function UserDialog(props: {
                   {l.name}
                 </label>
               ))}
-            <h3 className="subhead">Age limit</h3>
+            <h3 className="subhead">{t("Age limit")}</h3>
             <div className="grid2">
-              <Field label="Titles rated for">
+              <Field label={t("Titles rated for")}>
                 <select value={maxAge} onChange={(e) => setMaxAge(e.target.value)}>
-                  <option value="">Any age (no limit)</option>
+                  <option value="">{t("Any age (no limit)")}</option>
                   {props.limits.map((l) => (
                     <option key={l.age} value={String(l.age)}>
                       {l.label}
@@ -250,8 +251,8 @@ function UserDialog(props: {
             </div>
             {maxAge !== "" && (
               <label className="check">
-                <input type="checkbox" checked={blockUnrated} onChange={(e) => setBlockUnrated(e.target.checked)} /> Also hide titles without a
-                rating
+                <input type="checkbox" checked={blockUnrated} onChange={(e) => setBlockUnrated(e.target.checked)} />{" "}
+                {t("Also hide titles without a rating")}
               </label>
             )}
           </>
@@ -261,14 +262,14 @@ function UserDialog(props: {
 
         {u && !self && u.role !== "owner" && (
           <label className="check">
-            <input type="checkbox" checked={disabled} onChange={(e) => setDisabled(e.target.checked)} /> Disabled: cannot sign in, and is signed
-            out everywhere
+            <input type="checkbox" checked={disabled} onChange={(e) => setDisabled(e.target.checked)} />{" "}
+            {t("Disabled: cannot sign in, and is signed out everywhere")}
           </label>
         )}
 
         {devices.length > 0 && (
           <>
-            <h3 className="subhead">Devices</h3>
+            <h3 className="subhead">{t("Devices")}</h3>
             <ul className="list compact">
               {devices.map((d) => (
                 <li key={d.id}>
@@ -276,7 +277,7 @@ function UserDialog(props: {
                     {d.name} <span className="muted small">· {d.client} · {relative(d.lastSeenAt)}</span>
                   </span>
                   <button type="button" className="small" onClick={() => void signOut(d.id)}>
-                    Sign out
+                    {t("Sign out")}
                   </button>
                 </li>
               ))}
@@ -287,15 +288,15 @@ function UserDialog(props: {
         <Alert>{error}</Alert>
         <div className="actions">
           <button type="submit" className="primary" disabled={busy}>
-            {busy ? "Saving…" : u ? "Save" : "Add"}
+            {busy ? t("Saving…") : u ? t("Save") : t("Add")}
           </button>
           <button type="button" onClick={props.onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <span className="spacer" />
           {u && !self && u.role !== "owner" && (
             <button type="button" className="danger" onClick={() => void remove()}>
-              Delete
+              {t("Delete")}
             </button>
           )}
         </div>
@@ -312,9 +313,9 @@ function RulesEditor({ rules, onChange }: { rules: RequestRules; onChange: (r: R
         value={rules[field] === null ? "" : rules[field] ? "yes" : "no"}
         onChange={(e) => onChange({ ...rules, [field]: e.target.value === "" ? null : e.target.value === "yes" })}
       >
-        <option value="">Default</option>
-        <option value="yes">Yes</option>
-        <option value="no">No</option>
+        <option value="">{t("Default")}</option>
+        <option value="yes">{t("Yes")}</option>
+        <option value="no">{t("No")}</option>
       </select>
     </Field>
   );
@@ -325,23 +326,23 @@ function RulesEditor({ rules, onChange }: { rules: RequestRules; onChange: (r: R
         min={min}
         max={field.endsWith("Days") ? 365 : 1000}
         value={rules[field] ?? ""}
-        placeholder="Default"
+        placeholder={t("Default")}
         onChange={(e) => onChange({ ...rules, [field]: e.target.value === "" ? null : Math.floor(Number(e.target.value)) })}
       />
     </Field>
   );
   return (
     <>
-      <h3 className="subhead">Requests</h3>
+      <h3 className="subhead">{t("Requests")}</h3>
       <div className="grid2">
-        {yesNo("canRequest", "May request")}
-        {yesNo("autoApprove", "Approved at once")}
-        {yesNo("can4k", "May request 4K")}
+        {yesNo("canRequest", t("May request"))}
+        {yesNo("autoApprove", t("Approved at once"))}
+        {yesNo("can4k", t("May request 4K"))}
         <span />
-        {num("movieQuota", "Movies (0 is unlimited)", 0)}
-        {num("movieDays", "… every so many days", 1)}
-        {num("showQuota", "Seasons (0 is unlimited)", 0)}
-        {num("showDays", "… every so many days", 1)}
+        {num("movieQuota", t("Movies (0 is unlimited)"), 0)}
+        {num("movieDays", t("… every so many days"), 1)}
+        {num("showQuota", t("Seasons (0 is unlimited)"), 0)}
+        {num("showDays", t("… every so many days"), 1)}
       </div>
     </>
   );
@@ -360,7 +361,7 @@ type Stats = {
   users: { id: string; name: string; plays: number; hours: number }[];
 };
 
-const METHOD: Record<string, string> = { direct: "Direct play", remux: "Direct stream", transcode: "Converted" };
+const METHOD: Record<string, string> = { direct: N_("Direct play"), remux: N_("Direct stream"), transcode: N_("Converted") };
 
 export function StatsPanel() {
   const [days, setDays] = useState(30);
@@ -377,27 +378,27 @@ export function StatsPanel() {
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Statistics</h2>
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">
-          <option value={7}>Last 7 days</option>
-          <option value={30}>Last 30 days</option>
-          <option value={90}>Last 90 days</option>
-          <option value={365}>Last year</option>
+        <h2>{t("Statistics")}</h2>
+        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label={t("Period")}>
+          <option value={7}>{t("Last 7 days")}</option>
+          <option value={30}>{t("Last 30 days")}</option>
+          <option value={90}>{t("Last 90 days")}</option>
+          <option value={365}>{t("Last year")}</option>
         </select>
       </div>
       <div className="stat-row">
         <div>
           <div className="stat-big">{s.plays}</div>
-          <div className="muted small">plays</div>
+          <div className="muted small">{t("plays")}</div>
         </div>
         <div>
           <div className="stat-big">{s.hours}</div>
-          <div className="muted small">hours watched</div>
+          <div className="muted small">{t("hours watched")}</div>
         </div>
         <div className="grow">
           {["direct", "remux", "transcode"].map((m) => (
             <div key={m} className="bar-line">
-              <span className="small">{METHOD[m]}</span>
+              <span className="small">{t(METHOD[m])}</span>
               <div className="bar">
                 <div style={{ width: `${((s.methods[m] ?? 0) / total) * 100}%` }} className={`bar-${m}`} />
               </div>
@@ -406,41 +407,41 @@ export function StatsPanel() {
           ))}
         </div>
       </div>
-      <div className="spark" aria-label="Plays per day">
+      <div className="spark" aria-label={t("Plays per day")}>
         {s.byDay.map((d) => (
           <div key={d.date} title={`${d.date}: ${d.plays}`} style={{ height: `${(d.plays / peak) * 100}%` }} />
         ))}
       </div>
       <div className="grid2 stat-lists">
         <div>
-          <h3 className="subhead">Most watched</h3>
-          {s.topTitles.length === 0 && <p className="muted small">Nothing played in this period.</p>}
+          <h3 className="subhead">{t("Most watched")}</h3>
+          {s.topTitles.length === 0 && <p className="muted small">{t("Nothing played in this period.")}</p>}
           <ol className="small">
-            {s.topTitles.map((t) => (
-              <li key={t.id}>
-                <Link to={`/item/${t.id}`}>{t.name || "Removed title"}</Link> <span className="muted">· {t.plays}</span>
+            {s.topTitles.map((x) => (
+              <li key={x.id}>
+                <Link to={`/item/${x.id}`}>{x.name || t("Removed title")}</Link> <span className="muted">· {x.plays}</span>
               </li>
             ))}
           </ol>
         </div>
         <div>
-          <h3 className="subhead">People</h3>
+          <h3 className="subhead">{t("People")}</h3>
           <ul className="small plain-list">
             {s.users.map((u) => (
               <li key={u.id}>
-                {u.name} <span className="muted">{count(u.plays, "play")}, {u.hours} h</span>
+                {u.name} <span className="muted">{count(u.plays, "play")}, {t("{hours} h", { hours: u.hours })}</span>
               </li>
             ))}
           </ul>
           {Object.keys(s.reasons).length > 0 && (
             <>
-              <h3 className="subhead">Why videos were converted</h3>
+              <h3 className="subhead">{t("Why videos were converted")}</h3>
               <ul className="small plain-list">
                 {Object.entries(s.reasons)
                   .sort((a, b) => b[1] - a[1])
                   .map(([r, n]) => (
                     <li key={r}>
-                      {r.replace(/_/g, " ")} <span className="muted">· {n}</span>
+                      {reasonName(r)} <span className="muted">· {n}</span>
                     </li>
                   ))}
               </ul>

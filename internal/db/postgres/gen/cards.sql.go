@@ -107,3 +107,35 @@ func (q *Queries) ListCardsByIDs(ctx context.Context, arg ListCardsByIDsParams) 
 	}
 	return items, nil
 }
+
+const listItemTranslations = `-- name: ListItemTranslations :many
+SELECT item_id, language, title, overview, tagline FROM item_translations
+WHERE item_id = ANY($1::uuid[])
+ORDER BY item_id, language
+`
+
+func (q *Queries) ListItemTranslations(ctx context.Context, ids []uuid.UUID) ([]ItemTranslation, error) {
+	rows, err := q.db.Query(ctx, listItemTranslations, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ItemTranslation{}
+	for rows.Next() {
+		var i ItemTranslation
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.Language,
+			&i.Title,
+			&i.Overview,
+			&i.Tagline,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

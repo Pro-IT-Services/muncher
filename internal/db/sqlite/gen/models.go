@@ -218,6 +218,14 @@ type ItemTag struct {
 	TagID  string
 }
 
+type ItemTranslation struct {
+	ItemID   string
+	Language string
+	Title    string
+	Overview string
+	Tagline  string
+}
+
 type ItemsFt struct {
 	ItemID     string
 	SearchText string
@@ -495,6 +503,12 @@ type Tag struct {
 	NameNorm string
 }
 
+type TagTranslation struct {
+	TagID    string
+	Language string
+	Name     string
+}
+
 type Trickplay struct {
 	VersionID  string
 	Width      int64
@@ -522,6 +536,7 @@ type User struct {
 	AllLibraries     int64
 	MaxAge           sql.NullInt64
 	BlockUnrated     int64
+	Language         string
 }
 
 type UserItemDatum struct {

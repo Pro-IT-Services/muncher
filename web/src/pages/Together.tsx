@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../api";
 import { useLiveEvent } from "../events";
+import { t } from "../i18n";
 
 export type TogetherState = {
   id: string;
@@ -191,9 +192,11 @@ export function TogetherBar({ group, memberId, onLeave }: { group: TogetherState
   return (
     <div className="together-bar" role="status">
       <span>
-        Together: {group.members.map((m) => (m.id === memberId ? `${m.name} (you)` : m.name)).join(", ")}
+        {t("Together: {names}", {
+          names: group.members.map((m) => (m.id === memberId ? t("{name} (you)", { name: m.name }) : m.name)).join(", "),
+        })}
       </span>
-      {group.waiting && loading.length > 0 && <span className="muted small">Waiting for {loading.join(", ")}…</span>}
+      {group.waiting && loading.length > 0 && <span className="muted small">{t("Waiting for {names}…", { names: loading.join(", ") })}</span>}
       <button
         className="small"
         onClick={() => {
@@ -201,10 +204,10 @@ export function TogetherBar({ group, memberId, onLeave }: { group: TogetherState
         }}
         title={link}
       >
-        {copied ? "Link copied" : "Copy invite link"}
+        {copied ? t("Link copied") : t("Copy invite link")}
       </button>
       <button className="small" onClick={onLeave}>
-        Leave
+        {t("Leave")}
       </button>
     </div>
   );

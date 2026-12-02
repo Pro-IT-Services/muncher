@@ -121,3 +121,48 @@ func (q *Queries) ListCardsByIDs(ctx context.Context, arg ListCardsByIDsParams) 
 	}
 	return items, nil
 }
+
+const listItemTranslations = `-- name: ListItemTranslations :many
+SELECT item_id, language, title, overview, tagline FROM item_translations
+WHERE item_id IN (/*SLICE:ids*/?)
+ORDER BY item_id, language
+`
+
+func (q *Queries) ListItemTranslations(ctx context.Context, ids []string) ([]ItemTranslation, error) {
+	query := listItemTranslations
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ItemTranslation{}
+	for rows.Next() {
+		var i ItemTranslation
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.Language,
+			&i.Title,
+			&i.Overview,
+			&i.Tagline,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

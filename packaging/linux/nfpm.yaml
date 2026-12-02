@@ -1,0 +1,78 @@
+# nfpm configuration for Muncher's .deb and .rpm packages (scripts/package.sh
+# runs nfpm with this file). STAGE is the folder package.sh unpacked the
+# release into: muncher, ffmpeg/ffmpeg, ffmpeg/ffprobe and the FFmpeg licence.
+#
+# Installed layout:
+#   /usr/lib/muncher/muncher            the server
+#   /usr/lib/muncher/ffmpeg/            jellyfin-ffmpeg's ffmpeg and ffprobe (found next to Muncher)
+#   /usr/bin/muncher                    a link, for "muncher backup" and the like
+#   /usr/lib/systemd/system/muncher.service
+#   /etc/default/muncher (deb), /etc/sysconfig/muncher (rpm)   optional settings
+#   /var/lib/muncher                    data, owned by the muncher user (made on install)
+name: muncher
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+section: video
+priority: optional
+maintainer: Pro IT Services
+description: |-
+  Media server for movies, shows, music, books and photos.
+  Muncher streams your own media to the web app, Jellyfin apps and
+  Chromecast, takes requests and keeps the files tidy. FFmpeg
+  (jellyfin-ffmpeg) is included.
+vendor: Pro IT Services
+homepage: https://github.com/Pro-IT-Services/muncher
+license: All rights reserved; the bundled FFmpeg is GPL-3.0-or-later
+
+contents:
+  - src: ${STAGE}/muncher
+    dst: /usr/lib/muncher/muncher
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/ffmpeg/ffmpeg
+    dst: /usr/lib/muncher/ffmpeg/ffmpeg
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/ffmpeg/ffprobe
+    dst: /usr/lib/muncher/ffmpeg/ffprobe
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/ffmpeg/COPYING.GPLv3
+    dst: /usr/lib/muncher/ffmpeg/COPYING.GPLv3
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/ffmpeg/NOTICE.txt
+    dst: /usr/lib/muncher/ffmpeg/NOTICE.txt
+    file_info: { mode: 0644 }
+  - src: /usr/lib/muncher/muncher
+    dst: /usr/bin/muncher
+    type: symlink
+  - src: packaging/linux/muncher.service
+    dst: /usr/lib/systemd/system/muncher.service
+    file_info: { mode: 0644 }
+  - src: packaging/linux/muncher.env
+    dst: /etc/default/muncher
+    type: config|noreplace
+    packager: deb
+    file_info: { mode: 0644 }
+  - src: packaging/linux/muncher.env
+    dst: /etc/sysconfig/muncher
+    type: config|noreplace
+    packager: rpm
+    file_info: { mode: 0644 }
+
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+  preremove: packaging/linux/preremove.sh
+  postremove: packaging/linux/postremove.sh
+
+overrides:
+  deb:
+    depends: [passwd]
+  rpm:
+    depends: [shadow-utils]
+
+deb:
+  fields:
+    Bugs: https://github.com/Pro-IT-Services/muncher/issues
+rpm:
+  group: Applications/Multimedia
+  compression: zstd

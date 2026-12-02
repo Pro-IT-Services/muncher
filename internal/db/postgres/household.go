@@ -286,3 +286,19 @@ func (x notificationRepo) DeleteBefore(ctx context.Context, before time.Time) (i
 	n, err := x.q.DeleteOldNotifications(ctx, db.Millis(before))
 	return n, mapErr(err)
 }
+
+func (x userRepo) SetLanguage(ctx context.Context, id, language string) error {
+	uid, ok := pid(id)
+	if !ok {
+		return db.ErrNotFound
+	}
+	return mapErr(x.q.SetUserLanguage(ctx, gen.SetUserLanguageParams{Language: language, ID: uid}))
+}
+
+func (x userRepo) Languages(ctx context.Context) ([]string, error) {
+	out, err := x.q.ListUserLanguages(ctx)
+	if out == nil {
+		out = []string{}
+	}
+	return out, mapErr(err)
+}

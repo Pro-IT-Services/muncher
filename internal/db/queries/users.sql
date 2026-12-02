@@ -78,3 +78,9 @@ UPDATE users SET last_login_at = sqlc.arg(last_login_at) WHERE id = sqlc.arg(id)
 
 -- name: SetUserPasswordHash :execrows
 UPDATE users SET password_hash = sqlc.arg(password_hash) WHERE id = sqlc.arg(id);
+
+-- name: SetUserLanguage :exec
+UPDATE users SET language = sqlc.arg(language) WHERE id = sqlc.arg(id);
+
+-- name: ListUserLanguages :many
+SELECT DISTINCT language FROM users WHERE language <> '' AND is_disabled = FALSE ORDER BY language;

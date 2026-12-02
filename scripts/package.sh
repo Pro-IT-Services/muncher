@@ -5,7 +5,9 @@
 #   scripts/package.sh linux-amd64     only some
 #
 # Needs the binaries from "make cross" in bin/. Each download is
-# dist/muncher-<platform>.tar.xz (a .zip for Windows) holding
+# dist/muncher-<platform>.tar.xz (a .zip for Windows), and for Linux also
+# dist/muncher-<platform>.deb and .rpm (see
+# packaging/linux/nfpm.yaml; needs nfpm). The archives hold
 #
 #   muncher-<platform>/muncher[.exe]
 #   muncher-<platform>/ffmpeg/ffmpeg[.exe], ffprobe[.exe], COPYING.GPLv3, NOTICE.txt
@@ -23,6 +25,12 @@ OUT=dist
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT" "$CACHE"
+# The packages' version: the release tag without its "v" (or 0.0.0-dev).
+PKG_VERSION=${VERSION_OVERRIDE:-$(git describe --tags --always 2>/dev/null || true)}
+PKG_VERSION=${PKG_VERSION#v}
+[[ $PKG_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || PKG_VERSION="0.0.0-dev+${PKG_VERSION:-unknown}"
+NFPM=${NFPM:-nfpm}
+command -v "$NFPM" >/dev/null || { echo "nfpm is needed for the .deb and .rpm packages: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0" >&2; exit 1; }
 
 wanted() { [ $# -eq 0 ] && return 0; local p; for p in "${@:2}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
 
@@ -67,6 +75,19 @@ while read -r plat file sum; do
   install -m 0644 packaging/ffmpeg/COPYING.GPLv3 "$stage/ffmpeg/COPYING.GPLv3"
   sed "s/@VERSION@/$VERSION/g" packaging/ffmpeg/NOTICE.txt > "$stage/ffmpeg/NOTICE.txt"
   chmod 0644 "$stage/ffmpeg/NOTICE.txt"
+
+  # Linux: .deb and .rpm packages with a systemd service (packaging/linux).
+  if [[ $plat == linux-* ]]; then
+    arch=${plat#linux-}
+    # nfpm expands ${...} only in some fields, so the paths are filled in here.
+    sed -e "s|\${STAGE}|$stage|g" -e "s|\${ARCH}|$arch|g" -e "s|\${VERSION}|$PKG_VERSION|g" \
+      packaging/linux/nfpm.yaml > "$WORK/nfpm.yaml"
+    for fmt in deb rpm; do
+      pkg="$OUT/muncher-$plat.$fmt"
+      "$NFPM" package --config "$WORK/nfpm.yaml" --packager "$fmt" --target "$pkg" >/dev/null
+      echo "packaged $pkg ($(du -h "$pkg" | cut -f1))"
+    done
+  fi
 
   if [ -n "$exe" ]; then
     rm -f "$OUT/$name.zip"

@@ -12,6 +12,7 @@ import { CollectionPage, PersonPage, SearchPage } from "./Browse";
 import { LinkPage } from "./Link";
 import { AboutPage } from "./About";
 import { TopBar, type NavItem } from "./TopBar";
+import { LanguagePrompt } from "./LanguagePrompt";
 import { ManagePage } from "./Manage";
 import { DiscoverHome, DiscoverTitlePage, useRequestLimits } from "./Discover";
 import { RequestsPage } from "./Requests";
@@ -20,6 +21,9 @@ import { MusicBar, PlaylistPage, PlaylistsPage } from "./Music";
 import { initMusic, resetMusic, useMusic } from "../music";
 import { BookBar, Reader } from "./Books";
 import { initBook, resetBook, useBook } from "../audiobook";
+import { t } from "../i18n";
+import { features } from "../features";
+import { shown, type Place } from "../nav";
 
 export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => void; onUserChanged: () => void }) {
   const { user } = props;
@@ -67,6 +71,18 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   const read = match("/read/:id", path);
   if (read) return <Reader key={read.id} fileId={read.id} />;
 
+
+  // Every place the bar can show, in the usual order; each person arranges
+  // and hides them (Account), and admins switch some off for everyone.
+  const f = features();
+  const places: Place[] = [
+    { id: "home", to: "/", label: t("Home"), active: path === "/" },
+    ...libraries.map((l) => ({ id: `library:${l.id}`, to: `/library/${l.id}`, label: l.name, active: path === `/library/${l.id}` })),
+  ];
+  if (hasMusic && f.playlists) places.push({ id: "playlists", to: "/playlists", label: t("Playlists"), active: path.startsWith("/playlist") });
+  if (discover) places.push({ id: "discover", to: "/discover", label: t("Discover"), active: path.startsWith("/discover") });
+  if (requests) places.push({ id: "requests", to: "/requests", label: t("Requests"), active: path === "/requests" });
+  if (isAdmin && f.issues) places.push({ id: "issues", to: "/issues", label: t("Problems"), active: path.startsWith("/issues") });
   let page;
   let m: Record<string, string> | null;
   if ((m = match("/library/:id", path)))
@@ -82,14 +98,14 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
         isAdmin={isAdmin}
       />
     );
-  else if (match("/playlists", path)) page = <PlaylistsPage />;
-  else if ((m = match("/playlist/:id", path))) page = <PlaylistPage key={m.id} id={m.id} />;
+  else if (match("/playlists", path) && f.playlists) page = <PlaylistsPage />;
+  else if ((m = match("/playlist/:id", path)) && f.playlists) page = <PlaylistPage key={m.id} id={m.id} />;
   else if ((m = match("/admin/library/:id", path)) && isAdmin) page = <ManagePage key={m.id} id={m.id} libraries={libraries} />;
   else if ((m = match("/item/:id", path))) page = <ItemPage key={m.id} id={m.id} isAdmin={isAdmin} />;
   else if ((m = match("/person/:id", path))) page = <PersonPage key={m.id} id={m.id} />;
   else if ((m = match("/collection/:id", path))) page = <CollectionPage key={m.id} id={m.id} />;
   else if (match("/search", path)) page = <SearchPage query={params.get("q") ?? ""} />;
-  else if (match("/account", path)) page = <AccountPage user={user} onChanged={props.onUserChanged} />;
+  else if (match("/account", path)) page = <AccountPage user={user} places={places} onChanged={props.onUserChanged} />;
   else if (match("/link", path)) page = <LinkPage />;
   else if (match("/about", path)) page = <AboutPage version={props.info.version} />;
   else if (match("/admin", path) && isAdmin) page = <AdminPage me={user} libraries={libraries} section="overview" />;
@@ -101,26 +117,20 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
     page = <DiscoverTitlePage key={path} mediaType={m.type} tmdbId={m.id} isAdmin={isAdmin} />;
   else if (match("/requests", path))
     page = <RequestsPage isAdmin={isAdmin} status={params.get("status") ?? "open"} mine={params.get("mine") === "1"} />;
-  else if (match("/issues", path)) page = <IssuesPage isAdmin={isAdmin} status={params.get("status") ?? "open"} />;
-  else if ((m = match("/issues/:id", path))) page = <IssuePage key={m.id} id={m.id} isAdmin={isAdmin} />;
+  else if (match("/issues", path) && f.issues) page = <IssuesPage isAdmin={isAdmin} status={params.get("status") ?? "open"} />;
+  else if ((m = match("/issues/:id", path)) && f.issues) page = <IssuePage key={m.id} id={m.id} isAdmin={isAdmin} />;
   else page = <Home libraries={libraries} isAdmin={isAdmin} />;
 
-  const nav: NavItem[] = [
-    { to: "/", label: "Home", active: path === "/" },
-    ...libraries.map((l) => ({ to: `/library/${l.id}`, label: l.name, active: path === `/library/${l.id}` })),
-  ];
-  if (hasMusic) nav.push({ to: "/playlists", label: "Playlists", active: path.startsWith("/playlist") });
-  if (discover) nav.push({ to: "/discover", label: "Discover", active: path.startsWith("/discover") });
-  if (requests) nav.push({ to: "/requests", label: "Requests", active: path === "/requests" });
-  if (isAdmin) nav.push({ to: "/issues", label: "Problems", active: path.startsWith("/issues") });
-  const account: NavItem[] = [{ to: "/account", label: "Account", active: path === "/account" }];
-  if (isAdmin) account.push({ to: "/admin", label: "Server", active: path === "/admin" || path.startsWith("/admin/") });
-  account.push({ to: "/about", label: "About Muncher", active: path === "/about" });
+  const nav: NavItem[] = shown(places, user.nav);
+  const account: NavItem[] = [{ to: "/account", label: t("Account"), active: path === "/account" }];
+  if (isAdmin) account.push({ to: "/admin", label: t("Server"), active: path === "/admin" || path.startsWith("/admin/") });
+  account.push({ to: "/about", label: t("About Muncher"), active: path === "/about" });
 
   return (
     <div className={showMusic || showBook ? "shell with-player" : "shell"}>
       <TopBar items={nav} account={account} userName={user.displayName || user.username} search={path === "/search" ? (params.get("q") ?? "") : ""} onSignOut={() => void signOut()} />
       <main className="content">{page}</main>
+      {!user.language && <LanguagePrompt onChosen={props.onUserChanged} />}
       {showMusic && <MusicBar />}
       {showBook && <BookBar />}
     </div>

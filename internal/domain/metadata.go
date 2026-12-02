@@ -132,3 +132,12 @@ type PersonHit struct {
 	ImageID string
 	Credits int64
 }
+
+// Translation is an item's title, description and tagline in another
+// language than the server's default (which the item itself holds).
+type Translation struct {
+	Language string // two-letter code: "sk", "cs", "en" …
+	Title    string
+	Overview string
+	Tagline  string
+}

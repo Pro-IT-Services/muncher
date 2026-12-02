@@ -1,5 +1,6 @@
 // Thin client for the Muncher API. The browser session lives in an HttpOnly
 // cookie, so no token is ever handled by this code.
+import { N_, t } from "./i18n";
 
 export class ApiError extends Error {
   constructor(
@@ -10,6 +11,18 @@ export class ApiError extends Error {
     super(message);
   }
 }
+
+/** The server's errors are in English; those whose meaning is fixed by their
+ *  code are shown in the viewer's language instead. */
+const ERROR_TEXT: Record<string, string> = {
+  no_tmdb_key: N_("This server has no TMDb key yet. An admin can add one under Server → Metadata."),
+  no_key: N_("This server has no TMDb key yet. An admin can add one under Server → Metadata."),
+  requests_disabled: N_("Requests are switched off on this server."),
+  account_disabled: N_("This account is switched off. Ask the server's admin."),
+  wrong_password: N_("The current password is wrong."),
+  no_ffmpeg: N_("This needs FFmpeg on the server, and it was not found."),
+};
+const errorText = (code: string) => (ERROR_TEXT[code] ? t(ERROR_TEXT[code]) : undefined);
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -22,7 +35,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const e = data?.error ?? {};
-    throw new ApiError(res.status, e.code ?? "error", e.message ?? `Request failed (${res.status})`);
+    const code: string = e.code ?? "error";
+    throw new ApiError(res.status, code, errorText(code) ?? e.message ?? `Request failed (${res.status})`);
   }
   return data as T;
 }
@@ -40,10 +54,19 @@ export type SystemInfo = {
   version: string;
   mode: "setup" | "normal";
   setup?: { needsDatabase: boolean; needsOwner: boolean };
+  needsToken?: boolean; // setup mode: false when this browser is on the server's computer or local network
   cast?: boolean; // casting to Chromecast is switched on
   castAddress?: string; // where a Chromecast reaches the server, if set
   builtInKeys?: { tmdb: boolean; fanart: boolean }; // setup mode: this build has Muncher's own keys
+  defaultLanguage?: string; // the server's default language (normal mode)
+  features?: Features; // the optional parts the server offers (normal mode)
 };
+
+/** Optional parts an admin can switch off for everyone. */
+export type Features = { issues: boolean; playlists: boolean };
+
+/** A user's top bar: place ids in their order, and the ones hidden. */
+export type Nav = { order: string[]; hidden: string[] };
 
 export type User = {
   id: string;
@@ -51,6 +74,8 @@ export type User = {
   displayName: string;
   role: "owner" | "admin" | "user" | "child";
   lastLoginAt?: string;
+  language: string; // "" until chosen (asked at first sign-in)
+  nav?: Nav;
 };
 
 export type Device = {
@@ -163,6 +188,7 @@ export type MetadataSettings = {
   useBuiltIn: boolean; // built-in keys stand in where there is no own key
   tmdbIsBuiltIn: boolean; // the key in use is Muncher's own
   fanartIsBuiltIn: boolean;
+  standIns?: string[]; // providers reached at another address (development)
 };
 
 /** The setup wizard's metadata answers. */
@@ -263,6 +289,9 @@ export type Version = {
 
 export type ItemDetail = {
   id: string;
+  // Admins reading another language than the server's: the item's own
+  // (untranslated) text, which editing changes.
+  ownText?: { title: string; overview: string; tagline: string };
   kind: Card["kind"];
   libraryId: string;
   title: string;
@@ -305,6 +334,8 @@ export type ItemDetail = {
   logoId?: string;
   stillId?: string;
   genres?: string[];
+  /** Genres in the viewer's language, by stored name (links filter by the stored name). */
+  genreNames?: Record<string, string>;
   studios?: string[];
   networks?: string[];
   cast?: Credit[];
@@ -387,7 +418,12 @@ export type DbTestResult = { ok: boolean; version?: string; schema?: string; mes
 export function browserDevice() {
   let id = localStorage.getItem("muncher.deviceId");
   if (!id) {
-    id = crypto.randomUUID();
+    // randomUUID exists only on secure pages (https, localhost); a server
+    // opened at http://192.168.x.x has getRandomValues alone.
+    id =
+      typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
     localStorage.setItem("muncher.deviceId", id);
   }
   const ua = navigator.userAgent;

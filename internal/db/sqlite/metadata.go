@@ -555,3 +555,66 @@ func (x metadataRepo) cardsInOrder(ctx context.Context, userID string, ids []str
 func (x metadataRepo) MoveVersions(ctx context.Context, fromItemID, toItemID string) error {
 	return mapErr(x.w.MoveVersions(ctx, gen.MoveVersionsParams{ToItemID: toItemID, FromItemID: fromItemID}))
 }
+
+func (x metadataRepo) SetTranslations(ctx context.Context, itemID string, ts []domain.Translation) error {
+	if err := x.w.DeleteItemTranslations(ctx, itemID); err != nil {
+		return mapErr(err)
+	}
+	for _, t := range ts {
+		err := x.w.InsertItemTranslation(ctx, gen.InsertItemTranslationParams{ItemID: itemID, Language: t.Language,
+			Title: t.Title, Overview: t.Overview, Tagline: t.Tagline})
+		if err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
+}
+
+func (x metadataRepo) Translations(ctx context.Context, itemIDs []string) (map[string][]domain.Translation, error) {
+	out := map[string][]domain.Translation{}
+	for start := 0; start < len(itemIDs); start += 500 { // SQLite's limit on query parameters
+		end := min(start+500, len(itemIDs))
+		rows, err := x.r.ListItemTranslations(ctx, itemIDs[start:end])
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		for _, t := range rows {
+			out[t.ItemID] = append(out[t.ItemID], domain.Translation{Language: t.Language, Title: t.Title,
+				Overview: t.Overview, Tagline: t.Tagline})
+		}
+	}
+	return out, nil
+}
+
+func (x metadataRepo) SetTagTranslations(ctx context.Context, kind, language string, names map[string]string) error {
+	if err := x.w.DeleteTagTranslations(ctx, gen.DeleteTagTranslationsParams{Language: language, Kind: kind}); err != nil {
+		return mapErr(err)
+	}
+	for tag, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		err := x.w.InsertTagTranslation(ctx, gen.InsertTagTranslationParams{Language: language, Name: name, Kind: kind,
+			NameNorm: naming.Fold(tag)})
+		if err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
+}
+
+func (x metadataRepo) TagTranslations(ctx context.Context, kind string) (map[string]map[string]string, error) {
+	rows, err := x.r.ListTagTranslations(ctx, kind)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := map[string]map[string]string{}
+	for _, t := range rows {
+		if out[t.TagName] == nil {
+			out[t.TagName] = map[string]string{}
+		}
+		out[t.TagName][t.Language] = t.Name
+	}
+	return out, nil
+}

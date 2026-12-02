@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -40,6 +41,9 @@ func NewSetupHandler(d SetupDeps) http.Handler {
 func setupRoutes(d SetupDeps) []route {
 	limiter := auth.NewLimiter()
 	tokenOK := func(w http.ResponseWriter, r *http.Request, token string) bool {
+		if localCaller(r) {
+			return true
+		}
 		ip := clientIP(r)
 		if ok, wait := limiter.Allow(ip, "setup"); !ok {
 			w.Header().Set("Retry-After", retryAfter(wait))
@@ -58,6 +62,7 @@ func setupRoutes(d SetupDeps) []route {
 		tmdb, fanart := metadata.BuiltIn()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"name": "Muncher", "version": d.Version, "mode": "setup", "setup": d.Wizard.Status(),
+			"needsToken":  !localCaller(r),
 			"builtInKeys": map[string]bool{"tmdb": tmdb, "fanart": fanart},
 		})
 	}
@@ -90,6 +95,9 @@ func setupRoutes(d SetupDeps) []route {
 		}
 		if req.Metadata != nil && !checkMetadataChoice(w, r, d.Log, req.Metadata) {
 			return
+		}
+		if localCaller(r) {
+			req.Token = d.Wizard.Token()
 		}
 		err := d.Wizard.Complete(r.Context(), req)
 		var ve *setup.ValidationError
@@ -144,4 +152,43 @@ func checkMetadataChoice(w http.ResponseWriter, r *http.Request, log *slog.Logge
 
 func retryAfter(d time.Duration) string {
 	return strconv.Itoa(int(d.Seconds()) + 1)
+}
+
+// localCaller reports whether a request comes straight from this computer or
+// the local network (loopback, private and link-local addresses), as when
+// someone sets up a server they have just installed. Those callers need no
+// setup token; anyone else, and every request that came through a proxy
+// (which could be relaying the internet), must enter the token from the log.
+func localCaller(r *http.Request) bool {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Real-Ip"} {
+		if r.Header.Get(h) != "" {
+			return false
+		}
+	}
+	ip := net.ParseIP(clientIP(r))
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) && localHost(r.Host)
+}
+
+// localHost reports whether the address the browser used is a local one: an
+// IP address, localhost, a plain computer name ("nas") or a local-network
+// name (.local, .lan, .home.arpa, .internal). A web page on someone else's
+// domain that points its name at this server (DNS rebinding) is not local.
+func localHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	if host == "" {
+		return false
+	}
+	if net.ParseIP(host) != nil || host == "localhost" || !strings.Contains(host, ".") {
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".lan", ".home.arpa", ".internal"} {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	return false
 }

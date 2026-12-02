@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, imageUrl, type Audiobook } from "./api";
+import { t } from "./i18n";
 
 // The audiobook player: a book is one timeline over its files ("parts"),
 // with chapters, a playing speed, a sleep timer and a place kept on the
@@ -172,7 +173,7 @@ audio.addEventListener("error", () => {
     void start();
     return;
   }
-  set({ error: "This part could not be played.", playing: false, buffering: false });
+  set({ error: t("This part could not be played."), playing: false, buffering: false });
 });
 
 // ── controls ─────────────────────────────────────────────────────────────
@@ -269,7 +270,7 @@ function updateSession() {
   navigator.mediaSession.metadata = new MediaMetadata({
     title: b.title,
     artist: b.author,
-    album: "Audiobook",
+    album: t("Audiobook"),
     artwork: b.posterId ? [{ src: new URL(imageUrl(b.posterId), location.href).href }] : [],
   });
   const ms = navigator.mediaSession;

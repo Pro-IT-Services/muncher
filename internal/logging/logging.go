@@ -24,7 +24,7 @@ func Setup(dir string, level slog.Level) (*slog.Logger, io.Closer, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	h := slog.NewTextHandler(io.MultiWriter(os.Stdout, f), &slog.HandlerOptions{Level: level})
+	h := slog.NewTextHandler(fileFirst{f}, &slog.HandlerOptions{Level: level})
 	return slog.New(h), f, nil
 }
 
@@ -111,4 +111,15 @@ func (r *RotatingFile) Close() error {
 	err := r.f.Close()
 	r.f = nil
 	return err
+}
+
+// fileFirst writes to the log file, then to standard output if there is one.
+// A Windows service has no console: its failing stdout must not stop the
+// file from being written (io.MultiWriter would stop at the first error).
+type fileFirst struct{ f io.Writer }
+
+func (w fileFirst) Write(p []byte) (int, error) {
+	n, err := w.f.Write(p)
+	_, _ = os.Stdout.Write(p)
+	return n, err
 }

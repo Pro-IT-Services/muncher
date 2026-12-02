@@ -205,6 +205,17 @@ type MetadataRepo interface {
 	// search text and refresh time.
 	UpdateItem(ctx context.Context, it *domain.Item) error
 	SetSearchText(ctx context.Context, itemID, text string) error
+	// SetTranslations replaces an item's translations (call inside InTx).
+	SetTranslations(ctx context.Context, itemID string, ts []domain.Translation) error
+	// Translations returns the translations of the given items, by item id.
+	Translations(ctx context.Context, itemIDs []string) (map[string][]domain.Translation, error)
+	// SetTagTranslations replaces one language's names for tags of a kind:
+	// names maps a tag's name (as stored) to its name in that language. Tags
+	// that do not exist are skipped. Call inside InTx.
+	SetTagTranslations(ctx context.Context, kind, language string, names map[string]string) error
+	// TagTranslations returns the tags of a kind in other languages:
+	// tag name → language → name.
+	TagTranslations(ctx context.Context, kind string) (map[string]map[string]string, error)
 	ItemsMissingSearchText(ctx context.Context, limit int) ([]*domain.Item, error)
 	// ItemsNeedingRefresh lists movies and shows never refreshed or refreshed before.
 	ItemsNeedingRefresh(ctx context.Context, libraryID string, before time.Time, limit int) ([]string, error)
@@ -433,6 +444,10 @@ type UserRepo interface {
 	SetPrefs(ctx context.Context, id, prefs string) error
 	// SetDisplayName changes only the display name.
 	SetDisplayName(ctx context.Context, id, name string) error
+	// SetLanguage changes only the user's language.
+	SetLanguage(ctx context.Context, id, language string) error
+	// Languages lists the languages enabled users have chosen.
+	Languages(ctx context.Context) ([]string, error)
 	Delete(ctx context.Context, id string) error
 	// SetLibraries replaces the libraries granted to a user.
 	SetLibraries(ctx context.Context, userID string, libraryIDs []string) error

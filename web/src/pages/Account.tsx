@@ -2,20 +2,24 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Device, type User } from "../api";
 import { Alert, Field } from "../components";
 import { relative, when } from "../format";
+import { LANGUAGES as UI_LANGUAGES, setLanguage, t, N_ } from "../i18n";
 import { Link } from "../router";
 import { DownloadsPanel } from "./Downloads";
+import { arrange, type Place } from "../nav";
+import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export type Prefs = { audioLanguage: string; subtitleLanguage: string; subtitleMode: "off" | "forced" | "always" };
 
-export function AccountPage({ user, onChanged }: { user: User; onChanged: () => void }) {
+export function AccountPage({ user, places, onChanged }: { user: User; places: Place[]; onChanged: () => void }) {
   return (
     <>
-      <h1>Your account</h1>
+      <h1>{t("Your account")}</h1>
       <div className="columns">
         <div className="stack">
           <Profile user={user} onChanged={onChanged} />
+          <TopBarPanel user={user} places={places} onChanged={onChanged} />
           <Password />
         </div>
         <div className="stack">
@@ -24,22 +28,55 @@ export function AccountPage({ user, onChanged }: { user: User; onChanged: () => 
         </div>
       </div>
       <DownloadsPanel />
-      <h2 className="section-title">What you watched</h2>
+      <h2 className="section-title">{t("What you watched")}</h2>
       <History />
     </>
   );
 }
 
-function Profile({ user, onChanged }: { user: User; onChanged: () => void }) {
-  const [name, setName] = useState(user.displayName);
+/** Which places the top bar shows, and in what order. */
+function TopBarPanel({ user, places, onChanged }: { user: User; places: Place[]; onChanged: () => void }) {
+  const [list, setList] = useState(() => arrange(places, user.nav).map((p) => p.id));
+  const [hidden, setHidden] = useState(() => new Set(user.nav?.hidden ?? []));
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  // Libraries added or removed meanwhile.
+  const ids = places.map((p) => p.id).join(" ");
+  useEffect(() => setList(arrange(places, user.nav).map((p) => p.id)), [ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  const label = (id: string) => places.find((p) => p.id === id)?.label ?? id;
+
+  function move(i: number, by: number) {
+    const next = [...list];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    setList(next);
+    setNote("");
+  }
+  function toggle(id: string, show: boolean) {
+    const next = new Set(hidden);
+    if (show) next.delete(id);
+    else next.add(id);
+    setHidden(next);
+    setNote("");
+  }
   async function save(e: FormEvent) {
     e.preventDefault();
     setError("");
     try {
-      await api.patch("/api/v1/me", { displayName: name });
-      setNote("Saved.");
+      // Hidden places of libraries no longer here are kept: they may come back.
+      await api.patch("/api/v1/me", { nav: { order: list, hidden: [...hidden] } });
+      setNote(t("Saved."));
+      onChanged();
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+  async function reset() {
+    setError("");
+    try {
+      await api.patch("/api/v1/me", { nav: { order: [], hidden: [] } });
+      setList(arrange(places).map((p) => p.id));
+      setHidden(new Set());
+      setNote(t("Saved."));
       onChanged();
     } catch (err) {
       setError(message(err));
@@ -47,15 +84,78 @@ function Profile({ user, onChanged }: { user: User; onChanged: () => void }) {
   }
   return (
     <section className="panel">
-      <h2>Profile</h2>
+      <h2>{t("Top bar")}</h2>
+      <p className="muted small">{t("Choose what the bar at the top shows, and in what order. Hidden places can still be reached from links.")}</p>
       <form onSubmit={save}>
-        <Field label="Display name" hint={`You sign in as ${user.username}.`}>
+        <ul className="place-list">
+          {list.map((id, i) => (
+            <li key={id}>
+              <label className="check">
+                <input type="checkbox" checked={!hidden.has(id)} onChange={(e) => toggle(id, e.target.checked)} />
+                <span>{label(id)}</span>
+              </label>
+              <span className="place-moves">
+                <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("Move {name} up", { name: label(id) })} title={t("Move up")}>
+                  <ArrowUpIcon aria-hidden />
+                </button>
+                <button type="button" className="icon-btn" disabled={i === list.length - 1} onClick={() => move(i, 1)} aria-label={t("Move {name} down", { name: label(id) })} title={t("Move down")}>
+                  <ArrowDownIcon aria-hidden />
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <Alert>{error}</Alert>
+        <Alert kind="ok">{note}</Alert>
+        <div className="actions">
+          <button className="primary">{t("Save")}</button>
+          <button type="button" onClick={() => void reset()}>
+            {t("Reset")}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function Profile({ user, onChanged }: { user: User; onChanged: () => void }) {
+  const [name, setName] = useState(user.displayName);
+  const [code, setCode] = useState(user.language);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    try {
+      await api.patch("/api/v1/me", { displayName: name, ...(code ? { language: code } : {}) });
+      if (code) await setLanguage(code);
+      setNote(t("Saved."));
+      onChanged();
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+  return (
+    <section className="panel">
+      <h2>{t("Profile")}</h2>
+      <form onSubmit={save}>
+        <Field label={t("Display name")} hint={t("You sign in as {username}.", { username: user.username })}>
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+        </Field>
+        <Field label={t("Language")} hint={t("For menus, and for titles and descriptions where they are translated.")}>
+          <select value={code} onChange={(e) => setCode(e.target.value)}>
+            {!code && <option value="">—</option>}
+            {UI_LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code} lang={l.code}>
+                {l.name === l.english ? l.name : `${l.name} (${l.english})`}
+              </option>
+            ))}
+          </select>
         </Field>
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <button type="submit" className="primary">
-          Save
+          {t("Save")}
         </button>
       </form>
     </section>
@@ -75,25 +175,25 @@ function Password() {
       await api.post("/api/v1/me/password", { currentPassword: current, newPassword: next });
       setCurrent("");
       setNext("");
-      setNote("Password changed. Your other devices were signed out.");
+      setNote(t("Password changed. Your other devices were signed out."));
     } catch (err) {
       setError(message(err));
     }
   }
   return (
     <section className="panel">
-      <h2>Password</h2>
+      <h2>{t("Password")}</h2>
       <form onSubmit={save}>
-        <Field label="Current password">
+        <Field label={t("Current password")}>
           <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
         </Field>
-        <Field label="New password" hint="At least 10 characters. Your other devices will be signed out.">
+        <Field label={t("New password")} hint={t("At least 10 characters. Your other devices will be signed out.")}>
           <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={10} />
         </Field>
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <button type="submit" className="primary">
-          Change password
+          {t("Change password")}
         </button>
       </form>
     </section>
@@ -101,17 +201,17 @@ function Password() {
 }
 
 const LANGUAGES: [string, string][] = [
-  ["", "The file's default"],
-  ["en", "English"],
-  ["sk", "Slovak"],
-  ["cs", "Czech"],
-  ["de", "German"],
-  ["fr", "French"],
-  ["es", "Spanish"],
-  ["it", "Italian"],
-  ["pl", "Polish"],
-  ["hu", "Hungarian"],
-  ["ja", "Japanese"],
+  ["", N_("The file's default")],
+  ["en", N_("English")],
+  ["sk", N_("Slovak")],
+  ["cs", N_("Czech")],
+  ["de", N_("German")],
+  ["fr", N_("French")],
+  ["es", N_("Spanish")],
+  ["it", N_("Italian")],
+  ["pl", N_("Polish")],
+  ["hu", N_("Hungarian")],
+  ["ja", N_("Japanese")],
 ];
 
 function Preferences() {
@@ -126,7 +226,7 @@ function Preferences() {
     setError("");
     try {
       setPrefs(await api.put<Prefs>("/api/v1/me/prefs", prefs));
-      setNote("Saved. Used the next time you press play.");
+      setNote(t("Saved. Used the next time you press play."));
     } catch (err) {
       setError(message(err));
     }
@@ -134,30 +234,30 @@ function Preferences() {
   if (!prefs) return <Alert>{error}</Alert>;
   return (
     <section className="panel">
-      <h2>Playback</h2>
+      <h2>{t("Playback")}</h2>
       <form onSubmit={save}>
-        <Field label="Audio language">
+        <Field label={t("Audio language")}>
           <select value={prefs.audioLanguage} onChange={(e) => setPrefs({ ...prefs, audioLanguage: e.target.value })}>
             {LANGUAGES.map(([code, name]) => (
               <option key={code} value={code}>
-                {name}
+                {t(name)}
               </option>
             ))}
           </select>
         </Field>
         <div className="grid2">
-          <Field label="Subtitles">
+          <Field label={t("Subtitles")}>
             <select value={prefs.subtitleMode} onChange={(e) => setPrefs({ ...prefs, subtitleMode: e.target.value as Prefs["subtitleMode"] })}>
-              <option value="off">Off</option>
-              <option value="forced">Only forced (signs, foreign dialogue)</option>
-              <option value="always">Always</option>
+              <option value="off">{t("Off")}</option>
+              <option value="forced">{t("Only forced (signs, foreign dialogue)")}</option>
+              <option value="always">{t("Always")}</option>
             </select>
           </Field>
-          <Field label="Subtitle language">
+          <Field label={t("Subtitle language")}>
             <select value={prefs.subtitleLanguage} onChange={(e) => setPrefs({ ...prefs, subtitleLanguage: e.target.value })}>
               {LANGUAGES.map(([code, name]) => (
                 <option key={code} value={code}>
-                  {code === "" ? "Any" : name}
+                  {code === "" ? t("Any") : t(name)}
                 </option>
               ))}
             </select>
@@ -166,7 +266,7 @@ function Preferences() {
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <button type="submit" className="primary">
-          Save
+          {t("Save")}
         </button>
       </form>
     </section>
@@ -186,7 +286,7 @@ function Devices() {
   useEffect(load, [load]);
 
   async function remove(d: Device) {
-    if (!confirm(`Sign out "${d.name}"? It will need to sign in again.`)) return;
+    if (!confirm(t("Sign out \"{name}\"? It will need to sign in again.", { name: d.name }))) return;
     try {
       await api.del(`/api/v1/me/devices/${encodeURIComponent(d.id)}`);
       load();
@@ -198,28 +298,28 @@ function Devices() {
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Your devices</h2>
+        <h2>{t("Your devices")}</h2>
         <Link to="/link" className="button small">
-          Link a TV
+          {t("Link a TV")}
         </Link>
       </div>
       <Alert>{error}</Alert>
       {devices === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("Loading…")}</p>
       ) : (
         <ul className="list">
           {devices.map((d) => (
             <li key={d.id}>
               <div className="grow">
                 <strong>{d.name}</strong>
-                {d.current && <span className="badge">This device</span>}
+                {d.current && <span className="badge">{t("This device")}</span>}
                 <div className="muted small">
-                  {d.client} {d.clientVersion} · last seen {when(d.lastSeenAt)} from {d.lastIp}
+                  {d.client} {d.clientVersion} · {t("last seen {when} from {ip}", { when: when(d.lastSeenAt), ip: d.lastIp })}
                 </div>
               </div>
               {!d.current && (
                 <button className="small" onClick={() => void remove(d)}>
-                  Sign out
+                  {t("Sign out")}
                 </button>
               )}
             </li>
@@ -240,8 +340,8 @@ function History() {
       .then(setPlays)
       .catch(() => setPlays([]));
   }, []);
-  if (plays === null) return <p className="muted">Loading…</p>;
-  if (plays.length === 0) return <p className="muted">Nothing yet.</p>;
+  if (plays === null) return <p className="muted">{t("Loading…")}</p>;
+  if (plays.length === 0) return <p className="muted">{t("Nothing yet.")}</p>;
   return (
     <section className="panel">
       <ul className="list compact">

@@ -32,3 +32,8 @@ WHERE i.id IN (sqlc.slice(ids)) AND i.available = TRUE
                                                 WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
              AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
                     CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))));
+
+-- name: ListItemTranslations :many
+SELECT item_id, language, title, overview, tagline FROM item_translations
+WHERE item_id IN (sqlc.slice(ids))
+ORDER BY item_id, language;
