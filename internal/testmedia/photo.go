@@ -22,6 +22,8 @@ type PhotoOptions struct {
 	Orientation   int
 	Lat, Lon      float64 // 0, 0: no GPS
 	Color         color.RGBA
+	// Tiles makes a HEIC a grid of square tiles this wide, as iPhones store them.
+	Tiles int
 }
 
 // ifdEntry is one TIFF tag being written.
@@ -223,7 +225,62 @@ func MakeHEIC(t testing.TB, p string, o PhotoOptions) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(enc, "-q", "60", "-o", p, src).CombinedOutput(); err != nil {
+	args := []string{"-q", "60", "-o", p}
+	if o.Tiles > 0 {
+		args = append(args, "--cut-tiles", itoa(o.Tiles))
+	}
+	if out, err := exec.Command(enc, append(args, src)...).CombinedOutput(); err != nil {
 		t.Fatalf("heif-enc: %v %s", err, out)
 	}
+}
+
+// MakeDNG writes a real, if tiny, camera RAW file: an uncompressed DNG
+// with 16-bit Bayer (RGGB) sensor data and no preview, so only a RAW
+// decoder such as LibRaw can show it.
+func MakeDNG(t testing.TB, p string, width, height int) {
+	t.Helper()
+	pixels := make([]byte, width*height*2)
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			// A left-to-right ramp, brighter green.
+			v := uint16(4000 + 50000*x/width)
+			if (x+y)%2 == 1 {
+				v = uint16(min(65535, int(v)+8000))
+			}
+			binary.LittleEndian.PutUint16(pixels[(y*width+x)*2:], v)
+		}
+	}
+	short := func(id uint16, vals ...uint16) ifdEntry {
+		b := make([]byte, 2*len(vals))
+		for i, v := range vals {
+			binary.LittleEndian.PutUint16(b[i*2:], v)
+		}
+		return ifdEntry{id, 3, uint32(len(vals)), b}
+	}
+	srat := func(id uint16, vals ...[2]int32) ifdEntry {
+		b := make([]byte, 8*len(vals))
+		for i, v := range vals {
+			binary.LittleEndian.PutUint32(b[i*8:], uint32(v[0]))
+			binary.LittleEndian.PutUint32(b[i*8+4:], uint32(v[1]))
+		}
+		return ifdEntry{id, 10, uint32(len(vals)), b}
+	}
+	entries := func(off uint32) []ifdEntry {
+		return []ifdEntry{ // in tag order, as TIFF wants
+			longTag(0xfe, 0), longTag(0x100, uint32(width)), longTag(0x101, uint32(height)), short(0x102, 16),
+			short(0x103, 1), short(0x106, 32803), asciiTag(0x10f, "Muncher"), asciiTag(0x110, "Test Sensor"),
+			longTag(0x111, off), short(0x112, 1), short(0x115, 1), longTag(0x116, uint32(height)),
+			longTag(0x117, uint32(len(pixels))), short(0x11c, 1), short(0x828d, 2, 2), {0x828e, 1, 4, []byte{0, 1, 1, 2}},
+			{0xc612, 1, 4, []byte{1, 4, 0, 0}}, asciiTag(0xc614, "Muncher Test Sensor"),
+			srat(0xc621, [2]int32{10000, 10000}, [2]int32{0, 1}, [2]int32{0, 1}, [2]int32{0, 1}, [2]int32{10000, 10000},
+				[2]int32{0, 1}, [2]int32{0, 1}, [2]int32{0, 1}, [2]int32{10000, 10000}),
+			ratTag(0xc628, [2]uint32{1, 1}, [2]uint32{1, 1}, [2]uint32{1, 1}), short(0xc65a, 21),
+		}
+	}
+	w := &tiffWriter{buf: []byte{'I', 'I', 42, 0, 8, 0, 0, 0}}
+	w.writeIFD(entries(0))
+	off := uint32(len(w.buf))
+	w = &tiffWriter{buf: []byte{'I', 'I', 42, 0, 8, 0, 0, 0}}
+	w.writeIFD(entries(off))
+	writeFile(t, p, append(w.buf, pixels...))
 }
