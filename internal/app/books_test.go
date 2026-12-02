@@ -166,6 +166,17 @@ func TestBooks(t *testing.T) {
 	}
 	owner.do("PUT", "/api/v1/items/"+ws+"/reading", map[string]any{"locator": strings.Repeat("x", 3000)}, 400)
 
+	// A reading address ends with the sign-in that opened it.
+	other := signIn(t, owner, "owner", "a good long phrase")
+	ord := other.do("POST", "/api/v1/files/"+fileID+"/read", map[string]any{}, 200)
+	if resp, _ = getBody(t, anon, ord["base"].(string)+spine[0].(string)); resp.StatusCode != 200 {
+		t.Fatalf("second sign-in's page: %d", resp.StatusCode)
+	}
+	other.do("POST", "/api/v1/auth/logout", map[string]any{}, 204)
+	if resp, _ = getBody(t, anon, ord["base"].(string)+spine[0].(string)); resp.StatusCode != 404 {
+		t.Fatalf("page after signing out: %d", resp.StatusCode)
+	}
+
 	// A comic's pages, in page order; a PDF as it is.
 	saga := owner.do("GET", "/api/v1/items/"+byTitle["Saga 001"]["id"].(string), nil, 200)
 	sagaFile := saga["versions"].([]any)[0].(map[string]any)["files"].([]any)[0].(map[string]any)["id"].(string)
