@@ -127,6 +127,7 @@ var jfTypes = map[domain.ItemKind]string{
 	domain.ItemMovie: "Movie", domain.ItemShow: "Series", domain.ItemSeason: "Season", domain.ItemEpisode: "Episode",
 	domain.ItemArtist: "MusicArtist", domain.ItemAlbum: "MusicAlbum", domain.ItemTrack: "Audio",
 	domain.ItemAudiobook: "AudioBook", domain.ItemBook: "Book",
+	domain.ItemPhotoAlbum: "PhotoAlbum", domain.ItemPhoto: "Photo", domain.ItemHomeVideo: "Video",
 }
 
 // jfKinds turns IncludeItemTypes into item kinds; ok is false when only
@@ -146,7 +147,7 @@ func jfKinds(types []string) (kinds []domain.ItemKind, ok bool) {
 		case "episode", "video":
 			kinds = append(kinds, domain.ItemEpisode)
 			if strings.EqualFold(t, "video") {
-				kinds = append(kinds, domain.ItemMovie)
+				kinds = append(kinds, domain.ItemMovie, domain.ItemHomeVideo)
 			}
 		case "musicartist":
 			kinds = append(kinds, domain.ItemArtist)
@@ -158,6 +159,10 @@ func jfKinds(types []string) (kinds []domain.ItemKind, ok bool) {
 			kinds = append(kinds, domain.ItemAudiobook)
 		case "book":
 			kinds = append(kinds, domain.ItemBook)
+		case "photo":
+			kinds = append(kinds, domain.ItemPhoto)
+		case "photoalbum", "folder":
+			kinds = append(kinds, domain.ItemPhotoAlbum)
 		}
 	}
 	return kinds, len(kinds) > 0
@@ -286,6 +291,8 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 		d.MediaType = "Audio"
 	case domain.ItemBook:
 		d.MediaType = "Book"
+	case domain.ItemPhoto:
+		d.MediaType = "Photo"
 	default:
 		d.IsFolder = true
 	}
@@ -384,6 +391,16 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 		}
 	case domain.ItemAlbum, domain.ItemTrack:
 		d.ParentID = jfID(it.ParentID)
+	case domain.ItemPhotoAlbum, domain.ItemPhoto, domain.ItemHomeVideo:
+		d.ParentID = jfID(it.LibraryID)
+		if it.ParentID != "" {
+			d.ParentID = jfID(it.ParentID)
+		}
+		if it.Kind != domain.ItemPhotoAlbum {
+			if tag := s.photoTag(c, it); tag != "" {
+				d.ImageTags["Primary"] = tag
+			}
+		}
 	default:
 		d.ParentID = jfID(it.LibraryID)
 	}
@@ -546,6 +563,8 @@ func (s *jfServer) viewDto(l *domain.Library) *jfItemDto {
 		ct = "music"
 	case domain.LibraryBooks:
 		ct = "books"
+	case domain.LibraryPhotos:
+		ct = "homevideos"
 	}
 	return &jfItemDto{Name: l.Name, ServerID: s.serverID, ID: jfID(l.ID), Etag: jfID(l.ID)[:16], DateCreated: jfTime(l.CreatedAt),
 		SortName: strings.ToLower(l.Name), ProviderIds: map[string]string{}, IsFolder: true, Type: "CollectionFolder",
@@ -1181,6 +1200,10 @@ func (s *jfServer) jfImage(w http.ResponseWriter, r *http.Request) {
 				jfError(w, http.StatusNotFound, "Not found")
 				return
 			}
+		}
+		if (it.Kind == domain.ItemPhoto || it.Kind == domain.ItemHomeVideo) && typ == "primary" {
+			s.jfPhotoImage(w, r, it, viewer)
+			return
 		}
 		kind = it.Kind
 		list, _ = s.Store.Metadata().ItemImages(ctx, it.ID)

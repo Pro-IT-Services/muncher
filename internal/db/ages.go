@@ -19,7 +19,7 @@ func ContentAge(rating string) *int {
 // hide them.
 func ItemContentAge(kind domain.ItemKind, rating string) *int {
 	age := ContentAge(rating)
-	if age == nil && (kind.Music() || kind.Book()) {
+	if age == nil && (kind.Music() || kind.Book() || kind.Photo()) {
 		zero := 0
 		return &zero
 	}

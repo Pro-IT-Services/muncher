@@ -20,6 +20,7 @@ import (
 	"muncher/internal/library"
 	"muncher/internal/manager"
 	"muncher/internal/metadata"
+	"muncher/internal/photos"
 	"muncher/internal/playback"
 	"muncher/internal/requests"
 	"muncher/internal/together"
@@ -54,6 +55,8 @@ type Deps struct {
 	Jellyfin  JellyfinControl
 	Downloads *downloads.Service
 	Together  *together.Service
+	// Photos makes thumbnails and views of photos (nil without FFmpeg).
+	Photos *photos.Renderer
 }
 
 // JellyfinSettings are whether the Jellyfin-compatible API runs, and where.
@@ -253,6 +256,12 @@ func (s *server) routes() []route {
 		{"PUT", "/api/v1/items/{id}/reading", s.authed(s.itemScoped(s.saveReading))},
 		{"POST", "/api/v1/files/{id}/read", s.authed(s.fileScoped(s.openRead))},
 		{"GET", "/api/v1/read/{token}/{rest...}", http.HandlerFunc(s.readFile)},
+		{"GET", "/api/v1/libraries/{id}/photos", s.authed(s.libraryScoped(s.libraryPhotos))},
+		{"GET", "/api/v1/libraries/{id}/albums", s.authed(s.libraryScoped(s.libraryAlbums))},
+		{"GET", "/api/v1/libraries/{id}/places", s.authed(s.libraryScoped(s.libraryPlaces))},
+		{"GET", "/api/v1/libraries/{id}/months", s.authed(s.libraryScoped(s.libraryMonths))},
+		{"GET", "/api/v1/items/{id}/photo", s.authed(s.itemScoped(s.photoDetail))},
+		{"GET", "/api/v1/photos/{id}/{size}", s.authed(s.itemScoped(s.photoPicture))},
 		{"GET", "/api/v1/admin/settings/jellyfin", s.admin(s.getJellyfinSettings)},
 		{"PUT", "/api/v1/admin/settings/jellyfin", s.admin(s.putJellyfinSettings)},
 	}

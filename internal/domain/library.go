@@ -10,11 +10,12 @@ const (
 	LibraryShows  LibraryKind = "show"
 	LibraryMusic  LibraryKind = "music"
 	LibraryBooks  LibraryKind = "book"
+	LibraryPhotos LibraryKind = "photo"
 )
 
 // Valid reports whether k is a supported library kind.
 func (k LibraryKind) Valid() bool {
-	return k == LibraryMovies || k == LibraryShows || k == LibraryMusic || k == LibraryBooks
+	return k == LibraryMovies || k == LibraryShows || k == LibraryMusic || k == LibraryBooks || k == LibraryPhotos
 }
 
 // Library is a set of folders scanned as one collection.
@@ -42,6 +43,8 @@ type LibraryPath struct {
 type LibraryCounts struct {
 	Movies       int64
 	Shows        int64
+	Photos       int64
+	HomeVideos   int64
 	Episodes     int64
 	Artists      int64
 	Albums       int64
@@ -66,16 +69,26 @@ const (
 	// an audiobook one version whose files are its parts, in order.
 	ItemAudiobook ItemKind = "audiobook"
 	ItemBook      ItemKind = "book"
+	// Photos: folders are photo albums (which may hold albums), and hold
+	// photos and home videos.
+	ItemPhotoAlbum ItemKind = "photoalbum"
+	ItemPhoto      ItemKind = "photo"
+	ItemHomeVideo  ItemKind = "homevideo"
 )
 
 // Playable reports whether items of this kind are videos with media files.
-func (k ItemKind) Playable() bool { return k == ItemMovie || k == ItemEpisode }
+func (k ItemKind) Playable() bool { return k == ItemMovie || k == ItemEpisode || k == ItemHomeVideo }
 
 // Music reports whether the kind belongs to a music library.
 func (k ItemKind) Music() bool { return k == ItemArtist || k == ItemAlbum || k == ItemTrack }
 
 // HasFiles reports whether items of this kind have media files.
-func (k ItemKind) HasFiles() bool { return k.Playable() || k == ItemTrack || k.Book() }
+func (k ItemKind) HasFiles() bool {
+	return k.Playable() || k == ItemTrack || k.Book() || k == ItemPhoto
+}
+
+// Photo reports whether the kind belongs to a photo library.
+func (k ItemKind) Photo() bool { return k == ItemPhotoAlbum || k == ItemPhoto || k == ItemHomeVideo }
 
 // Book reports whether the kind belongs to a book library.
 func (k ItemKind) Book() bool { return k == ItemAudiobook || k == ItemBook }
@@ -263,8 +276,13 @@ type ItemQuery struct {
 	Years     []int
 	// NameStartsWith matches the start of the sort title (folded, lower case).
 	NameStartsWith string
-	Sort           string
-	Desc           bool
-	Limit          int // 0: no limit
-	Offset         int
+	// Photos: where they were taken, and in which month (YYYY-MM).
+	Country string
+	Region  string
+	City    string
+	Month   string
+	Sort    string
+	Desc    bool
+	Limit   int // 0: no limit
+	Offset  int
 }

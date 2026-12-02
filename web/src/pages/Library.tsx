@@ -6,13 +6,27 @@ import { Grid } from "../media";
 import { navigate } from "../router";
 import { MusicLibrary } from "./Music";
 import { BooksLibrary } from "./Books";
+import { PhotosLibrary } from "./Photos";
 
 type Sort = "title" | "added" | "year" | "rating";
 
 const PAGE = 120;
 
-export function LibraryPage(props: { id: string; libraries: Library[]; genre: string; isAdmin: boolean; view: string }) {
+export function LibraryPage(props: {
+  id: string;
+  libraries: Library[];
+  genre: string;
+  isAdmin: boolean;
+  view: string;
+  album?: string;
+  place?: string;
+}) {
   const lib = props.libraries.find((l) => l.id === props.id);
+  if (lib?.kind === "photo") {
+    const v = props.view;
+    const view = v === "albums" || v === "places" || v === "videos" || v === "favorites" ? v : "timeline";
+    return <PhotosLibrary lib={lib} view={view} album={props.album ?? ""} place={props.place ?? ""} />;
+  }
   if (lib?.kind === "book") {
     const v = props.view;
     const view = v === "books" || v === "audiobooks" || v === "authors" || v === "series" ? v : "all";

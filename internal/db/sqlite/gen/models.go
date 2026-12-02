@@ -374,6 +374,30 @@ type Person struct {
 	UpdatedAt int64
 }
 
+type PhotoInfo struct {
+	ItemID      string
+	TakenAt     string
+	Width       sql.NullInt64
+	Height      sql.NullInt64
+	Orientation int64
+	Format      string
+	CameraMake  string
+	CameraModel string
+	Lens        string
+	Exposure    string
+	Aperture    sql.NullFloat64
+	Iso         sql.NullInt64
+	FocalMm     sql.NullFloat64
+	Latitude    sql.NullFloat64
+	Longitude   sql.NullFloat64
+	Altitude    sql.NullFloat64
+	City        string
+	Region      string
+	Country     string
+	CountryCode string
+	UpdatedAt   int64
+}
+
 type PlayHistory struct {
 	ID               string
 	UserID           string

@@ -369,6 +369,30 @@ type Person struct {
 	UpdatedAt int64
 }
 
+type PhotoInfo struct {
+	ItemID      uuid.UUID
+	TakenAt     string
+	Width       *int32
+	Height      *int32
+	Orientation int32
+	Format      string
+	CameraMake  string
+	CameraModel string
+	Lens        string
+	Exposure    string
+	Aperture    *float64
+	Iso         *int32
+	FocalMm     *float64
+	Latitude    *float64
+	Longitude   *float64
+	Altitude    *float64
+	City        string
+	Region      string
+	Country     string
+	CountryCode string
+	UpdatedAt   int64
+}
+
 type PlayHistory struct {
 	ID               uuid.UUID
 	UserID           uuid.UUID

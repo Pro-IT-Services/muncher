@@ -41,7 +41,7 @@ SELECT COUNT(*) FROM items WHERE parent_id = sqlc.arg(parent_id);
 UPDATE items SET available = EXISTS (
     SELECT 1 FROM media_versions v JOIN media_files f ON f.version_id = v.id
     WHERE v.item_id = items.id AND f.missing_since IS NULL)
-WHERE items.library_id = sqlc.arg(library_id) AND items.kind IN ('movie', 'episode', 'track', 'audiobook', 'book');
+WHERE items.library_id = sqlc.arg(library_id) AND items.kind IN ('movie', 'episode', 'track', 'audiobook', 'book', 'photo', 'homevideo');
 
 -- name: RefreshContainerAvailability :exec
 UPDATE items SET available = EXISTS (
@@ -56,7 +56,7 @@ WHERE items.library_id = sqlc.arg(library_id) AND items.kind = 'album';
 
 -- name: DeleteUnavailableLeaves :execrows
 DELETE FROM items
-WHERE library_id = sqlc.arg(library_id) AND kind IN ('movie', 'episode', 'track', 'audiobook', 'book') AND available = FALSE;
+WHERE library_id = sqlc.arg(library_id) AND kind IN ('movie', 'episode', 'track', 'audiobook', 'book', 'photo', 'homevideo') AND available = FALSE;
 
 -- name: DeleteEmptyContainers :execrows
 DELETE FROM items

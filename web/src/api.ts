@@ -101,7 +101,7 @@ export type BackupFile = { name: string; kind: string; size: number; createdAt: 
 export type Library = {
   id: string;
   name: string;
-  kind: "movie" | "show" | "music" | "book";
+  kind: "movie" | "show" | "music" | "book" | "photo";
   paths?: string[];
   lastScanAt?: string;
   counts: {
@@ -111,6 +111,8 @@ export type Library = {
     artists: number;
     albums: number;
     tracks: number;
+    photos: number;
+    homeVideos: number;
     files: number;
     missingFiles: number;
   };
@@ -118,7 +120,7 @@ export type Library = {
 
 export type Card = {
   id: string;
-  kind: "movie" | "show" | "season" | "episode" | "artist" | "album" | "track" | "audiobook" | "book";
+  kind: "movie" | "show" | "season" | "episode" | "artist" | "album" | "track" | "audiobook" | "book" | "photoalbum" | "photo" | "homevideo";
   title: string;
   year?: number;
   indexNumber?: number;

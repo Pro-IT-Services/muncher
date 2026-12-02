@@ -36,6 +36,7 @@ import (
 	"muncher/internal/manager"
 	"muncher/internal/metadata"
 	"muncher/internal/notify"
+	"muncher/internal/photos"
 	"muncher/internal/playback"
 	"muncher/internal/playback/hls"
 	"muncher/internal/playback/markers"
@@ -422,6 +423,9 @@ func (a *App) enterNormal(store db.Store) {
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
 		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb, Manager: mgr,
 		Requests: reqs, Downloads: dls, Together: tog,
+	}
+	if ffmpegPath != "" {
+		deps.Photos = photos.NewRenderer(ffmpegPath, filepath.Join(a.paths.CacheDir, "photos"))
 	}
 	// The Jellyfin-compatible API, on its own port when switched on.
 	if h, err := api.NewJellyfinHandler(deps); err != nil {

@@ -454,7 +454,7 @@ paths:
               required: [name, kind, paths]
               properties:
                 name: { type: string }
-                kind: { type: string, enum: [movie, show, music, book] }
+                kind: { type: string, enum: [movie, show, music, book, photo] }
                 paths: { type: array, items: { type: string }, minItems: 1 }
       responses:
         "201":
@@ -2630,6 +2630,128 @@ paths:
         "200": { description: The page, picture or file, sandboxed }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/v1/libraries/{id}/photos:
+    get:
+      summary: A photo library's photos and home videos - newest first, or one album's, month's or place's
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: album, in: query, schema: { type: string }, description: Only this album's (not its albums') }
+        - { name: order, in: query, schema: { type: string, enum: [oldest, newest] }, description: An album's order (oldest first by default) }
+        - { name: kind, in: query, schema: { type: string, enum: [photo, video] } }
+        - { name: month, in: query, schema: { type: string }, description: YYYY-MM }
+        - { name: country, in: query, schema: { type: string } }
+        - { name: region, in: query, schema: { type: string } }
+        - { name: city, in: query, schema: { type: string } }
+        - { name: favorites, in: query, schema: { type: boolean } }
+        - { name: sort, in: query, schema: { type: string, enum: [taken, added] } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 1000 } }
+        - { name: offset, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: Photos and videos, with the number of matches
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items: { type: array, items: { $ref: "#/components/schemas/PhotoCard" } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/libraries/{id}/albums:
+    get:
+      summary: The albums (folders) at the top of a photo library, or in an album
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: parent, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Albums with counts and a cover photo
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    title: { type: string }
+                    count: { type: integer }
+                    albums: { type: integer }
+                    coverId: { type: string }
+                    coverV: { type: string }
+
+  /api/v1/libraries/{id}/places:
+    get:
+      summary: Where a photo library's photos were taken (from GPS data, named offline)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Places with counts and the newest photo
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    country: { type: string }
+                    countryCode: { type: string }
+                    region: { type: string }
+                    city: { type: string }
+                    count: { type: integer }
+                    coverId: { type: string }
+
+  /api/v1/libraries/{id}/months:
+    get:
+      summary: How many photos and videos each month of a photo library holds, newest first
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Months
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    month: { type: string }
+                    count: { type: integer }
+
+  /api/v1/items/{id}/photo:
+    get:
+      summary: A photo's or home video's details (camera, place, album path)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  photo: { $ref: "#/components/schemas/PhotoCard" }
+                  file: { type: object }
+                  exif: { type: object }
+                  place: { type: object }
+                  albums: { type: array, items: { type: object } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/photos/{id}/{size}:
+    get:
+      summary: A photo's or home video's picture - a thumbnail, a screen-sized view, or the photo as it is
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: size, in: path, required: true, schema: { type: string, enum: [thumb, view, original] } }
+      responses:
+        "200": { description: "A JPEG (thumb, view), or the file itself where browsers show it (original)" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -2710,6 +2832,21 @@ components:
         updatedAt: { type: string, format: date-time }
         posterIds: { type: array, items: { type: string } }
         tracks: { type: array, items: { $ref: "#/components/schemas/Track" } }
+
+    PhotoCard:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [photo, homevideo] }
+        title: { type: string }
+        takenAt: { type: string, description: "Local time as the camera kept it: YYYY-MM-DDTHH:MM:SS" }
+        width: { type: integer }
+        height: { type: integer }
+        format: { type: string }
+        durationMs: { type: integer }
+        favorite: { type: boolean }
+        albumId: { type: string }
+        v: { type: string, description: Changes when the file does }
 
     Download:
       type: object
@@ -3332,7 +3469,7 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [movie, show, music, book] }
+        kind: { type: string, enum: [movie, show, music, book, photo] }
         paths: { type: array, items: { type: string }, description: Admins only }
         lastScanAt: { type: string, format: date-time }
         counts:
@@ -3344,6 +3481,8 @@ components:
             artists: { type: integer }
             albums: { type: integer }
             tracks: { type: integer }
+            photos: { type: integer }
+            homeVideos: { type: integer }
             files: { type: integer }
             missingFiles: { type: integer }
 
@@ -3351,7 +3490,7 @@ components:
       type: object
       properties:
         id: { type: string }
-        kind: { type: string, enum: [movie, show, season, episode, artist, album, track, audiobook, book] }
+        kind: { type: string, enum: [movie, show, season, episode, artist, album, track, audiobook, book, photoalbum, photo, homevideo] }
         title: { type: string }
         year: { type: integer }
         indexNumber: { type: integer }

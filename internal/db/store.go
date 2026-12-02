@@ -77,6 +77,7 @@ type Repos interface {
 	Issues() IssueRepo
 	Downloads() DownloadRepo
 	Playlists() PlaylistRepo
+	Photos() PhotoRepo
 }
 
 // DownloadRepo stores copies made for watching offline.
@@ -93,6 +94,16 @@ type DownloadRepo interface {
 	Expired(ctx context.Context, now time.Time) ([]*domain.Download, error)
 	// CountActive counts a user's copies that are waiting, being made or ready.
 	CountActive(ctx context.Context, userID string) (int64, error)
+}
+
+// PhotoRepo stores what photos say about themselves.
+type PhotoRepo interface {
+	Upsert(ctx context.Context, p *domain.PhotoInfo) error
+	Get(ctx context.Context, itemID string) (*domain.PhotoInfo, error)
+	// Places lists where a library's photos the user may see were taken.
+	Places(ctx context.Context, userID, libraryID string) ([]domain.PlaceCount, error)
+	// Months counts a library's photos and videos the user may see by month.
+	Months(ctx context.Context, userID, libraryID string) ([]domain.MonthCount, error)
 }
 
 // PlaylistRepo stores people's playlists.

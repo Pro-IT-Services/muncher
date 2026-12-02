@@ -34,6 +34,8 @@ type libraryJSON struct {
 		Artists      int64 `json:"artists"`
 		Albums       int64 `json:"albums"`
 		Tracks       int64 `json:"tracks"`
+		Photos       int64 `json:"photos"`
+		HomeVideos   int64 `json:"homeVideos"`
 		Files        int64 `json:"files"`
 		MissingFiles int64 `json:"missingFiles"`
 	} `json:"counts"`
@@ -88,6 +90,7 @@ func (s *server) libraryJSON(r *http.Request, l *domain.Library, admin bool) (li
 	}
 	out.Counts.Movies, out.Counts.Shows, out.Counts.Episodes = c.Movies, c.Shows, c.Episodes
 	out.Counts.Artists, out.Counts.Albums, out.Counts.Tracks = c.Artists, c.Albums, c.Tracks
+	out.Counts.Photos, out.Counts.HomeVideos = c.Photos, c.HomeVideos
 	out.Counts.Files, out.Counts.MissingFiles = c.Files, c.MissingFiles
 	return out, nil
 }

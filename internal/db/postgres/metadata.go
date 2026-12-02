@@ -650,7 +650,7 @@ func (x metadataRepo) Search(ctx context.Context, userID, query string, limit in
 	}
 	rows, err := x.raw.Query(ctx, `
 		SELECT i.id FROM items i
-		WHERE i.available AND i.kind IN ('movie', 'show', 'episode', 'artist', 'album', 'track', 'audiobook', 'book')
+		WHERE i.available AND i.kind IN ('movie', 'show', 'episode', 'artist', 'album', 'track', 'audiobook', 'book', 'photoalbum', 'homevideo')
 		  AND to_tsvector('simple', i.search_text) @@ to_tsquery('simple', $1)
 		ORDER BY CASE i.kind WHEN 'episode' THEN 1 WHEN 'track' THEN 1 ELSE 0 END,
 		         ts_rank(to_tsvector('simple', i.search_text), to_tsquery('simple', $1)) DESC, i.sort_title

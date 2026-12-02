@@ -209,7 +209,7 @@ func TestWriteManifest(t *testing.T) {
 		"scheduled_tasks": 2, "libraries": 1, "library_paths": 2, "items": 3, "media_versions": 1, "media_files": 1,
 		"media_streams": 2, "chapters": 1, "user_item_data": 1, "people": 2, "tags": 2, "collections": 1,
 		"item_external_ids": 2, "item_people": 2, "item_tags": 2, "collection_items": 1, "images": 2,
-		"markers": 1, "play_history": 1, "user_libraries": 1, "notifications": 1, "playlists": 0, "playlist_entries": 0,
+		"markers": 1, "play_history": 1, "user_libraries": 1, "notifications": 1, "playlists": 0, "playlist_entries": 0, "photo_info": 0,
 		"operation_batches": 0, "file_operations": 0,
 		"fulfil_targets": 0, "requests": 0, "request_seasons": 0, "request_fulfilments": 0, "user_request_rules": 0,
 		"issues": 0, "issue_comments": 0, "item_ratings": 0}

@@ -174,3 +174,69 @@ func testBooks(t *testing.T, s db.Store) {
 		t.Fatalf("locator: %q", d.Locator)
 	}
 }
+
+// testPhotos: photo details, places and months as the viewer sees them,
+// place and month filters, and nested albums' availability.
+func testPhotos(t *testing.T, s db.Store) {
+	c := ctx()
+	lib := newLibrary(t, s, domain.LibraryPhotos, "/photos")
+	outer := newItem(lib, domain.ItemPhotoAlbum, "photoalbum:a", "A", "", "")
+	inner := newItem(lib, domain.ItemPhotoAlbum, "photoalbum:a/b", "B", outer.ID, outer.ID)
+	p1 := newItem(lib, domain.ItemPhoto, "photo:a/b/1.jpg", "1", inner.ID, outer.ID)
+	p1.PremiereDate = "2024-05-06T07:08:09"
+	p2 := newItem(lib, domain.ItemPhoto, "photo:2.jpg", "2", "", "")
+	p2.PremiereDate = "2023-01-02T03:04:05"
+	for _, it := range []*domain.Item{outer, inner, p1, p2} {
+		must(t, s.Items().Insert(c, it))
+	}
+	addFile(t, s, lib, p1, "/photos/a/b/1.jpg", "h1")
+	_, f2 := addFile(t, s, lib, p2, "/photos/2.jpg", "h2")
+	must(t, s.Items().RefreshAvailability(c, lib.ID))
+	if got, _ := s.Items().Get(c, outer.ID); !got.Available {
+		t.Fatal("an album holding an album with a photo is available")
+	}
+	lat, lon, w := 64.1466, -21.9426, 800
+	must(t, s.Photos().Upsert(c, &domain.PhotoInfo{ItemID: p1.ID, TakenAt: p1.PremiereDate, Width: &w, Orientation: 6, Format: "jpeg",
+		CameraModel: "EOS R6", Latitude: &lat, Longitude: &lon, City: "Reykjavík", Region: "Capital Region", Country: "Iceland", CountryCode: "IS"}))
+	must(t, s.Photos().Upsert(c, &domain.PhotoInfo{ItemID: p2.ID, TakenAt: p2.PremiereDate, Format: "png"}))
+	pi, err := s.Photos().Get(c, p1.ID)
+	must(t, err)
+	if pi.City != "Reykjavík" || *pi.Width != 800 || *pi.Latitude != lat || pi.Orientation != 6 || pi.Height != nil {
+		t.Fatalf("photo info: %+v", pi)
+	}
+	u := newUser("viewer", domain.RoleUser)
+	must(t, s.Users().Create(c, u))
+	pl, err := s.Photos().Places(c, u.ID, lib.ID)
+	must(t, err)
+	if len(pl) != 1 || pl[0].City != "Reykjavík" || pl[0].Count != 1 || pl[0].CoverID != p1.ID {
+		t.Fatalf("places: %+v", pl)
+	}
+	months, err := s.Photos().Months(c, u.ID, lib.ID)
+	must(t, err)
+	if len(months) != 2 || months[0].Month != "2024-05" || months[1].Month != "2023-01" {
+		t.Fatalf("months: %+v", months)
+	}
+	q := domain.ItemQuery{UserID: u.ID, LibraryIDs: []string{lib.ID}, Country: "Iceland", City: "Reykjavík"}
+	if ids, _, _ := s.Items().Query(c, q); len(ids) != 1 || ids[0] != p1.ID {
+		t.Fatalf("by place: %v", ids)
+	}
+	if ids, _, _ := s.Items().Query(c, domain.ItemQuery{UserID: u.ID, LibraryIDs: []string{lib.ID}, Month: "2023-01"}); len(ids) != 1 || ids[0] != p2.ID {
+		t.Fatalf("by month: %v", ids)
+	}
+	top, _, _ := s.Items().Query(c, domain.ItemQuery{UserID: u.ID, LibraryIDs: []string{lib.ID}, TopLevel: true, Sort: domain.QuerySortTitle})
+	if len(top) != 2 || top[0] != p2.ID && top[1] != p2.ID {
+		t.Fatalf("top level: %v", top)
+	}
+	// Someone without the library sees no places.
+	stranger := newUser("stranger", domain.RoleUser)
+	stranger.AllLibraries = false
+	must(t, s.Users().Create(c, stranger))
+	if pl, _ := s.Photos().Places(c, stranger.ID, lib.ID); len(pl) != 0 {
+		t.Fatalf("places for a stranger: %+v", pl)
+	}
+	must(t, s.Media().MarkFileMissing(c, f2.ID, db.Now()))
+	must(t, s.Items().RefreshAvailability(c, lib.ID))
+	if months, _ := s.Photos().Months(c, u.ID, lib.ID); len(months) != 1 {
+		t.Fatalf("months with a missing photo: %+v", months)
+	}
+}

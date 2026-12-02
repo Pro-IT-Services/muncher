@@ -18,6 +18,8 @@ type Options struct {
 	Chapters   bool // two chapters (Matroska or MP4)
 	Size       string
 	Language   string // audio language tag
+	// CreationTime is the recording time a camera writes (RFC 3339).
+	CreationTime string
 }
 
 // Require skips (or fails in CI) when ffmpeg or ffprobe is missing.
@@ -93,6 +95,9 @@ func Make(t testing.TB, path string, o Options) {
 	}
 	if filepath.Ext(path) == ".mp4" {
 		args = append(args, "-movflags", "+faststart")
+	}
+	if o.CreationTime != "" {
+		args = append(args, "-metadata", "creation_time="+o.CreationTime)
 	}
 	args = append(args, path)
 	cmd := exec.Command("ffmpeg", args...)
