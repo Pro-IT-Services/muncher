@@ -1071,11 +1071,17 @@ func (s *jfServer) jfFavorite(fav bool) http.HandlerFunc {
 
 // ── images ───────────────────────────────────────────────────────────────
 
-// jfImage serves an item's or person's artwork. Like Jellyfin, it needs no
-// sign-in (apps load images without headers); ids are random and long.
+// jfImage serves an item's or person's artwork. Apps often load images
+// without their sign-in headers, so a request is allowed either with a
+// sign-in that may see the item, or with the image's tag: a long random
+// value apps only learn from item answers they were allowed to see.
 func (s *jfServer) jfImage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := fromJFID(r.PathValue("id"))
+	var viewer *domain.User
+	if p, err := s.Auth.Authenticate(ctx, parseJFAuth(r).Token); err == nil {
+		viewer = p.User
+	}
 	typ := strings.ToLower(r.PathValue("type"))
 	index := 0
 	if v := r.PathValue("index"); v != "" {
@@ -1089,6 +1095,12 @@ func (s *jfServer) jfImage(w http.ResponseWriter, r *http.Request) {
 	var list []*domain.Image
 	kind := domain.ItemMovie
 	if it, err := s.Store.Items().Get(ctx, id); err == nil {
+		if viewer != nil {
+			if vis, err := s.Store.Items().Visible(ctx, viewer.ID, it.ID); err != nil || !vis {
+				jfError(w, http.StatusNotFound, "Not found")
+				return
+			}
+		}
 		kind = it.Kind
 		list, _ = s.Store.Metadata().ItemImages(ctx, it.ID)
 	} else if p, err := s.Store.Metadata().GetPerson(ctx, id); err == nil {
@@ -1120,7 +1132,7 @@ func (s *jfServer) jfImage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if imageID == "" {
+	if imageID == "" || (viewer == nil && !strings.EqualFold(jfQuery(r, "tag"), imageID)) {
 		jfError(w, http.StatusNotFound, "Not found")
 		return
 	}

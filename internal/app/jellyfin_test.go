@@ -184,11 +184,16 @@ func TestJellyfinAPI(t *testing.T) {
 	if types["Video"] != 1 || types["Audio"] != 1 || types["Subtitle"] != 1 {
 		t.Fatalf("streams: %v", types)
 	}
-	// Artwork needs no sign-in, as in Jellyfin.
-	resp, img := (&jfClient{t: t, base: base}).raw("GET", "/Items/"+clipID+"/Images/Primary?maxWidth=300&tag=x", nil, nil)
+	// Artwork loads without sign-in headers given its tag, as apps request it,
+	// or with a sign-in; a bare id is not enough.
+	tag := clip["ImageTags"].(map[string]any)["Primary"].(string)
+	resp, img := (&jfClient{t: t, base: base}).raw("GET", "/Items/"+clipID+"/Images/Primary?maxWidth=300&tag="+tag, nil, nil)
 	if resp.StatusCode != 200 || len(img) == 0 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "image/") {
 		t.Fatalf("poster: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
+	(&jfClient{t: t, base: base}).do("GET", "/Items/"+clipID+"/Images/Primary", nil, 404)
+	(&jfClient{t: t, base: base}).do("GET", "/Items/"+clipID+"/Images/Primary?tag=wrong", nil, 404)
+	app.do("GET", "/Items/"+clipID+"/Images/Primary", nil, 200)
 	(&jfClient{t: t, base: base}).do("GET", "/Items/"+clipID+"/Images/Logo", nil, 404)
 
 	shows2 := app.list("/Items?ParentId=" + tvID + "&IncludeItemTypes=Series&Recursive=true")
@@ -339,6 +344,7 @@ func TestJellyfinAPI(t *testing.T) {
 		t.Fatalf("bob streamed: %d", resp.StatusCode)
 	}
 	bob.do("GET", "/Users/"+uid, nil, 403)
+	bob.do("GET", "/Items/"+clipID+"/Images/Primary", nil, 404) // signed in, but not allowed to see it
 
 	// Switching it off.
 	off := owner.do("PUT", "/api/v1/admin/settings/jellyfin", map[string]any{"enabled": false, "port": 8096}, 200)
