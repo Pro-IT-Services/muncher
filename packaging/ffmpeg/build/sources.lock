@@ -31,3 +31,16 @@ amf-headers        1.5.3       https://github.com/GPUOpen-LibrariesAndSDKs/AMF/r
 libvpl             2.17.0      git+https://github.com/intel/libvpl.git                                                             d77f9195cf495b937631607333288fd917ae8939
 libdrm             2.4.134     https://dri.freedesktop.org/libdrm/libdrm-2.4.134.tar.xz                                            ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95
 libva              2.24.1      https://github.com/intel/libva/releases/download/2.24.1/libva-2.24.1.tar.bz2                         eec6050b52876f229bd35e9df17cd31a06785e18e6f7990c445b584628483d67
+
+# GPU tone mapping (HDR, Dolby Vision): libplacebo on Vulkan. FFmpeg loads the
+# Vulkan loader of the system at run time; only the headers are built in.
+vulkan-headers     1.4.363.0   git+https://github.com/KhronosGroup/Vulkan-Headers.git                                              6802bb4733b63ed5efd3adb308a6c885ef180ea1
+glslang            16.6.0      git+https://github.com/KhronosGroup/glslang.git                                                     e1b562a8bed273a02f30b59b66a5d499793cede5
+libplacebo         7.387.0     git+https://code.videolan.org/videolan/libplacebo.git                                               275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+# Network streams (HTTPS, SRT) and teletext subtitles, for Live TV.
+mbedtls            3.6.8       https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2           bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
+srt                1.5.7       git+https://github.com/Haivision/srt.git                                                            899348d8318eb9a3c5a5b6ec43c4a1114288773a
+zvbi               0.2.46      git+https://github.com/zapping-vbi/zvbi.git                                                         34bb6f660c5c1bacd4a66cc7b22311e4ca3c1ab5
+libiconv           1.19        https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.19.tar.gz                                           88dd96a8c0464eca144fc791ae60cd31cd8ee78321e67397e25fc095c4a19aa6
+# Blu-ray folders and ISO images (with its own pinned copy of libudfread).
+libbluray          1.5.1       git+https://code.videolan.org/videolan/libbluray.git                                                a24f4fad4d62893de647abc8671397747b2359dd

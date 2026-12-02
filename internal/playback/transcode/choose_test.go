@@ -113,15 +113,15 @@ func TestRankedFastestFirst(t *testing.T) {
 
 func TestHardwareArgsUseTheDevice(t *testing.T) {
 	second := Hardware{Backend: NVENC, Index: 1}
-	if a := hwInit(second, false); a[1] != "cuda=cu:1" {
+	if a := hwInit(second, false, false); a[1] != "cuda=cu:1" {
 		t.Fatalf("NVENC on the second card: %v", a)
 	}
 	win := Hardware{Backend: QSV, Index: 2, D3D11: true}
-	if a := hwInit(win, false); a[1] != "d3d11va=dx:2" || a[3] != "qsv=qs@dx" {
+	if a := hwInit(win, false, false); a[1] != "d3d11va=dx:2" || a[3] != "qsv=qs@dx" {
 		t.Fatalf("Quick Sync on Windows adapter 2: %v", a)
 	}
 	amf := Hardware{Backend: AMF, Index: 1}
-	if a := hwInit(amf, true); a[1] != "d3d11va=dx:1" {
+	if a := hwInit(amf, true, false); a[1] != "d3d11va=dx:1" {
 		t.Fatalf("AMF on adapter 1: %v", a)
 	}
 }

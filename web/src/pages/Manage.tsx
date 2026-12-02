@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Batch, type Library, type ManagerSettings, type PlanResult, type ReportItem, type Templates } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Field, Needs, needs, ask } from "../components";
 import { count, relative, stepState } from "../format";
 import { N_, t } from "../i18n";
 import { Link } from "../router";
@@ -187,11 +187,11 @@ function NamingPanel(props: { lib: Library; settings: ManagerSettings; onSaved: 
     if (
       managed &&
       settings.writeMode !== "managed" &&
-      !confirm(
+      !(await ask(
         t("Let Muncher rename, move and write files in the folders of {name}? It only does so when you apply a plan, and each plan can be undone.", {
           name: props.lib.name,
         }),
-      )
+      ))
     )
       return;
     setBusy(true);
@@ -280,6 +280,7 @@ function ExportButton({ onPlan }: { onPlan: (o: { nfo: boolean; artwork: boolean
       <button className="link" onClick={() => setOpenForm(false)}>
         {t("Cancel")}
       </button>
+      <Needs list={needs(!nfo && !artwork && t("Tick NFO files, artwork or both."))} />
     </div>
   );
 }
@@ -323,7 +324,7 @@ function BatchView(props: {
 
   async function run(what: "apply" | "undo") {
     setError("");
-    if (what === "undo" && !confirm(t("Put every file back where it was before this batch?"))) return;
+    if (what === "undo" && !(await ask(t("Put every file back where it was before this batch?")))) return;
     try {
       await api.post(`/api/v1/admin/manager/batches/${b.id}/${what}`);
       setWaiting(true);

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type RequestSettings, type RequestSettingsView, type Target, type TargetInfo, type TargetOptions } from "../api";
-import { Alert, Backdrop, Field } from "../components";
+import { Alert, Backdrop, Field, Needs, needs, ask } from "../components";
 import { N_, t } from "../i18n";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -49,7 +49,7 @@ export function RequestsPanel() {
   }
 
   async function newPassword() {
-    if (!confirm(t("Make a new password? Radarr and Sonarr then need it before they can report imports again."))) return;
+    if (!(await ask(t("Make a new password? Radarr and Sonarr then need it before they can report imports again.")))) return;
     try {
       setView(await api.post<RequestSettingsView>("/api/v1/admin/settings/requests/hook-password"));
       setShowPass(true);
@@ -59,7 +59,7 @@ export function RequestsPanel() {
   }
 
   async function remove(target: Target) {
-    if (!confirm(t("Remove {name}? Requests sent to it keep their history.", { name: target.name }))) return;
+    if (!(await ask(t("Remove {name}? Requests sent to it keep their history.", { name: target.name })))) return;
     try {
       await api.del(`/api/v1/admin/request-targets/${target.id}`);
       void loadTargets();
@@ -206,6 +206,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const arr = kind !== "webhook";
+  const missing = needs(!baseUrl.trim() && t("Enter the address."), arr && !info && !target && t("Test the connection first: it loads the quality profiles and folders."));
 
   const body = () => {
     const b: Record<string, unknown> = { kind, name: name.trim() || KIND_NAMES[kind], baseUrl: baseUrl.trim(), is4k: arr && is4k, isDefault, enabled, options: opts };
@@ -302,7 +303,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
           />
         </Field>
         <div className="actions">
-          <button type="button" disabled={busy || !baseUrl.trim()} onClick={() => void test()}>
+          <button type="button" disabled={busy || !baseUrl.trim()} title={baseUrl.trim() ? undefined : t("Enter the address.")} onClick={() => void test()}>
             {busy ? t("Connecting…") : arr ? t("Test and load profiles") : t("Send a test")}
           </button>
           {info && <span className="badge ok-badge">{t("{version} reached", { version: info.version })}</span>}
@@ -408,8 +409,9 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> {t("Switched on")}
         </label>
         <Alert>{error}</Alert>
+        <Needs list={missing} />
         <div className="actions">
-          <button className="primary" disabled={busy || (arr && !info && !target)}>
+          <button className="primary" disabled={busy || missing.length > 0}>
             {t("Save")}
           </button>
           <button type="button" onClick={onClose}>

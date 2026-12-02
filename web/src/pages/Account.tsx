@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Device, type User } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Field, ask } from "../components";
 import { relative, when } from "../format";
 import { LANGUAGES as UI_LANGUAGES, setLanguage, t, N_ } from "../i18n";
 import { Link } from "../router";
@@ -286,7 +286,7 @@ function Devices() {
   useEffect(load, [load]);
 
   async function remove(d: Device) {
-    if (!confirm(t("Sign out \"{name}\"? It will need to sign in again.", { name: d.name }))) return;
+    if (!(await ask(t("Sign out \"{name}\"? It will need to sign in again.", { name: d.name })))) return;
     try {
       await api.del(`/api/v1/me/devices/${encodeURIComponent(d.id)}`);
       load();

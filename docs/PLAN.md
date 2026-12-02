@@ -169,13 +169,16 @@ Implementation notes (Phase 2):
   with the providers there) plus language and country; Server, Metadata can switch built-in keys off.
   A built-in key is never stored. OMDb has no built-in key (1,000 requests a day per key).
 - Bundled FFmpeg (2026-12-02): release downloads carry Muncher's own build of FFmpeg in an ffmpeg
-  folder next to Muncher, with its licence (GPL-2.0-or-later) and a notice saying where the sources
+  folder next to Muncher, with its licence (GPL-3.0-or-later) and a notice saying where the sources
   are. Muncher looks there after MUNCHER_FFMPEG and MUNCHER_FFPROBE and before PATH; the Server page
   says which FFmpeg is in use. The build (packaging/ffmpeg/build) compiles the official FFmpeg
   release and every library it uses (x264, x265 8+10-bit, SVT-AV1, dav1d, Opus, LAME, zimg, libass
   with FreeType/FriBidi/HarfBuzz/fontconfig, Chromaprint, NVENC/NVDEC headers, oneVPL for Quick Sync,
-  libva for VA-API, AMF headers) from sources pinned by checksum or commit in sources.lock, linked
-  statically: only the system's C library is needed. Linux builds run on Ubuntu 20.04 (glibc 2.31) so
+  libva for VA-API, AMF headers, V4L2 for ARM boards, libplacebo with glslang and the Vulkan headers,
+  mbedTLS and SRT for network streams, zvbi for teletext, libbluray, and libiconv on Windows) from
+  sources pinned by checksum or commit in sources.lock, linked statically: only the system's C
+  library is needed (Vulkan's loader is the system's, loaded when used). mbedTLS (Apache-2.0) makes
+  the build GPL-3.0-or-later. Linux builds run on Ubuntu 20.04 (glibc 2.31) so
   they work on Debian 11+, Ubuntu 20.04+ and RHEL 9+; Windows is cross-built with MinGW. The FFmpeg
   workflow publishes each build as a release of this repository (ffmpeg-<version>-<n>, not marked
   latest) with the complete sources; packaging/ffmpeg/ffmpeg.lock names the release and pins each
@@ -902,6 +905,34 @@ Switching backend later: `muncher backup` produces a dialect-neutral archive; `m
   its source and has room (per-device stream limit), then to devices that only encode (the
   processor decodes), the processor last; a device that fails to start hands the stream to the
   next. CUDA numbers follow PCI order (CUDA_DEVICE_ORDER=PCI_BUS_ID) so they match discovery.
+- GPU tone mapping and Dolby Vision (2026-12-03): each GPU is matched to its Vulkan device (PCI
+  device id from FFmpeg's Vulkan listing). Where a device does not tone map natively (NVIDIA, AMD,
+  Intel on VA-API without tonemap_vaapi), detection runs the real stream command with libplacebo on
+  its Vulkan; if that works, HDR becomes SDR on the GPU: NVENC decodes and scales in CUDA, then
+  libplacebo, then NVENC from system memory; AMF the same after D3D11 decoding; VA-API maps the frames
+  to Vulkan and back without leaving the device. libplacebo applies Dolby Vision's own colour data,
+  so profile 5 no longer comes out purple and green. HDR streams prefer devices that tone map
+  themselves. Without Vulkan, tone mapping stays on the processor (zscale).
+- ARM boards (2026-12-03): Linux V4L2 memory-to-memory codecs (Raspberry Pi and the like) are a
+  device of their own (backend v4l2m2m): decoding and H.264 encoding in system memory.
+- Blu-ray (2026-12-03): a copied disc (a folder holding BDMV/index.bdmv) or an .iso image is one
+  title, read by FFmpeg through the bluray protocol (its main feature) and always converted (never
+  played directly or remuxed). The scanner records the folder itself (size and date of its streams;
+  its largest stream identifies it when moved); its artwork and NFO are looked for inside it; the
+  file manager leaves disc folders as they are. FFmpeg can also read HTTPS and SRT streams and
+  teletext subtitles, for Live TV later.
+- Styled subtitles (2026-12-03): ASS and SSA tracks are drawn in the browser by libass (jassub,
+  WebAssembly) with the fonts the video file carries (Matroska attachments, extracted once and
+  cached), so anime signs, positions, animation and karaoke look as made; plain WebVTT stays the
+  fallback and goes to Chromecasts. Fonts are never looked up online. jassub's GPL
+  requestVideoFrameCallback polyfill is left out of the bundle (every supported browser has the API);
+  the page allows WebAssembly ('wasm-unsafe-eval'), not script eval.
+- Resume and seek timing (2026-12-03): when video is converted but audio copied, a stream started
+  mid-file no longer carries the copied audio from the keyframe before the start (-copypriorss:a 0).
+  That audio, up to a keyframe interval early, made players align the whole stream that much off:
+  silence at the start and subtitles early by as much.
+- Disabled buttons say why (2026-12-03): dialogs list what is still missing above their buttons
+  (Needs); single-field forms use the browser's own required-field message.
 - Subtitles: text formats converted to WebVTT; image formats (PGS, VobSub) burned in unless the client renders them.
 - Analysis jobs: trickplay tiles, chapter images, intro and credits detection (audio fingerprint comparison across a season), loudness.
 

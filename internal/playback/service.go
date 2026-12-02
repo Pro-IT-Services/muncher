@@ -19,6 +19,7 @@ import (
 	"muncher/internal/playback/markers"
 	"muncher/internal/playback/transcode"
 	"muncher/internal/playback/trickplay"
+	"muncher/internal/probe"
 	"muncher/internal/subtitle"
 )
 
@@ -77,7 +78,7 @@ const settingsKey = "playback.settings"
 // Validate checks settings from an admin.
 func (s Settings) Validate() error {
 	switch transcode.Backend(s.HWAccel) {
-	case "auto", "none", transcode.NVENC, transcode.QSV, transcode.VAAPI, transcode.VideoToolbox, transcode.AMF:
+	case "auto", "none", transcode.NVENC, transcode.QSV, transcode.VAAPI, transcode.VideoToolbox, transcode.AMF, transcode.V4L2:
 	default:
 		return fmt.Errorf("unknown hardware acceleration %q", s.HWAccel)
 	}
@@ -252,6 +253,11 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (*Started, error)
 	}
 	src := decision.FromStreams(req.File, streams)
 	dreq := decision.Request{AudioIndex: -1, MaxBitrate: req.MaxRate, ForceTranscode: req.Force, MaxWidth: req.MaxWidth}
+	// A Blu-ray disc is always converted: its streams cannot be copied out
+	// chunk by chunk (no keyframe index for a whole disc in reasonable time).
+	if probe.IsDisc(req.Input) {
+		dreq.ForceTranscode = true
+	}
 	if req.AudioID != "" {
 		for _, st := range streams {
 			if st.ID == req.AudioID && st.Kind == "audio" {
@@ -281,7 +287,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (*Started, error)
 		}
 		p := hls.Params{
 			UserID: req.User.ID, ItemID: req.Item.ID, VersionID: req.Version.ID, FileID: req.File.ID, DeviceID: req.DeviceID,
-			Input: req.Input, Src: src, Duration: duration, StartAt: float64(req.StartMs) / 1000,
+			Input: probe.Input(req.Input), Src: src, Duration: duration, StartAt: float64(req.StartMs) / 1000,
 			ExternalSubtitle: req.SubPath,
 		}
 		if plan.Video == nil && src.Video != nil {

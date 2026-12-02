@@ -134,9 +134,11 @@ func Common(log *slog.Logger, next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
 		// Casting loads Google's Cast script, only when an admin turned it on.
-		scripts := "script-src 'self'; "
+		// WebAssembly (libass, for styled subtitles) may be compiled; script
+		// text never is evaluated.
+		scripts := "script-src 'self' 'wasm-unsafe-eval'; "
 		if castOn.Load() {
-			scripts = "script-src 'self' https://www.gstatic.com; "
+			scripts = "script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com; "
 		}
 		h.Set("Content-Security-Policy", "default-src 'self'; "+scripts+"img-src 'self' data: blob: "+providerImages+"; "+
 			"media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "+

@@ -4,8 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"os"
+
+	"muncher/internal/probe"
 )
 
 const hashChunk = 64 << 10 // 64 KiB from the start, middle and end
@@ -14,6 +17,18 @@ const hashChunk = 64 << 10 // 64 KiB from the start, middle and end
 // samples. It recognises a file that was moved or renamed without reading the
 // whole file, which matters for 50 GB remuxes on network drives.
 func ContentHash(path string, size int64) (string, error) {
+	// A Blu-ray folder: its largest stream stands for it.
+	if st, err := os.Stat(path); err == nil && st.IsDir() {
+		_, _, largest := probe.DiscFolder(path)
+		if largest == "" {
+			return "", fmt.Errorf("%s holds no Blu-ray streams", path)
+		}
+		st, err := os.Stat(largest)
+		if err != nil {
+			return "", err
+		}
+		path, size = largest, st.Size()
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err

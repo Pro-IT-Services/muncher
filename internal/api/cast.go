@@ -272,7 +272,7 @@ func (s *server) castFile(w http.ResponseWriter, r *http.Request, c castClaims) 
 	}
 	defer fh.Close()
 	st, err := fh.Stat()
-	if err != nil {
+	if err != nil || !st.Mode().IsRegular() { // a Blu-ray folder is only played converted
 		writeError(w, http.StatusNotFound, "not_found", "file not available")
 		return
 	}

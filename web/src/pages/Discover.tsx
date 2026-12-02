@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type DiscoverCard, type DiscoverPage, type DiscoverTitle, type RequestLimits } from "../api";
-import { Alert, Backdrop, Field } from "../components";
+import { Alert, Backdrop, Field, Needs, needs } from "../components";
 import { useLiveEvent } from "../events";
 import { Portrait, Poster } from "../media";
 import { count } from "../format";
@@ -311,6 +311,7 @@ function RequestDialog(props: { title: DiscoverTitle; limits: RequestLimits; onl
   const show = d.mediaType === "show";
   const askable = (d.seasons ?? []).filter((s) => !s.status);
   const [seasons, setSeasons] = useState<number[]>(askable.filter((s) => s.number > 0).map((s) => s.number));
+  const missing = needs(show && seasons.length === 0 && t("Pick at least one season."));
   const [is4k, setIs4k] = useState(props.only4k);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -363,8 +364,9 @@ function RequestDialog(props: { title: DiscoverTitle; limits: RequestLimits; onl
           {quotaLine(limits)}
         </p>
         <Alert>{error}</Alert>
+        <Needs list={missing} />
         <div className="actions">
-          <button className="primary" disabled={busy || (show && seasons.length === 0)}>
+          <button className="primary" disabled={busy || missing.length > 0}>
             {busy ? t("Sending…") : show ? t("Request {seasons}", { seasons: count(seasons.length, "season") }) : t("Request")}
           </button>
           <button type="button" onClick={props.onClose}>

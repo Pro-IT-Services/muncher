@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type ItemDetail, type SubtitleResult, type SubtitleSettings } from "../api";
-import { Alert, Backdrop, Field } from "../components";
+import { Alert, Backdrop, Field, ask } from "../components";
 import { count } from "../format";
 import { t } from "../i18n";
 
@@ -56,7 +56,7 @@ export function SubtitlesPanel() {
   }
 
   async function forget() {
-    if (!confirm(t("Remove the OpenSubtitles key and password?"))) return;
+    if (!(await ask(t("Remove the OpenSubtitles key and password?")))) return;
     try {
       apply(await api.put<SubtitleSettings>("/api/v1/admin/settings/subtitles", { apiKey: "", password: "", username: "", languages: s?.languages ?? [] }));
       setNote(t("Removed."));

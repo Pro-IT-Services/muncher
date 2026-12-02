@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"muncher/internal/playback/decision"
 )
 
 func init() {
@@ -33,8 +35,10 @@ type BackendStatus struct {
 	// decoding 10-bit HEVC).
 	Encodes map[string]bool `json:"encodes"`
 	Decode  map[string]bool `json:"decode"`
-	// ToneMap: HDR is turned into SDR on the device itself.
+	// ToneMap: HDR is turned into SDR on the device itself; Placebo: with
+	// libplacebo on its Vulkan (which also handles Dolby Vision), not natively.
 	ToneMap bool `json:"toneMap"`
+	Placebo bool `json:"placebo,omitempty"`
 	// FPS is how many 1080p frames a second it encodes to H.264.
 	FPS   float64 `json:"fps,omitempty"`
 	Error string  `json:"error,omitempty"`
@@ -62,7 +66,7 @@ func Candidates() []Backend {
 	case "darwin":
 		return []Backend{VideoToolbox}
 	case "linux":
-		return []Backend{NVENC, QSV, VAAPI}
+		return []Backend{NVENC, QSV, VAAPI, V4L2}
 	case "windows":
 		return []Backend{NVENC, QSV, AMF}
 	}
@@ -93,25 +97,31 @@ func DetectDevices(ctx context.Context, ffmpeg, tmp string, devices []Device) *D
 	if fps, err := speedTest(ctx, ffmpeg, Hardware{Backend: Software}, samples["speed"]); err == nil {
 		d.SoftwareFPS = fps
 	}
+	devices = append([]Device(nil), devices...)
+	matchVulkan(devices, vulkanDevices(ctx, ffmpeg))
 	for _, dev := range devices {
 		ds := DeviceStatus{Device: dev, Results: []BackendStatus{}}
 		for _, b := range dev.Backends {
-			ds.Results = append(ds.Results, testBackend(ctx, ffmpeg, dev, b, samples))
+			ds.Results = append(ds.Results, testBackend(ctx, ffmpeg, dev, b, samples, dir))
 		}
 		d.Devices = append(d.Devices, ds)
 	}
 	return d
 }
 
-// hardwareOf is how a device is used with a backend.
-func hardwareOf(dev Device, b Backend, decode map[string]bool) Hardware {
-	return Hardware{Backend: b, Device: dev.Node, Index: dev.Index, D3D11: dev.Node == "" && runtime.GOOS == "windows",
-		DeviceID: dev.ID, Name: dev.Name, Decode: decode}
+// hardwareOf is how a device is used with a backend, given what it can do.
+func hardwareOf(dev Device, r BackendStatus) Hardware {
+	h := Hardware{Backend: r.Backend, Device: dev.Node, Index: dev.Index, D3D11: dev.Node == "" && runtime.GOOS == "windows",
+		DeviceID: dev.ID, Name: dev.Name, Decode: r.Decode, ToneMap: r.ToneMap}
+	if r.Placebo {
+		h.VulkanDevice = dev.Vulkan
+	}
+	return h
 }
 
-func testBackend(ctx context.Context, ffmpeg string, dev Device, b Backend, samples map[string]string) BackendStatus {
+func testBackend(ctx context.Context, ffmpeg string, dev Device, b Backend, samples map[string]string, dir string) BackendStatus {
 	s := BackendStatus{Backend: b, Encodes: map[string]bool{}, Decode: map[string]bool{}}
-	hw := hardwareOf(dev, b, nil)
+	hw := hardwareOf(dev, s)
 	for _, codec := range []string{"h264", "hevc", "av1"} {
 		if encoderName(b, codec) == "" {
 			continue
@@ -138,6 +148,15 @@ func testBackend(ctx context.Context, ffmpeg string, dev Device, b Backend, samp
 	if file, ok := samples["hdr"]; ok && s.Decode["hevc10"] {
 		if args := toneMapTest(hw, file); args != nil && run(ctx, ffmpeg, args) == nil {
 			s.ToneMap = true
+		}
+	}
+	// Otherwise libplacebo on the device's Vulkan, tested with the very
+	// command a stream would run.
+	if file, ok := samples["hdr"]; ok && !s.ToneMap && dev.Vulkan != "" && (b == NVENC || b == AMF || b == VAAPI) {
+		try := hw
+		try.Decode, try.VulkanDevice = s.Decode, dev.Vulkan
+		if err := placeboTest(ctx, ffmpeg, try, file, dir); err == nil {
+			s.ToneMap, s.Placebo = true, true
 		}
 	}
 	hw.Decode = s.Decode
@@ -172,6 +191,11 @@ func run(ctx context.Context, ffmpeg string, args []string) error {
 // encoderName is the FFmpeg encoder of a codec on a backend.
 func encoderName(b Backend, codec string) string {
 	switch b {
+	case V4L2:
+		if codec == "av1" {
+			return ""
+		}
+		return codec + "_v4l2m2m"
 	case Software:
 		return map[string]string{"h264": "libx264", "hevc": "libx265", "av1": "libsvtav1"}[codec]
 	case VideoToolbox:
@@ -195,13 +219,13 @@ func uploadFilter(b Backend) string {
 	case AMF:
 		return "format=nv12"
 	}
-	return "format=yuv420p"
+	return "format=yuv420p" // software, VideoToolbox, V4L2
 }
 
 func encodeTest(hw Hardware, codec string) []string {
 	enc := encoderName(hw.Backend, codec)
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
-	a = append(a, hwInit(hw, false)...)
+	a = append(a, hwInit(hw, false, false)...)
 	a = append(a, "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=1")
 	return append(a, "-vf", uploadFilter(hw.Backend), "-c:v", enc, "-f", "null", "-")
 }
@@ -215,7 +239,7 @@ func speedTest(ctx context.Context, ffmpeg string, hw Hardware, sample string) (
 	}
 	decode := hw.Backend != Software && hw.Decode["h264"]
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
-	a = append(a, hwInit(hw, decode)...)
+	a = append(a, hwInit(hw, decode, false)...)
 	a = append(a, "-i", sample)
 	switch {
 	case hw.Backend == Software:
@@ -242,17 +266,25 @@ func speedTest(ctx context.Context, ffmpeg string, hw Hardware, sample string) (
 // FFmpeg silently falls back to software, which hwdownload rejects.
 func decodeTest(hw Hardware, file, codec string) []string {
 	tenBit := codec == "hevc10" || codec == "av1" // the AV1 sample is 10-bit
+	if hw.Backend == V4L2 {
+		// Its decoders give system-memory frames: the decoder failing is the test.
+		name := map[string]string{"hevc10": "hevc"}[codec]
+		if name == "" {
+			name = codec
+		}
+		return []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-c:v", name + "_v4l2m2m", "-i", file, "-f", "null", "-"}
+	}
 	if hw.Backend == VideoToolbox {
 		a := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-hwaccel", "videotoolbox"}
-		return append(append(a, hwDecoder(codec)...), "-i", file, "-f", "null", "-")
+		return append(append(a, hwDecoder(hw, &decision.Video{Codec: strings.TrimSuffix(codec, "10")})...), "-i", file, "-f", "null", "-")
 	}
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
-	a = append(a, hwInit(hw, true)...)
+	a = append(a, hwInit(hw, true, false)...)
 	f := "nv12"
 	if tenBit {
 		f = "p010le"
 	}
-	a = append(a, hwDecoder(codec)...)
+	a = append(a, hwDecoder(hw, &decision.Video{Codec: strings.TrimSuffix(codec, "10")})...)
 	return append(a, "-i", file, "-vf", "hwdownload,format="+f, "-f", "null", "-")
 }
 
@@ -269,7 +301,7 @@ func toneMapTest(hw Hardware, file string) []string {
 		return nil
 	}
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
-	a = append(a, hwInit(hw, true)...)
+	a = append(a, hwInit(hw, true, false)...)
 	return append(a, "-i", file, "-vf", vf, "-f", "null", "-")
 }
 
@@ -305,4 +337,23 @@ func makeSamples(ctx context.Context, ffmpeg, dir string) map[string]string {
 		}
 	}
 	return out
+}
+
+// placeboTest converts the HDR sample to SDR the way a stream would, with
+// libplacebo on the device's Vulkan: the whole command, so a driver or
+// interop that does not work leaves tone mapping on the processor.
+func placeboTest(ctx context.Context, ffmpeg string, hw Hardware, file, dir string) error {
+	out := filepath.Join(dir, "placebo-"+string(hw.Backend)+"-"+hw.VulkanDevice)
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		return err
+	}
+	defer os.RemoveAll(out)
+	src := decision.Source{Container: "mp4", Video: &decision.Video{Index: 0, Codec: "hevc", Width: 640, Height: 360, BitDepth: 10, HDR: "HDR10"}}
+	plan := decision.Plan{Method: decision.Transcode, Video: &decision.VideoOut{Codec: "h264", Width: 640, Height: 360, Bitrate: 2_000_000, ToneMap: true},
+		Audio: decision.AudioOut{Index: -1}}
+	args := Args(Job{Input: file, Plan: plan, Src: src, OutDir: out}, hw)
+	if !strings.Contains(strings.Join(args, " "), "libplacebo") {
+		return fmt.Errorf("libplacebo not used")
+	}
+	return run(ctx, ffmpeg, args)
 }

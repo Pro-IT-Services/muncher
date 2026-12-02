@@ -328,7 +328,7 @@ func (a *App) enterNormal(store db.Store) {
 	go sessions.Run(a.ctx)
 	pb := &playback.Service{
 		Store: store, Log: a.log, FFmpeg: ffmpegPath, FFprobe: ffprobePath, CacheDir: a.paths.CacheDir, HLS: sessions,
-		Subs:    &subtitle.Extractor{FFmpeg: ffmpegPath, CacheDir: a.paths.CacheDir},
+		Subs:    &subtitle.Extractor{FFmpeg: ffmpegPath, FFprobe: ffprobePath, CacheDir: a.paths.CacheDir},
 		Trick:   &trickplay.Generator{FFmpeg: ffmpegPath, CacheDir: a.paths.CacheDir, Store: store, Log: a.log},
 		Markers: &markers.Detector{FFmpeg: ffmpegPath, CacheDir: a.paths.CacheDir, Store: store, Log: a.log},
 	}

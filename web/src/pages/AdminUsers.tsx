@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Library, type RequestRules } from "../api";
-import { Alert, Backdrop, Field } from "../components";
+import { Alert, Backdrop, Field, ask } from "../components";
 import { count, relative, reasonName } from "../format";
 import { N_, t } from "../i18n";
 import { Link } from "../router";
@@ -165,7 +165,7 @@ function UserDialog(props: {
   }
 
   async function remove() {
-    if (!u || !confirm(t("Delete {name}? Their watch history and devices go with them. This cannot be undone.", { name: u.username }))) return;
+    if (!u || !(await ask(t("Delete {name}? Their watch history and devices go with them. This cannot be undone.", { name: u.username })))) return;
     try {
       await api.del(`/api/v1/admin/users/${u.id}`);
       props.onSaved();
@@ -195,7 +195,18 @@ function UserDialog(props: {
           <Field label={u ? t("New password") : t("Password")} hint={u ? t("Leave empty to keep it. Setting one signs them out everywhere.") : t("At least 10 characters")}>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required={!u} minLength={10} />
           </Field>
-          <Field label={t("Kind of account")}>
+          <Field
+            label={t("Kind of account")}
+            hint={
+              u?.role === "owner"
+                ? t("The owner stays the owner.")
+                : self
+                  ? t("You cannot change your own kind of account.")
+                  : lockedRole
+                    ? t("Only the owner changes an admin's account.")
+                    : undefined
+            }
+          >
             <select
               value={role}
               disabled={lockedRole}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Card, type Library } from "../api";
-import { Alert } from "../components";
+import { Alert, Needs, needs } from "../components";
 import { useLiveEvent } from "../events";
 import { Grid } from "../media";
 import { count } from "../format";
@@ -291,6 +291,7 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
         <button className="primary" disabled={busy || ids.length === 0 || nothing}>
           {t("Change {titles}", { titles: count(ids.length, "title") })}
         </button>
+        <Needs list={needs(ids.length === 0 && t("Select the titles to change."), nothing && t("Fill in genres or an age rating, or tick Unlock."))} />
       </div>
       <Alert>{error}</Alert>
       <Alert kind="ok">{note}</Alert>

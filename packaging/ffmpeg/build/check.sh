@@ -23,8 +23,9 @@ fail() { echo "check.sh: $*" >&2; exit 1; }
 # Only the system's own libraries.
 case $(uname -s) in
 Linux)
-	# libmvec is glibc's own vector maths library (x86-64).
-	bad=$(ldd "$ff" | grep -vE 'linux-vdso|ld-linux|lib(c|m|mvec|dl|pthread|rt)\.so' || true)
+	# libmvec is glibc's own vector maths library (x86-64); libgcc_s is GCC's
+	# runtime, which glibc itself needs (every glibc system has it).
+	bad=$(ldd "$ff" | grep -vE 'linux-vdso|ld-linux|lib(c|m|mvec|dl|pthread|rt|gcc_s)\.so' || true)
 	[ -z "$bad" ] || fail "linked to libraries a system may not have: $bad"
 	echo "glibc needed: $(objdump -T "$ff" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
 	;;
@@ -42,13 +43,17 @@ have() { # have LIST NAME…: every NAME is in "ffmpeg -LIST"
 }
 
 have encoders libx264 libx265 libsvtav1 libopus libmp3lame aac ac3 mjpeg png
-have decoders libdav1d h264 hevc
+have decoders libdav1d h264 hevc libzvbi_teletextdec
+
+# Inputs: Blu-ray folders and ISO images, HTTPS and SRT streams.
+protocols=$("$ff" -hide_banner -protocols 2>/dev/null)
+for p in bluray https srt file; do grep -qE "^ +$p\$" <<<"$protocols" || fail "protocol $p is missing"; done
 have filters zscale tonemap subtitles ass thumbnail scale
 have muxers chromaprint hls mp4 matroska
 case $(uname -s) in
 Linux)
-	have encoders h264_nvenc hevc_nvenc av1_nvenc h264_qsv hevc_qsv h264_vaapi hevc_vaapi
-	have filters scale_cuda hwupload_cuda scale_vaapi tonemap_vaapi vpp_qsv hwupload
+	have encoders h264_nvenc hevc_nvenc av1_nvenc h264_qsv hevc_qsv h264_vaapi hevc_vaapi h264_v4l2m2m
+	have filters scale_cuda hwupload_cuda scale_vaapi tonemap_vaapi vpp_qsv hwupload libplacebo hwmap
 	;;
 Darwin)
 	have encoders h264_videotoolbox hevc_videotoolbox

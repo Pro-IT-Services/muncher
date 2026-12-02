@@ -755,6 +755,11 @@ func (s *server) streamFile(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "stat media file", err)
 		return
 	}
+	if !st.Mode().IsRegular() {
+		// A Blu-ray folder: only ever converted, never sent as it is.
+		writeError(w, http.StatusNotFound, "not_found", "this title is only played converted")
+		return
+	}
 	if mt, ok := mimeTypes[f.Container]; ok {
 		w.Header().Set("Content-Type", mt)
 	} else {

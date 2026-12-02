@@ -15,6 +15,7 @@ import (
 	"muncher/internal/db"
 	"muncher/internal/domain"
 	"muncher/internal/library/naming"
+	"muncher/internal/probe"
 )
 
 // Templates name folders and files. {field} is replaced, {field:02} pads
@@ -424,7 +425,8 @@ func (p *planner) presentFiles(it *domain.Item) ([]*domain.Version, map[string][
 			return nil, nil, err
 		}
 		for _, f := range fs {
-			if f.MissingSince == nil && rootOf(p.roots, f.Path) != "" {
+			// Blu-ray folders stay as they are: their structure is the disc.
+			if f.MissingSince == nil && rootOf(p.roots, f.Path) != "" && !probe.IsDiscFolder(f.Path) {
 				files[v.ID] = append(files[v.ID], f)
 			}
 		}

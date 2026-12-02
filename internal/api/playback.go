@@ -105,6 +105,12 @@ func (s *server) startPlayback(w http.ResponseWriter, r *http.Request) {
 		sub := map[string]any{"id": start.Subtitle.ID, "mode": plan.Subtitle.Mode}
 		if plan.Subtitle.Mode == decision.SubVTT {
 			sub["url"] = "/api/v1/streams/" + start.Subtitle.ID + "/subtitle.vtt"
+			if subtitle.IsStyled(start.Subtitle.Codec) {
+				// Players that run libass draw it as made: signs, positions,
+				// animation and the file's own fonts.
+				sub["assUrl"] = "/api/v1/streams/" + start.Subtitle.ID + "/subtitle.ass"
+				sub["fontsUrl"] = "/api/v1/streams/" + start.Subtitle.ID + "/fonts"
+			}
 		}
 		out["subtitle"] = sub
 	}

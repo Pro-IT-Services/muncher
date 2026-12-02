@@ -5,12 +5,15 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ReactElement,
   type ReactNode,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { InfoIcon } from "@phosphor-icons/react";
 import wordmarkUrl from "./assets/wordmark.svg";
+import { t } from "./i18n";
 
 /** The dimmed layer behind a dialog. It is drawn at the page root, so no
  *  bar or page layer can sit on top of it; Escape or a click outside the
@@ -37,6 +40,52 @@ export function Backdrop({ onClose, children }: { onClose: () => void; children:
       {children}
     </div>,
     document.body,
+  );
+}
+
+type Question = { text: string; resolve: (yes: boolean) => void };
+let showQuestion: ((q: Question) => void) | null = null;
+
+/** Asks the viewer to confirm something, in the app's own dialog. The
+ *  browser's confirm() is not used: embedded views and browsers that were
+ *  told to stop showing dialogs answer it "no" at once, without asking. */
+export function ask(text: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (showQuestion) showQuestion({ text, resolve });
+    else resolve(window.confirm(text));
+  });
+}
+
+/** Shows the questions ask() puts, one at a time. Drawn once, in the shell. */
+export function AskHost() {
+  const [queue, setQueue] = useState<Question[]>([]);
+  useEffect(() => {
+    showQuestion = (q) => setQueue((list) => [...list, q]);
+    return () => {
+      showQuestion = null;
+    };
+  }, []);
+  const q = queue[0];
+  if (!q) return null;
+  const answer = (yes: boolean) => {
+    q.resolve(yes);
+    setQueue((list) => list.slice(1));
+  };
+  return (
+    <Backdrop onClose={() => answer(false)}>
+      <div className="card modal ask" role="alertdialog" aria-modal="true" aria-label={q.text}>
+        <p>{q.text}</p>
+        <div className="actions">
+          <span className="spacer" />
+          <button type="button" onClick={() => answer(false)}>
+            {t("Cancel")}
+          </button>
+          <button type="button" className="primary" autoFocus onClick={() => answer(true)}>
+            {t("Yes")}
+          </button>
+        </div>
+      </div>
+    </Backdrop>
   );
 }
 
@@ -92,6 +141,24 @@ export function Field(props: { label: string; hint?: ReactNode; children: ReactE
       )}
     </div>
   );
+}
+
+/** What is still missing before an action can be done: say it next to the
+ *  button that waits for it, instead of a button that silently does nothing.
+ *  Build the list with needs(); disable the button while it is not empty. */
+export function Needs({ list }: { list: string[] }) {
+  if (list.length === 0) return null;
+  return (
+    <p className="needs" role="status">
+      <InfoIcon aria-hidden />
+      {list.join(" ")}
+    </p>
+  );
+}
+
+/** The reasons that apply, in order (false for those that do not). */
+export function needs(...reasons: (string | false | null | undefined)[]): string[] {
+  return reasons.filter((r): r is string => !!r);
 }
 
 export function Alert({ kind = "error", children }: { kind?: "error" | "ok" | "info"; children: ReactNode }) {

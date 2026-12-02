@@ -7,7 +7,7 @@ import {
   type ItemImage,
   type MatchCandidate,
 } from "../api";
-import { Alert, Backdrop, Field } from "../components";
+import { Alert, Backdrop, Field, ask } from "../components";
 import { N_, t } from "../i18n";
 import { displayTitle } from "../media";
 
@@ -216,7 +216,7 @@ export function MatchDialog(props: { item: ItemDetail; onClose: () => void; onMa
   }
 
   async function unmatch() {
-    if (!confirm(t("Remove the match? {title} goes back to what its file names and NFO files say.", { title: displayTitle(item.title) }))) return;
+    if (!(await ask(t("Remove the match? {title} goes back to what its file names and NFO files say.", { title: displayTitle(item.title) })))) return;
     setBusy("unmatch");
     try {
       const r = await api.del<{ id: string }>(`/api/v1/admin/items/${item.id}/match`);
