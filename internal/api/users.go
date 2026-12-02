@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -457,6 +458,25 @@ func (s *server) updateMe(w http.ResponseWriter, r *http.Request) {
 // setUserLanguage stores a user's language. When that brings a language
 // the server does not keep metadata in yet, every library's details are
 // fetched again, now in that language too.
+// languageRefreshed remembers when a new language last queued a refresh of
+// every library, so a user switching languages back and forth cannot keep
+// the server refetching everything: one such refresh per language a day
+// (the weekly refresh catches anything missed).
+var languageRefreshed = struct {
+	sync.Mutex
+	at map[string]time.Time
+}{at: map[string]time.Time{}}
+
+func languageRefreshDue(code string) bool {
+	languageRefreshed.Lock()
+	defer languageRefreshed.Unlock()
+	if t, ok := languageRefreshed.at[code]; ok && time.Since(t) < 24*time.Hour {
+		return false
+	}
+	languageRefreshed.at[code] = time.Now()
+	return true
+}
+
 func (s *server) setUserLanguage(ctx context.Context, u *domain.User, code string) {
 	server := s.serverLanguage(ctx)
 	before, _ := s.Store.Users().Languages(ctx)
@@ -469,7 +489,7 @@ func (s *server) setUserLanguage(ctx context.Context, u *domain.User, code strin
 		had[l] = true
 	}
 	for _, l := range lang.Wanted(server, append(before, code)) {
-		if had[l] {
+		if had[l] || !languageRefreshDue(l) {
 			continue
 		}
 		libs, err := s.Store.Libraries().List(ctx)
