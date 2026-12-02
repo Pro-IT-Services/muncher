@@ -17,8 +17,11 @@ import (
 const min4K = 1600
 
 // inLibrary finds an available catalogue item for a request: for a 4K movie
-// request, only a copy that is 4K counts.
-func (s *Service) inLibrary(ctx context.Context, r *domain.Request) (string, bool, error) {
+// request, only a copy that is 4K counts. With a viewer, only items that
+// person may see count: titles in libraries they cannot open, or above
+// their age limit, are not there for them (and their existence is not
+// revealed).
+func (s *Service) inLibrary(ctx context.Context, r *domain.Request, viewerID string) (string, bool, error) {
 	kind := domain.ItemMovie
 	if r.MediaType == domain.MediaShow {
 		kind = domain.ItemShow
@@ -33,6 +36,15 @@ func (s *Service) inLibrary(ctx context.Context, r *domain.Request) (string, boo
 		}
 		if kind == domain.ItemMovie && r.Is4K && m.MaxHeight < min4K {
 			continue
+		}
+		if viewerID != "" {
+			vis, err := s.Store.Items().Visible(ctx, viewerID, m.ItemID)
+			if err != nil {
+				return "", false, err
+			}
+			if !vis {
+				continue
+			}
 		}
 		return m.ItemID, true, nil
 	}
@@ -106,7 +118,7 @@ func seasonState(have, aired int) string {
 // the library, so they are not asked for again.
 func (s *Service) seasonsHere(ctx context.Context, r *domain.Request) (map[int]bool, error) {
 	out := map[int]bool{}
-	item, ok, err := s.inLibrary(ctx, r)
+	item, ok, err := s.inLibrary(ctx, r, r.RequestedBy)
 	if err != nil || !ok {
 		return out, err
 	}
@@ -162,17 +174,13 @@ func (s *Service) checkOne(ctx context.Context, r *domain.Request, cache airedCa
 	if !domain.RequestOpen(r.Status) {
 		return false, nil
 	}
-	item, ok, err := s.inLibrary(ctx, r)
+	// Here for the requester: a copy they cannot see does not fulfil it.
+	item, ok, err := s.inLibrary(ctx, r, r.RequestedBy)
 	if err != nil || !ok {
 		return false, err
 	}
 	now := db.Now()
-	link := "/requests"
-	if r.RequestedBy != "" {
-		if vis, err := s.Store.Items().Visible(ctx, r.RequestedBy, item); err == nil && vis {
-			link = "/item/" + item
-		}
-	}
+	link := "/item/" + item
 	if r.MediaType == domain.MediaMovie {
 		if err := s.Store.Requests().SetStatus(ctx, r.ID, domain.RequestAvailable, item, &now); err != nil {
 			return false, err

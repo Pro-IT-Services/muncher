@@ -180,7 +180,7 @@ func (s *Service) Create(ctx context.Context, u *domain.User, in CreateInput) (*
 			return nil, s.tmdbErr(err)
 		}
 		fillFromMeta(r, m)
-		if item, _, err := s.inLibrary(ctx, r); err != nil {
+		if item, _, err := s.inLibrary(ctx, r, u.ID); err != nil {
 			return nil, err
 		} else if item != "" {
 			return nil, ErrAvailable
