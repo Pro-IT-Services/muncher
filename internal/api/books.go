@@ -31,7 +31,9 @@ import (
 // timeline over their parts, reading progress, and the reader. The reader
 // shows an EPUB's pages in a sandboxed frame (no scripts) and a comic's
 // pages as images; their addresses carry a signed token, because pages in
-// a sandboxed frame are fetched without the session cookie.
+// a sandboxed frame are fetched without the session cookie. A token opens
+// one file, for a few hours, and only while the session that opened it is
+// still signed in.
 
 // ── browsing ─────────────────────────────────────────────────────────────
 
@@ -264,12 +266,32 @@ var readKey = func() []byte {
 	return b
 }()
 
-const readLifetime = 12 * time.Hour
+const readLifetime = 4 * time.Hour
 
 type readClaims struct {
 	User    string `json:"u"`
+	Session string `json:"s"` // the sign-in that opened the book
 	File    string `json:"f"`
 	Expires int64  `json:"e"`
+}
+
+// readSessionLive reports whether the reader's user and sign-in still work.
+func (s *server) readSessionLive(ctx context.Context, c readClaims) bool {
+	u, err := s.Store.Users().Get(ctx, c.User)
+	if err != nil || u.Disabled || c.Session == "" {
+		return false
+	}
+	tokens, err := s.Store.Tokens().ListByUser(ctx, u.ID)
+	if err != nil {
+		return false
+	}
+	now := time.Now()
+	for _, t := range tokens {
+		if t.ID == c.Session {
+			return t.Usable(now)
+		}
+	}
+	return false
 }
 
 func signRead(c readClaims) string {
@@ -317,8 +339,13 @@ func (s *server) openRead(w http.ResponseWriter, r *http.Request) {
 		s.libraryError(w, "get item", err)
 		return
 	}
-	user := principal(r).User.ID
-	tok := signRead(readClaims{User: user, File: f.ID, Expires: time.Now().Add(readLifetime).Unix()})
+	p := principal(r)
+	user := p.User.ID
+	session := ""
+	if p.Token != nil {
+		session = p.Token.ID
+	}
+	tok := signRead(readClaims{User: user, Session: session, File: f.ID, Expires: time.Now().Add(readLifetime).Unix()})
 	out := map[string]any{"itemId": it.ID, "title": it.Title, "base": "/api/v1/read/" + tok + "/", "format": books.Format(path),
 		"locator": nil, "finished": false}
 	if ud, err := s.Store.UserData().Get(ctx, user, it.ID); err == nil {
@@ -386,11 +413,13 @@ var headEndRE = regexp.MustCompile(`(?i)</head>`)
 func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	c, ok := verifyRead(r.PathValue("token"))
-	if !ok {
+	if !ok || !s.readSessionLive(ctx, c) {
 		writeError(w, http.StatusNotFound, "not_found", "this reading address has expired; open the book again")
 		return
 	}
-	f, err := s.Store.Media().GetFile(ctx, c.File)
+	// The file must still be in the catalogue, present, inside its library
+	// (symlinks resolved), and something the user may see.
+	realPath, f, err := s.safeFile(r, c.File)
 	if err == nil {
 		var v *domain.Version
 		if v, err = s.Store.Media().GetVersion(ctx, f.VersionID); err == nil {
@@ -400,7 +429,7 @@ func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err != nil || f.MissingSince != nil {
+	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "book not available")
 		return
 	}
@@ -415,7 +444,7 @@ func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "no such page")
 			return
 		}
-		fh, err := os.Open(f.Path)
+		fh, err := os.Open(realPath)
 		if err != nil {
 			writeError(w, http.StatusNotFound, "not_found", "book not available")
 			return
@@ -442,7 +471,7 @@ func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(readerCSS(r.URL.Query().Get("theme"), max(60, min(size, 250)))))
 		return
 	}
-	zr, err := zip.OpenReader(f.Path)
+	zr, err := zip.OpenReader(realPath)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "book not available")
 		return

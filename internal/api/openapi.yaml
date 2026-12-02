@@ -2594,7 +2594,7 @@ paths:
 
   /api/v1/files/{id}/read:
     post:
-      summary: Open a book file for reading - its pages' address (valid 12 hours), chapters or page count, and where the user was
+      summary: Open a book file for reading - its pages' address (valid 4 hours, while this sign-in lasts), chapters or page count, and where the user was
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
@@ -2619,7 +2619,7 @@ paths:
 
   /api/v1/read/{token}/{rest...}:
     get:
-      summary: A page of a book being read (no sign-in; the token opens one file for its reader, for 12 hours)
+      summary: A page of a book being read (no cookie; the token opens one file for its reader, for 4 hours, while the sign-in that opened it lasts)
       security: []
       parameters:
         - { name: token, in: path, required: true, schema: { type: string } }
