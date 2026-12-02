@@ -12,7 +12,7 @@ import (
 // Mark says what the server already knows about a TMDb title, from one
 // user's point of view.
 type Mark struct {
-	// ItemID is the library item, when the user may see it.
+	// ItemID is the library item. Only items the user may see count.
 	ItemID string `json:"itemId,omitempty"`
 	// Library is "available", "partial" (some seasons) or "" (not here).
 	Library string `json:"library,omitempty"`
@@ -39,15 +39,12 @@ type Page struct {
 func (s *Service) mark(ctx context.Context, u *domain.User, mediaType string, tmdbID int) (Mark, error) {
 	var m Mark
 	r := &domain.Request{MediaType: mediaType, TmdbID: tmdbID}
-	item, ok, err := s.inLibrary(ctx, r)
+	item, ok, err := s.inLibrary(ctx, r, u.ID)
 	if err != nil {
 		return m, err
 	}
 	if ok {
-		m.Library = domain.RequestAvailable
-		if vis, err := s.Store.Items().Visible(ctx, u.ID, item); err == nil && vis {
-			m.ItemID = item
-		}
+		m.Library, m.ItemID = domain.RequestAvailable, item
 	}
 	reqs, err := s.Store.Requests().List(ctx, domain.RequestFilter{MediaType: mediaType, TmdbID: tmdbID, Limit: 50})
 	if err != nil {
@@ -207,7 +204,7 @@ func (s *Service) Title(ctx context.Context, u *domain.User, mediaType string, t
 	}
 	if mediaType == domain.MediaShow {
 		here := map[int]int{}
-		if item, ok, err := s.inLibrary(ctx, &domain.Request{MediaType: mediaType, TmdbID: tmdbID}); err != nil {
+		if item, ok, err := s.inLibrary(ctx, &domain.Request{MediaType: mediaType, TmdbID: tmdbID}, u.ID); err != nil {
 			return nil, err
 		} else if ok {
 			if here, err = s.episodesHere(ctx, item); err != nil {

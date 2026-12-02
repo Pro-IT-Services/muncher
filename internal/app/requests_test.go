@@ -176,6 +176,10 @@ func TestRequestsAPI(t *testing.T) {
 		t.Fatalf("target: %v", rt)
 	}
 	owner.do("POST", "/api/v1/admin/request-targets/test", map[string]any{"id": rt["id"], "kind": "radarr", "name": "Radarr", "baseUrl": radarr.URL}, 200)
+	// The stored key never goes to another address.
+	owner.do("POST", "/api/v1/admin/request-targets/test", map[string]any{"id": rt["id"], "kind": "radarr", "name": "Radarr", "baseUrl": sonarr.URL}, 422)
+	owner.do("PUT", "/api/v1/admin/request-targets/"+rt["id"].(string), map[string]any{"kind": "radarr", "name": "Radarr", "baseUrl": sonarr.URL,
+		"isDefault": true}, 422)
 	owner.do("POST", "/api/v1/admin/request-targets", map[string]any{"kind": "sonarr", "name": "Sonarr", "baseUrl": sonarr.URL,
 		"apiKey": "sk", "isDefault": true, "options": map[string]any{"qualityProfileId": 1, "rootFolder": "/data/tv"}}, 201)
 	owner.do("POST", "/api/v1/admin/request-targets", map[string]any{"kind": "radarr", "name": "x", "baseUrl": "ftp://nope", "apiKey": "k"}, 422)
@@ -351,6 +355,20 @@ func TestRequestsAPI(t *testing.T) {
 		t.Fatalf("resolved issues: %v", issues)
 	}
 	owner.do("DELETE", "/api/v1/admin/issues/"+iid, nil, 204)
+
+	// Someone who cannot see the Movies library is not told Alien is there,
+	// and may ask for it.
+	owner.do("POST", "/api/v1/admin/users", map[string]any{"username": "bob", "password": "bobs long passphrase",
+		"allLibraries": false, "libraryIds": []string{}}, 201)
+	bob := signIn(t, owner, "bob", "bobs long passphrase")
+	for _, r := range bob.do("GET", "/api/v1/discover/trending", nil, 200)["results"].([]any) {
+		if m := r.(map[string]any); m["title"] == "Alien" && (m["library"] != nil || m["itemId"] != nil) {
+			t.Fatalf("a hidden title is shown as in the library: %v", m)
+		}
+	}
+	if bobs := bob.do("POST", "/api/v1/requests", map[string]any{"mediaType": "movie", "tmdbId": 348}, 201); bobs["status"] != "pending" {
+		t.Fatalf("bob's request: %v", bobs)
+	}
 
 	// The kid may be allowed to request after all.
 	owner.do("PUT", "/api/v1/admin/users/"+kidID+"/request-rules", map[string]any{"canRequest": true}, 200)

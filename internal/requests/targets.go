@@ -66,6 +66,7 @@ func (s *Service) SaveTarget(ctx context.Context, id string, in TargetInput) (*d
 		return nil, err
 	}
 	t := &domain.FulfilTarget{Kind: in.Kind, Enabled: true}
+	oldURL := ""
 	if id != "" {
 		cur, err := s.Store.Requests().GetTarget(ctx, id)
 		if err != nil {
@@ -74,11 +75,15 @@ func (s *Service) SaveTarget(ctx context.Context, id string, in TargetInput) (*d
 		if cur.Kind != in.Kind {
 			return nil, fmt.Errorf("%w: the kind of a target cannot change", ErrBadInput)
 		}
-		t = cur
+		t, oldURL = cur, cur.BaseURL
 	}
 	t.Name, t.BaseURL, t.Is4K, t.IsDefault = in.Name, in.BaseURL, in.Is4K, in.IsDefault
 	if in.Enabled != nil {
 		t.Enabled = *in.Enabled
+	}
+	if in.Secret == nil && id != "" && in.BaseURL != oldURL && t.SecretEnc != "" && t.Kind != domain.TargetWebhook {
+		// The stored key goes only to the address it was entered for.
+		return nil, fmt.Errorf("%w: enter the API key again when changing the address", ErrBadInput)
 	}
 	if in.Secret != nil {
 		enc := ""
@@ -131,6 +136,11 @@ func (s *Service) TestTarget(ctx context.Context, id string, in TargetInput) (*f
 		t, err := s.Store.Requests().GetTarget(ctx, id)
 		if err != nil {
 			return nil, err
+		}
+		// A stored secret is only ever sent to the address it was entered
+		// for, so testing cannot hand it to another server.
+		if t.BaseURL != in.BaseURL || t.Kind != in.Kind {
+			return nil, fmt.Errorf("%w: enter the key again to test a different address", ErrBadInput)
 		}
 		cfg, _, err := s.TargetConfig(t)
 		if err != nil {
