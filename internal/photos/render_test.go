@@ -81,6 +81,27 @@ func TestPictures(t *testing.T) {
 		t.Fatalf("short clip: %v", err)
 	}
 
+	// A real RAW file (sensor data, no preview): only LibRaw can show it,
+	// at half size for thumbnails.
+	dng := filepath.Join(dir, "sensor.dng")
+	testmedia.MakeDNG(t, dng, 128, 96)
+	if r.DcrawEmu != "" {
+		if pic, err = r.Picture(ctx, Source{FileID: "f", Path: dng, ContentHash: "h6", Format: "raw"}, Thumb); err != nil {
+			t.Fatalf("developing a DNG: %v", err)
+		}
+		if w, h := size(t, pic); w != 64 || h != 48 {
+			t.Fatalf("developed thumb: %dx%d", w, h)
+		}
+		if pic, err = r.Picture(ctx, Source{FileID: "f", Path: dng, ContentHash: "h6", Format: "raw"}, View); err != nil {
+			t.Fatal(err)
+		}
+		if w, h := size(t, pic); w < 120 || h < 90 {
+			t.Fatalf("developed view: %dx%d", w, h)
+		}
+	} else if _, err = r.Picture(ctx, Source{FileID: "f", Path: dng, ContentHash: "h6", Format: "raw"}, Thumb); err == nil {
+		t.Fatal("a RAW file without a preview was shown without LibRaw")
+	}
+
 	// HEIC, where heif-enc can make one.
 	heic := filepath.Join(dir, "x.heic")
 	testmedia.MakeHEIC(t, heic, testmedia.PhotoOptions{Width: 640, Height: 480})
@@ -89,5 +110,23 @@ func TestPictures(t *testing.T) {
 	}
 	if w, h := size(t, pic); w != 480 || h != 360 {
 		t.Fatalf("heic: %dx%d", w, h)
+	}
+
+	// As iPhones store them: a grid of tiles. With libheif and with FFmpeg
+	// alone, the whole picture comes out, not one tile.
+	tiled := filepath.Join(dir, "tiled.heic")
+	testmedia.MakeHEIC(t, tiled, testmedia.PhotoOptions{Width: 1000, Height: 750, Tiles: 256})
+	if info, err := ReadInfo(tiled); err != nil || info.Width != 1000 || info.Height != 750 {
+		t.Fatalf("tiled heic info: %+v %v", info, err)
+	}
+	for _, heifDec := range []string{r.HeifDec, ""} {
+		rr := &Renderer{FFmpeg: ff, FFprobe: r.FFprobe, HeifDec: heifDec, CacheDir: filepath.Join(dir, "cache-"+filepath.Base(heifDec)), slots: make(chan struct{}, 1)}
+		pic, err := rr.Picture(ctx, Source{FileID: "g", Path: tiled, ContentHash: "h7", Format: "heic"}, Thumb)
+		if err != nil {
+			t.Fatalf("tiled heic (heif-dec %q): %v", heifDec, err)
+		}
+		if w, h := size(t, pic); w != 480 || h != 360 {
+			t.Fatalf("tiled heic (heif-dec %q): %dx%d", heifDec, w, h)
+		}
 	}
 }

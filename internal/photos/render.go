@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -42,6 +43,7 @@ type Source struct {
 // Renderer makes and caches pictures for browsers.
 type Renderer struct {
 	FFmpeg   string // required
+	FFprobe  string // reads how a HEIC's tiles fit together; found next to FFmpeg
 	DcrawEmu string // LibRaw's dcraw_emu: decodes camera RAW files; optional
 	HeifDec  string // libheif's heif-dec: decodes HEIC; optional (FFmpeg reads most)
 	CacheDir string
@@ -55,6 +57,11 @@ var ErrNoFFmpeg = errors.New("making pictures needs FFmpeg")
 // NewRenderer looks for the optional decoders next to FFmpeg's on the path.
 func NewRenderer(ffmpeg, cacheDir string) *Renderer {
 	r := &Renderer{FFmpeg: ffmpeg, CacheDir: cacheDir, slots: make(chan struct{}, 4)}
+	if p := filepath.Join(filepath.Dir(ffmpeg), "ffprobe"+filepath.Ext(ffmpeg)); nonEmpty(p) {
+		r.FFprobe = p
+	} else if p, err := exec.LookPath("ffprobe"); err == nil {
+		r.FFprobe = p
+	}
 	if p, err := exec.LookPath("dcraw_emu"); err == nil {
 		r.DcrawEmu = p
 	}
@@ -131,18 +138,24 @@ func (r *Renderer) make(ctx context.Context, src Source, px int, final string) e
 	defer os.RemoveAll(work)
 	input, orient, autorotate := src.Path, src.Orientation, false
 	var pre []string
+	grid := ""
 	switch src.Format {
 	case "video":
 		// A frame a second in (the very first is often black).
 		pre, autorotate = []string{"-ss", "1"}, true
 		orient = 0
 	case "heic", "avif":
-		orient, autorotate = 0, true // the decoders turn it the right way up
+		decoded := false
 		if r.HeifDec != "" && src.Format == "heic" {
 			out := filepath.Join(work, "decoded.png")
 			if err := run(ctx, r.HeifDec, src.Path, out); err == nil {
-				input = out
+				input, orient, decoded = out, 0, true // libheif turns it the right way up
 			}
+		}
+		if !decoded {
+			// FFmpeg alone: phones store the picture as a grid of tiles,
+			// joined here; it is turned upright once, as a whole.
+			grid = r.tileGrid(ctx, src.Path)
 		}
 	case "raw":
 		if tif := r.decodeRAW(ctx, src.Path, px <= 480, work); tif != "" {
@@ -159,6 +172,9 @@ func (r *Renderer) make(ctx context.Context, src Source, px int, final string) e
 		}
 	}
 	filters := []string{}
+	if grid != "" {
+		filters = append(filters, grid)
+	}
 	if f := orientFilter(orient); f != "" {
 		filters = append(filters, f)
 	}
@@ -172,7 +188,13 @@ func (r *Renderer) make(ctx context.Context, src Source, px int, final string) e
 	}
 	args = append(args, pre...)
 	// "file:" keeps a path that looks like an option or a protocol a path.
-	args = append(args, "-i", "file:"+input, "-frames:v", "1", "-vf", strings.Join(filters, ","), "-q:v", "3", "-f", "image2", "-c:v", "mjpeg", tmp)
+	args = append(args, "-i", "file:"+input)
+	if grid != "" {
+		args = append(args, "-filter_complex", strings.Join(filters, ",")+"[out]", "-map", "[out]")
+	} else {
+		args = append(args, "-vf", strings.Join(filters, ","))
+	}
+	args = append(args, "-frames:v", "1", "-update", "1", "-q:v", "3", "-f", "image2", "-c:v", "mjpeg", tmp)
 	if err := run(ctx, r.FFmpeg, args...); err != nil || !nonEmpty(tmp) {
 		if src.Format != "video" {
 			return fmt.Errorf("making a picture of %s: %w", filepath.Base(src.Path), err)
@@ -188,6 +210,58 @@ func (r *Renderer) make(ctx context.Context, src Source, px int, final string) e
 		return err
 	}
 	return os.Rename(tmp, final)
+}
+
+// tileGrid describes how to join a HEIF picture's tiles with FFmpeg: the
+// tiles stacked at their places and cropped to the picture ("" when the
+// picture is not tiled, or FFprobe cannot tell).
+func (r *Renderer) tileGrid(ctx context.Context, file string) string {
+	if r.FFprobe == "" {
+		return ""
+	}
+	cmd := exec.CommandContext(ctx, r.FFprobe, "-v", "error", "-show_stream_groups", "-of", "json", "file:"+file)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	var probe struct {
+		Groups []struct {
+			Type       string `json:"type"`
+			Components []struct {
+				Width, Height int
+				HOff          int `json:"horizontal_offset"`
+				VOff          int `json:"vertical_offset"`
+				Tiles         []struct {
+					Stream int `json:"stream_index"`
+					X      int `json:"tile_horizontal_offset"`
+					Y      int `json:"tile_vertical_offset"`
+				} `json:"subcomponents"`
+			} `json:"components"`
+		} `json:"stream_groups"`
+	}
+	if json.Unmarshal(out, &probe) != nil {
+		return ""
+	}
+	for _, g := range probe.Groups {
+		if g.Type != "Tile Grid" || len(g.Components) == 0 {
+			continue
+		}
+		c := g.Components[0]
+		if len(c.Tiles) < 2 || len(c.Tiles) > 1024 || c.Width <= 0 || c.Height <= 0 {
+			return ""
+		}
+		var ins, layout strings.Builder
+		for i, t := range c.Tiles {
+			fmt.Fprintf(&ins, "[0:%d]", t.Stream)
+			if i > 0 {
+				layout.WriteByte('|')
+			}
+			fmt.Fprintf(&layout, "%d_%d", t.X, t.Y)
+		}
+		return fmt.Sprintf("%sxstack=inputs=%d:layout=%s:fill=black,crop=%d:%d:%d:%d", ins.String(), len(c.Tiles), layout.String(),
+			c.Width, c.Height, c.HOff, c.VOff)
+	}
+	return ""
 }
 
 // decodeRAW develops a camera RAW file with LibRaw into a TIFF ("" when

@@ -535,6 +535,7 @@ func readBMFF(d []byte, info *Info) {
 	}
 	mb := boxes(d, meta.start+4, meta.end) // full box: version and flags first
 	exifID := -1
+	heifRot, heifMir := -1, -1
 	if iinf := find(mb, "iinf"); iinf != nil && iinf.start+6 <= iinf.end {
 		skip := 6 // version and flags, then a 16-bit entry count (32-bit from version 1)
 		if d[iinf.start] != 0 {
@@ -562,17 +563,31 @@ func readBMFF(d []byte, info *Info) {
 	}
 	if iprp := find(mb, "iprp"); iprp != nil {
 		if ipco := find(boxes(d, iprp.start, iprp.end), "ipco"); ipco != nil {
-			// The largest image spatial extent is the picture's size.
+			// The largest image spatial extent is the picture's size; irot
+			// (and imir) say how it is turned.
+			rot, mir := -1, -1
 			for _, p := range boxes(d, ipco.start, ipco.end) {
-				if p.typ == "ispe" && p.start+12 <= p.end {
+				switch {
+				case p.typ == "ispe" && p.start+12 <= p.end:
 					w, h := int(binary.BigEndian.Uint32(d[p.start+4:])), int(binary.BigEndian.Uint32(d[p.start+8:]))
 					if w*h > info.Width*info.Height {
 						info.Width, info.Height = w, h
 					}
+				case p.typ == "irot" && p.start < p.end:
+					rot = int(d[p.start] & 3)
+				case p.typ == "imir" && p.start < p.end:
+					mir = int(d[p.start] & 1)
 				}
 			}
+			heifRot, heifMir = rot, mir
 		}
 	}
+	defer func() {
+		// The HEIF properties are what turn the picture; EXIF only repeats it.
+		if o := heifOrientation(heifRot, heifMir); o > 0 {
+			info.Orientation = o
+		}
+	}()
 	if exifID < 0 {
 		return
 	}
@@ -594,6 +609,27 @@ func readBMFF(d []byte, info *Info) {
 	if w > 0 {
 		info.Width, info.Height = w, h
 	}
+}
+
+// heifOrientation turns HEIF's irot (quarter turns anticlockwise) and
+// imir (0: top to bottom, 1: left to right) into an EXIF orientation; 0
+// when neither is there.
+func heifOrientation(rot, mir int) int {
+	if rot < 0 && mir < 0 {
+		return 0
+	}
+	if rot < 0 {
+		rot = 0
+	}
+	// HEIF applies the turn, then the mirror.
+	plain := [4]int{1, 8, 3, 6}
+	switch mir {
+	case 1: // left to right
+		return [4]int{2, 5, 4, 7}[rot]
+	case 0: // top to bottom
+		return [4]int{4, 7, 2, 5}[rot]
+	}
+	return plain[rot]
 }
 
 // ilocExtent finds the first extent of an item in an iloc box.

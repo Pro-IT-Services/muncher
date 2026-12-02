@@ -168,6 +168,7 @@ func TestPhotos(t *testing.T) {
 		"allLibraries": false, "libraryIds": []string{}}, 201)
 	bob := signIn(t, owner, "bob", "bobs long passphrase")
 	bob.do("GET", "/api/v1/photos/"+img2+"/thumb", nil, 404)
+	bob.do("GET", "/api/v1/items/"+img1["id"].(string)+"/photo", nil, 404) // no camera, place or albums either
 	bob.do("GET", "/api/v1/libraries/"+lib+"/photos", nil, 404)
 
 	// Apps made for Jellyfin: a home videos view, albums, photos and their pictures.
