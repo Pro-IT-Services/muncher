@@ -31,27 +31,71 @@ const ReasonKeyframes = "keyframes_unavailable"
 // Settings are the admin's playback preferences.
 type Settings struct {
 	// HWAccel is "auto", "none" or a backend name.
-	HWAccel       string `json:"hwaccel"`
-	Device        string `json:"device"` // VA-API / Quick Sync render node
+	HWAccel string `json:"hwaccel"`
+	// Device was the one render node used before devices were found by
+	// themselves; it is no longer used.
+	Device        string `json:"device,omitempty"`
 	MaxTranscodes int    `json:"maxTranscodes"`
 	Trickplay     bool   `json:"trickplay"`
 	Markers       bool   `json:"markers"`
+	// Devices is the admin's order of the graphics devices, with the ones
+	// switched off and their stream limits. Devices not listed follow in
+	// the automatic order (cards first, then built-in graphics, fastest
+	// first).
+	Devices []DeviceSetting `json:"devices"`
+}
+
+// DeviceSetting is how one graphics device is used.
+type DeviceSetting struct {
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+	// MaxStreams is the most streams it converts at once; 0 is no limit.
+	// When it is full, the next device takes new streams.
+	MaxStreams int `json:"maxStreams"`
+}
+
+// Policy is the settings as the transcode package uses them.
+func (s Settings) Policy() transcode.Policy {
+	p := transcode.Policy{Backend: s.HWAccel, Off: map[string]bool{}, Limit: map[string]int{}}
+	for _, d := range s.Devices {
+		p.Order = append(p.Order, d.ID)
+		if !d.Enabled {
+			p.Off[d.ID] = true
+		}
+		if d.MaxStreams > 0 {
+			p.Limit[d.ID] = d.MaxStreams
+		}
+	}
+	return p
 }
 
 // DefaultSettings are used until an admin changes them.
-var DefaultSettings = Settings{HWAccel: "auto", Device: "/dev/dri/renderD128", MaxTranscodes: 3, Trickplay: true, Markers: true}
+var DefaultSettings = Settings{HWAccel: "auto", MaxTranscodes: 3, Trickplay: true, Markers: true, Devices: []DeviceSetting{}}
 
 const settingsKey = "playback.settings"
 
 // Validate checks settings from an admin.
 func (s Settings) Validate() error {
 	switch transcode.Backend(s.HWAccel) {
-	case "auto", "none", transcode.NVENC, transcode.QSV, transcode.VAAPI, transcode.VideoToolbox:
+	case "auto", "none", transcode.NVENC, transcode.QSV, transcode.VAAPI, transcode.VideoToolbox, transcode.AMF:
 	default:
 		return fmt.Errorf("unknown hardware acceleration %q", s.HWAccel)
 	}
 	if s.Device != "" && (!strings.HasPrefix(s.Device, "/dev/dri/") || strings.Contains(s.Device, "..")) {
 		return errors.New("the device must be a /dev/dri render node")
+	}
+	if len(s.Devices) > 32 {
+		return errors.New("at most 32 devices")
+	}
+	seen := map[string]bool{}
+	for _, d := range s.Devices {
+		if d.ID == "" || len(d.ID) > 100 || seen[d.ID] {
+			return errors.New("each device needs its own id")
+		}
+		seen[d.ID] = true
+		if d.MaxStreams < 0 || d.MaxStreams > 64 {
+			return errors.New("a device's simultaneous streams must be 0 (no limit) to 64")
+		}
 	}
 	if s.MaxTranscodes < 0 || s.MaxTranscodes > 64 {
 		return errors.New("simultaneous transcodes must be 0 (no limit) to 64")
@@ -85,6 +129,7 @@ func (s *Service) LoadSettings(ctx context.Context) (Settings, error) {
 	}
 	s.mu.Unlock()
 	st := DefaultSettings
+	st.Devices = []DeviceSetting{}
 	raw, err := s.Store.Settings().Get(ctx, settingsKey)
 	switch {
 	case errors.Is(err, db.ErrNotFound):
@@ -107,6 +152,9 @@ func (s *Service) SaveSettings(ctx context.Context, st Settings) error {
 	if err := st.Validate(); err != nil {
 		return err
 	}
+	if st.Devices == nil {
+		st.Devices = []DeviceSetting{}
+	}
 	raw, _ := json.Marshal(st)
 	if err := s.Store.Settings().Set(ctx, settingsKey, string(raw)); err != nil {
 		return err
@@ -118,17 +166,18 @@ func (s *Service) SaveSettings(ctx context.Context, st Settings) error {
 	return nil
 }
 
-// Detect tests the hardware backends and remembers the result.
+// Detect finds the graphics devices, tests them and remembers the result.
 func (s *Service) Detect(ctx context.Context) *transcode.Detection {
-	st, _ := s.LoadSettings(ctx)
-	d := transcode.Detect(ctx, s.FFmpeg, st.Device, s.HLS.Root)
+	d := transcode.Detect(ctx, s.FFmpeg, s.HLS.Root)
 	s.mu.Lock()
 	s.detection = d
 	s.mu.Unlock()
 	var ok []string
-	for _, b := range d.Backends {
-		if b.Encode {
-			ok = append(ok, string(b.Backend))
+	for _, dev := range d.Devices {
+		for _, r := range dev.Results {
+			if r.Encode {
+				ok = append(ok, fmt.Sprintf("%s (%s)", dev.Name, r.Backend))
+			}
 		}
 	}
 	if s.Log != nil {
@@ -144,17 +193,26 @@ func (s *Service) Detection() *transcode.Detection {
 	return s.detection
 }
 
-// Hardware is the encoder transcodes use now.
+// Hardware is the first choice for converting video now (before a
+// source's codec is known).
 func (s *Service) Hardware(ctx context.Context) transcode.Hardware {
+	if opts := s.options(ctx); len(opts) > 0 {
+		return opts[0]
+	}
+	return transcode.Hardware{Backend: transcode.Software}
+}
+
+func (s *Service) options(ctx context.Context) []transcode.Hardware {
 	st, _ := s.LoadSettings(ctx)
-	d := s.Detection()
-	if d == nil || st.HWAccel == "none" {
-		return transcode.Hardware{Backend: transcode.Software}
-	}
-	if st.HWAccel == "auto" {
-		return d.Best(st.Device)
-	}
-	return d.Hardware(transcode.Backend(st.HWAccel), st.Device)
+	return s.Detection().Options(st.Policy())
+}
+
+// HardwareFor is where a source video is converted: the first device that
+// decodes and encodes it and has room for another stream, then the others
+// in turn should it fail, and the processor last.
+func (s *Service) HardwareFor(ctx context.Context, v *decision.Video) []transcode.Hardware {
+	st, _ := s.LoadSettings(ctx)
+	return transcode.Pick(s.Detection().Options(st.Policy()), v, st.Policy(), s.HLS.Using)
 }
 
 // StartRequest asks for playback of one file of a version.
@@ -246,7 +304,8 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (*Started, error)
 			}
 		}
 		p.Plan = plan
-		p.Hardware = s.Hardware(ctx)
+		chain := s.HardwareFor(ctx, src.Video)
+		p.Hardware, p.Fallbacks = chain[0], chain[1:]
 		sess, err := s.HLS.Start(p)
 		if err != nil {
 			return nil, err

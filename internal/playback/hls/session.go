@@ -38,8 +38,11 @@ type Params struct {
 	Duration                                    float64 // seconds
 	StartAt                                     float64 // seconds
 	Hardware                                    transcode.Hardware
-	ExternalSubtitle                            string
-	Index                                       *Index // keyframes, required when video is copied
+	// Fallbacks are tried in turn when the hardware fails to start
+	// (the last is the processor).
+	Fallbacks        []transcode.Hardware
+	ExternalSubtitle string
+	Index            *Index // keyframes, required when video is copied
 }
 
 // Session is one viewer's HLS stream of one file.
@@ -54,7 +57,8 @@ type Session struct {
 	mu         sync.Mutex
 	run        *run
 	hw         transcode.Hardware
-	fellBack   string // why hardware was abandoned
+	fallbacks  []transcode.Hardware // still to try should hw fail
+	fellBack   string               // why hardware was abandoned
 	lastAccess time.Time
 	wanted     int // highest chunk asked for
 	closed     bool
@@ -79,6 +83,7 @@ type Info struct {
 	Method    string    `json:"method"`
 	Reasons   []string  `json:"reasons"`
 	Backend   string    `json:"backend"`
+	GPU       string    `json:"gpu,omitempty"` // the graphics device converting it
 	FellBack  string    `json:"fellBack,omitempty"`
 	Running   bool      `json:"running"`
 	Paused    bool      `json:"paused"`
@@ -185,7 +190,7 @@ func (m *Manager) Start(p Params) (*Session, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Session{ID: id, Params: p, Chunks: chunks, Dir: dir, Created: time.Now(), m: m, hw: p.Hardware, lastAccess: time.Now()}
+	s := &Session{ID: id, Params: p, Chunks: chunks, Dir: dir, Created: time.Now(), m: m, hw: p.Hardware, fallbacks: p.Fallbacks, lastAccess: time.Now()}
 	first := ChunkAt(chunks, p.StartAt)
 	s.wanted = first
 	s.mu.Lock()
@@ -207,6 +212,26 @@ func (m *Manager) Start(p Params) (*Session, error) {
 }
 
 // Get returns a session, nil if there is none.
+// Using is how many streams a graphics device (transcode.Device ID) is
+// converting now.
+func (m *Manager) Using(deviceID string) int {
+	m.mu.Lock()
+	list := make([]*Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		list = append(list, s)
+	}
+	m.mu.Unlock()
+	n := 0
+	for _, s := range list {
+		s.mu.Lock()
+		if !s.closed && s.Params.Plan.Video != nil && s.hw.DeviceID == deviceID {
+			n++
+		}
+		s.mu.Unlock()
+	}
+	return n
+}
+
 func (m *Manager) Get(id string) *Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -295,7 +320,7 @@ func (s *Session) Info() Info {
 	defer s.mu.Unlock()
 	in := Info{
 		ID: s.ID, UserID: s.Params.UserID, ItemID: s.Params.ItemID, DeviceID: s.Params.DeviceID,
-		Method: string(s.Params.Plan.Method), Reasons: s.Params.Plan.Reasons, Backend: string(s.hw.Backend),
+		Method: string(s.Params.Plan.Method), Reasons: s.Params.Plan.Reasons, Backend: string(s.hw.Backend), GPU: s.hw.Name,
 		FellBack: s.fellBack, Created: s.Created, Position: s.Chunks[min(s.wanted, len(s.Chunks)-1)].Start,
 	}
 	if s.Params.Plan.Video == nil {
@@ -539,11 +564,21 @@ func (s *Session) ensure(n int) error {
 			if r.err != nil && r.produced < r.start {
 				// It failed before producing anything.
 				if s.hw.Backend != transcode.Software && s.Params.Plan.Video != nil {
-					s.fellBack = fmt.Sprintf("%s failed: %s", s.hw.Backend, r.stderr.String())
-					if s.m.Log != nil {
-						s.m.Log.Warn("hardware transcode failed; using software", "session", s.ID, "backend", s.hw.Backend, "err", r.stderr.String())
+					// The next device in line, the processor last.
+					next := transcode.Hardware{Backend: transcode.Software}
+					if len(s.fallbacks) > 0 {
+						next, s.fallbacks = s.fallbacks[0], s.fallbacks[1:]
 					}
-					s.hw = transcode.Hardware{Backend: transcode.Software}
+					what := string(s.hw.Backend)
+					if s.hw.Name != "" {
+						what = s.hw.Name + " (" + what + ")"
+					}
+					s.fellBack = fmt.Sprintf("%s failed: %s", what, r.stderr.String())
+					if s.m.Log != nil {
+						s.m.Log.Warn("hardware transcode failed; trying the next", "session", s.ID, "failed", what,
+							"next", next.Backend, "device", next.Name, "err", r.stderr.String())
+					}
+					s.hw = next
 					return s.startRun(n)
 				}
 				return fmt.Errorf("ffmpeg: %s", strings.TrimSpace(r.stderr.String()))

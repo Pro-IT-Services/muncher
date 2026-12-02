@@ -39,13 +39,23 @@ const (
 	QSV          Backend = "qsv"
 	VAAPI        Backend = "vaapi"
 	VideoToolbox Backend = "videotoolbox"
+	AMF          Backend = "amf" // AMD on Windows
 )
 
-// Hardware is the encoder to use and what it can decode.
+// Hardware is the encoder to use, on which device, and what it can decode.
 type Hardware struct {
 	Backend Backend
 	// Device is the render node for VA-API and Quick Sync on Linux.
 	Device string
+	// Index is the CUDA device number (NVIDIA) or the Windows display
+	// adapter number (Quick Sync and AMF on Windows).
+	Index int
+	// D3D11 opens Quick Sync through the Windows adapter Index instead of a
+	// render node.
+	D3D11 bool
+	// DeviceID and Name say which device this is (Device.ID, Device.Name).
+	DeviceID string
+	Name     string
 	// Decode lists source codecs the hardware decodes ("h264", "hevc",
 	// "hevc10", "av1"); others are decoded in software and uploaded.
 	Decode map[string]bool
@@ -86,6 +96,9 @@ func Args(j Job, hw Hardware) []string {
 		a = append(a, "-ss", secs(j.Start))
 	}
 	a = append(a, "-copyts", "-start_at_zero", "-fflags", "+genpts", "-analyzeduration", "20M", "-probesize", "20M")
+	if hwDecode {
+		a = append(a, hwDecoder(j.Src.Video.Codec)...)
+	}
 	a = append(a, "-i", j.Input)
 	extSub := burn && p.Subtitle.Index < 0 && j.ExternalSubtitle != ""
 	if extSub {
@@ -180,21 +193,42 @@ func canDecode(hw Hardware, v *decision.Video) bool {
 	return hw.Decode[key]
 }
 
+// hwDecoder names FFmpeg's own decoder where another one would be picked
+// first that cannot use the GPU (dav1d for AV1).
+func hwDecoder(codec string) []string {
+	if codec == "av1" {
+		return []string{"-c:v", "av1"}
+	}
+	return nil
+}
+
 func hwInit(hw Hardware, decode bool) []string {
 	dev := hw.Device
 	if dev == "" {
 		dev = "/dev/dri/renderD128"
 	}
+	adapter := "d3d11va=dx:" + strconv.Itoa(hw.Index)
 	switch hw.Backend {
 	case NVENC:
+		cuda := "cuda=cu:" + strconv.Itoa(hw.Index)
 		if decode {
-			return []string{"-init_hw_device", "cuda=cu:0", "-filter_hw_device", "cu", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda"}
+			return []string{"-init_hw_device", cuda, "-filter_hw_device", "cu", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda"}
 		}
-		return []string{"-init_hw_device", "cuda=cu:0", "-filter_hw_device", "cu"}
+		return []string{"-init_hw_device", cuda, "-filter_hw_device", "cu"}
 	case QSV:
 		a := []string{"-init_hw_device", "vaapi=va:" + dev, "-init_hw_device", "qsv=qs@va", "-filter_hw_device", "qs"}
+		if hw.D3D11 {
+			a = []string{"-init_hw_device", adapter, "-init_hw_device", "qsv=qs@dx", "-filter_hw_device", "qs"}
+		}
 		if decode {
 			a = append(a, "-hwaccel", "qsv", "-hwaccel_output_format", "qsv")
+		}
+		return a
+	case AMF:
+		// AMF encodes frames from system memory; the adapter decodes.
+		a := []string{"-init_hw_device", adapter}
+		if decode {
+			a = append(a, "-hwaccel", "d3d11va", "-hwaccel_device", "dx", "-hwaccel_output_format", "d3d11")
 		}
 		return a
 	case VAAPI:
@@ -304,6 +338,12 @@ func videoFilters(j Job, hw Hardware, hwDecode bool) chain {
 		c.cpu = append(c.cpu, cpuScale(out, scaled)...)
 		c.upload = []string{"format=nv12", "hwupload"}
 		return c
+	case AMF:
+		if hwDecode {
+			c.cpu = []string{"hwdownload", "format=" + dlFormat(src)}
+		}
+		c.cpu = append(c.cpu, cpuScale(out, scaled)...)
+		return c
 	}
 	// Software and VideoToolbox encode from system memory.
 	c.cpu = cpuScale(out, scaled)
@@ -352,6 +392,9 @@ func encoder(hw Hardware, out *decision.VideoOut) []string {
 		a = []string{"-c:v", "h264_vaapi", "-rc_mode", "VBR", "-profile:v", "high", "-g", "9999"}
 	case VideoToolbox:
 		a = []string{"-c:v", "h264_videotoolbox", "-profile:v", "high", "-realtime", "1", "-allow_sw", "1", "-g", "9999"}
+	case AMF:
+		a = []string{"-c:v", "h264_amf", "-usage", "transcoding", "-quality", "speed", "-rc", "vbr_peak", "-profile:v", "high",
+			"-bf", "0", "-g", "9999"}
 	default:
 		a = []string{"-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
 			"-x264-params", "scenecut=0:open_gop=0", "-g", "9999"}

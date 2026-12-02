@@ -97,13 +97,17 @@ func TestDetect(t *testing.T) {
 	if err != nil {
 		t.Skip("no ffmpeg")
 	}
-	d := Detect(context.Background(), ffmpeg, "/dev/dri/renderD128", t.TempDir())
-	for _, b := range d.Backends {
-		t.Logf("%-12s encode=%v decode=%v %s", b.Backend, b.Encode, b.Decode, b.Error)
+	d := Detect(context.Background(), ffmpeg, t.TempDir())
+	t.Logf("processor: %.0f fps", d.SoftwareFPS)
+	for _, dev := range d.Ranked(nil) {
+		t.Logf("%s %q (%s, built-in=%v)", dev.ID, dev.Name, dev.Vendor, dev.BuiltIn)
+		for _, r := range dev.Results {
+			t.Logf("  %-12s encode=%v encodes=%v decode=%v tonemap=%v fps=%.0f %s", r.Backend, r.Encode, r.Encodes, r.Decode, r.ToneMap, r.FPS, r.Error)
+		}
 	}
 	if want := os.Getenv("MUNCHER_EXPECT_HW"); want != "" {
 		for _, w := range strings.Split(want, ",") {
-			if d.Hardware(Backend(w), "").Backend != Backend(w) {
+			if d.Hardware(Backend(w)).Backend != Backend(w) {
 				t.Errorf("%s expected to work", w)
 			}
 		}

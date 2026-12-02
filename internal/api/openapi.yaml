@@ -3394,33 +3394,76 @@ components:
     PlaybackSettings:
       type: object
       properties:
-        hwaccel: { type: string, enum: [auto, none, nvenc, qsv, vaapi, videotoolbox] }
-        device: { type: string }
+        hwaccel: { type: string, enum: [auto, none, nvenc, qsv, vaapi, videotoolbox, amf], description: "auto: every graphics device that works; none: the processor only; or one way to use alone" }
+        device: { type: string, deprecated: true, description: No longer used; devices are found by themselves }
         maxTranscodes: { type: integer, minimum: 0, maximum: 64 }
         trickplay: { type: boolean }
         markers: { type: boolean }
+        devices:
+          type: array
+          maxItems: 32
+          description: >
+            The admin's order of the graphics devices (first tried first), which are used, and how
+            many streams each converts at once. Devices not listed follow in the automatic order:
+            graphics cards first, then built-in graphics, faster before slower.
+          items:
+            type: object
+            required: [id, enabled]
+            properties:
+              id: { type: string, example: "nvidia:0000:01:00.0" }
+              enabled: { type: boolean }
+              maxStreams: { type: integer, minimum: 0, maximum: 64, description: "0: no limit; when full, the next device takes new streams" }
+
+    GraphicsDevice:
+      type: object
+      properties:
+        id: { type: string, description: "Stable: dri:renderD128, nvidia:<PCI address>, adapter:<n> (Windows) or videotoolbox" }
+        name: { type: string, example: NVIDIA GeForce RTX 3060 }
+        vendor: { type: string, enum: [nvidia, intel, amd, apple, other] }
+        builtIn: { type: boolean, description: The graphics part of the processor, not a card }
+        node: { type: string, description: Render node (Linux) }
+        index: { type: integer, description: CUDA device number or Windows adapter number }
+        backends: { type: array, items: { type: string } }
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              backend: { type: string }
+              encode: { type: boolean, description: Encodes H.264, what Muncher converts to }
+              encodes: { type: object, additionalProperties: { type: boolean }, description: "h264, hevc, av1" }
+              decode: { type: object, additionalProperties: { type: boolean }, description: "h264, hevc, hevc10, av1" }
+              toneMap: { type: boolean, description: Turns HDR into SDR on the device }
+              fps: { type: number, description: 1080p H.264 conversion speed }
+              error: { type: string }
 
     PlaybackSettingsView:
       type: object
       properties:
         settings: { $ref: "#/components/schemas/PlaybackSettings" }
-        current: { type: string, description: The encoder in use now }
+        current: { type: string, description: The first choice for converting now }
+        currentDevice: { type: string, description: The graphics device of that choice }
         fingerprinting: { type: boolean, description: FFmpeg can find intros by audio }
+        ffmpegBundled: { type: boolean }
         detection:
           type: object
           properties:
             ffmpeg: { type: string }
             version: { type: string }
             testedAt: { type: string, format: date-time }
-            backends:
-              type: array
-              items:
-                type: object
+            softwareFps: { type: number, description: The processor's 1080p H.264 conversion speed }
+            devices: { type: array, items: { $ref: "#/components/schemas/GraphicsDevice" } }
+        devices:
+          type: array
+          description: The devices in the order streams try them, with how each is used
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/GraphicsDevice" }
+              - type: object
                 properties:
-                  backend: { type: string }
-                  encode: { type: boolean }
-                  decode: { type: object, additionalProperties: { type: boolean } }
-                  error: { type: string }
+                  enabled: { type: boolean }
+                  maxStreams: { type: integer }
+                  streams: { type: integer, description: Streams it converts now }
 
     Error:
       type: object

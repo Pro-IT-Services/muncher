@@ -856,3 +856,15 @@ button:has(> svg), a:has(> svg), .watched, .badge-kind, .photo-badge, .photo-fav
 .place-list .check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .place-moves { display: flex; flex-shrink: 0; }
 .place-moves .icon-btn:disabled { opacity: 0.3; cursor: default; }
+
+/* Server → Playback: graphics devices in the order streams use them. */
+.gpu-list { list-style: none; margin: 0.5rem 0 1rem; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.gpu-list > li { border: 1px solid var(--border); border-radius: 10px; padding: 0.7rem 0.85rem; background: var(--surface-2); }
+.gpu-list > li.off { opacity: 0.6; }
+.gpu-list > li.gpu-cpu { border-style: dashed; background: none; }
+.gpu-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.gpu-head .spacer { flex: 1; }
+.gpu-caps { margin-top: 0.35rem; }
+.gpu-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.2rem; margin-top: 0.4rem; }
+.gpu-controls .check { margin: 0; }
+.gpu-limit input { width: 4.2rem; padding: 0.25rem 0.4rem; }
