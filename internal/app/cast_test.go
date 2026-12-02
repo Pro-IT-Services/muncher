@@ -86,10 +86,27 @@ func TestCast(t *testing.T) {
 		t.Fatalf("preflight: %v %v", r, err)
 	}
 
+	// Stopping a cast ends its addresses; so does switching casting off.
+	owner.do("POST", "/api/v1/playback/stop", map[string]any{"playId": cast["playId"]}, 204)
+	if resp, _ = get(url, nil); resp.StatusCode != 404 {
+		t.Fatalf("stopped cast still open: %d", resp.StatusCode)
+	}
+	again := owner.do("POST", "/api/v1/items/"+clip+"/cast", map[string]any{}, 200)
+	if resp, _ = get(again["url"].(string), nil); resp.StatusCode != 200 {
+		t.Fatalf("new cast: %d", resp.StatusCode)
+	}
+	owner.do("PUT", "/api/v1/admin/settings/cast", map[string]any{"enabled": false, "address": ""}, 200)
+	if resp, _ = get(again["url"].(string), nil); resp.StatusCode != 404 {
+		t.Fatalf("cast open after switching off: %d", resp.StatusCode)
+	}
+	owner.do("PUT", "/api/v1/admin/settings/cast", map[string]any{"enabled": true, "address": ""}, 200)
+	if resp, _ = get(again["url"].(string), nil); resp.StatusCode != 404 {
+		t.Fatalf("old cast open after switching on again: %d", resp.StatusCode)
+	}
+
 	// Someone who may not see the title cannot cast it.
 	owner.do("POST", "/api/v1/admin/users", map[string]any{"username": "bob", "password": "bobs long passphrase",
 		"allLibraries": false, "libraryIds": []string{}}, 201)
 	bob := signIn(t, owner, "bob", "bobs long passphrase")
 	bob.do("POST", "/api/v1/items/"+clip+"/cast", map[string]any{}, 404)
-	owner.do("POST", "/api/v1/playback/stop", map[string]any{"playId": cast["playId"]}, 204)
 }
