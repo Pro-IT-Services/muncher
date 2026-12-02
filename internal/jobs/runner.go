@@ -292,8 +292,12 @@ func (r *Runner) execute(root context.Context, cfg *KindConfig, j *domain.Job) {
 	bctx, bcancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer bcancel()
 	now := r.now()
+	// The job stops counting as running before its final state is written:
+	// a Cancel from here on goes to the store and finds the job finished.
 	r.mu.Lock()
 	userCancelled := r.userCxl[j.ID]
+	delete(r.cancels, j.ID)
+	delete(r.userCxl, j.ID)
 	r.mu.Unlock()
 
 	var dbErr error
