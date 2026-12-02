@@ -1,0 +1,13 @@
+# A menu entry that opens Muncher's web app on this computer. It uses the
+# default address; if MUNCHER_LISTEN in /etc/default/muncher (or
+# /etc/sysconfig/muncher) sets another port, open that address instead.
+[Desktop Entry]
+Type=Application
+Name=Muncher
+GenericName=Media Server
+Comment=Open the Muncher web app
+Exec=xdg-open http://localhost:8585
+Icon=muncher
+Terminal=false
+Categories=AudioVideo;Video;Network;
+Keywords=media;server;movies;shows;music;books;photos;

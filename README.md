@@ -1,4 +1,9 @@
-# Muncher
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/svg/wordmark.svg">
+    <img src="assets/brand/svg/wordmark-light.svg" alt="Muncher" height="56">
+  </picture>
+</h1>
 
 Your own server for movies, shows, music, books and photos: streams to the web
 app, Jellyfin apps and Chromecast, takes requests and keeps the files tidy.

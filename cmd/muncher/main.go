@@ -1,6 +1,10 @@
 // Command muncher runs the Muncher media server.
 package main
 
+// The Windows icon of muncher.exe (rsrc_windows_amd64.syso), from the icon
+// made in assets/brand.
+//go:generate go run ../../scripts/winres -ico ../../packaging/windows/muncher.ico -arch amd64 -o rsrc_windows_amd64.syso
+
 import (
 	"context"
 	"flag"

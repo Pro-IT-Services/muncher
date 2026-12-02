@@ -7,6 +7,8 @@
 #   /usr/lib/muncher/ffmpeg/            Muncher's FFmpeg build: ffmpeg and ffprobe (found next to Muncher)
 #   /usr/bin/muncher                    a link, for "muncher backup" and the like
 #   /usr/lib/systemd/system/muncher.service
+#   /usr/share/applications/muncher.desktop   a menu entry that opens the web app
+#   /usr/share/icons/hicolor/*/apps/muncher.* its icon (made in assets/brand)
 #   /etc/default/muncher (deb), /etc/sysconfig/muncher (rpm)   optional settings
 #   /var/lib/muncher                    data, owned by the muncher user (made on install)
 name: muncher
@@ -47,6 +49,39 @@ contents:
     type: symlink
   - src: packaging/linux/muncher.service
     dst: /usr/lib/systemd/system/muncher.service
+    file_info: { mode: 0644 }
+  - src: packaging/linux/muncher.desktop
+    dst: /usr/share/applications/muncher.desktop
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/16x16/apps/muncher.png
+    dst: /usr/share/icons/hicolor/16x16/apps/muncher.png
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/22x22/apps/muncher.png
+    dst: /usr/share/icons/hicolor/22x22/apps/muncher.png
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/24x24/apps/muncher.png
+    dst: /usr/share/icons/hicolor/24x24/apps/muncher.png
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/32x32/apps/muncher.png
+    dst: /usr/share/icons/hicolor/32x32/apps/muncher.png
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/48x48/apps/muncher.png
+    dst: /usr/share/icons/hicolor/48x48/apps/muncher.png
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/64x64/apps/muncher.png
+    dst: /usr/share/icons/hicolor/64x64/apps/muncher.png
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/128x128/apps/muncher.png
+    dst: /usr/share/icons/hicolor/128x128/apps/muncher.png
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/256x256/apps/muncher.png
+    dst: /usr/share/icons/hicolor/256x256/apps/muncher.png
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/512x512/apps/muncher.png
+    dst: /usr/share/icons/hicolor/512x512/apps/muncher.png
+    file_info: { mode: 0644 }
+  - src: packaging/linux/icons/hicolor/scalable/apps/muncher.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/muncher.svg
     file_info: { mode: 0644 }
   - src: packaging/linux/muncher.env
     dst: /etc/default/muncher
