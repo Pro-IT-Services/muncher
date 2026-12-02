@@ -1,0 +1,14 @@
+# The FFmpeg bundled into Muncher's release downloads: jellyfin-ffmpeg's
+# portable builds (https://github.com/jellyfin/jellyfin-ffmpeg/releases).
+#
+# Muncher runs it as a separate program. To update: pick a release at least
+# 7 days old, change the version and every file name and SHA-256 below (from
+# the release page's file digests), and run scripts/package.sh. A download
+# whose checksum does not match is refused.
+version 8.1.3-2
+
+# platform      file                                                     sha256
+linux-amd64     jellyfin-ffmpeg_8.1.3-2_portable_linux64-gpl.tar.xz      1df84d04c4322902dba81c290508cdf3d89524d210b9fe03154bea6c4e3bfbb6
+linux-arm64     jellyfin-ffmpeg_8.1.3-2_portable_linuxarm64-gpl.tar.xz   6522585818059cc886363fb1dee86ac9b8579fec3b914337fb92974ef9eb9884
+darwin-arm64    jellyfin-ffmpeg_8.1.3-2_portable_macarm64-gpl.tar.xz     d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f
+windows-amd64   jellyfin-ffmpeg_8.1.3-2_portable_win64-clang-gpl.zip     b65dd5011a80b5abec08bd559489cf188217238c8e38b5bf553504c974f5694d

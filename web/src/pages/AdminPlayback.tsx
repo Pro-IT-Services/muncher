@@ -12,6 +12,7 @@ type View = {
   settings: Settings;
   current: string;
   fingerprinting: boolean;
+  ffmpegBundled?: boolean; // the FFmpeg in use came with Muncher
   detection?: { ffmpeg: string; version: string; testedAt: string; backends: Backend[] };
 };
 type Session = {
@@ -178,7 +179,8 @@ export function PlaybackSettings() {
             ))}
           </ul>
           <p className="muted small">
-            {d.version} · tested {relative(d.testedAt)}
+            {d.version}, {view.ffmpegBundled ? "the copy that came with Muncher" : <>from <span className="path">{d.ffmpeg}</span></>}.
+            Tested {relative(d.testedAt)}.
           </p>
         </>
       )}

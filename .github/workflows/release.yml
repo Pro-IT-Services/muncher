@@ -1,6 +1,8 @@
 name: Release
 
 # A release is made by pushing a version tag (git tag v0.1.0 && git push origin v0.1.0).
+# Its downloads: muncher-<platform>.tar.xz / .zip with FFmpeg (jellyfin-ffmpeg)
+# bundled, and the plain muncher-<platform> binaries for systems with FFmpeg.
 # Release binaries carry Muncher's own TMDb and fanart.tv keys, from the
 # repository secrets THEMOVIEDB and FANART; they are never in the repository.
 # Pull requests and the CI workflow build without them.
@@ -82,11 +84,18 @@ jobs:
             exit 1
           fi
           make -s cross
-          cd bin && sha256sum muncher-* > SHA256SUMS
+
+      # Downloads with jellyfin-ffmpeg bundled, each file checked against the
+      # checksums pinned in packaging/ffmpeg/ffmpeg.lock.
+      - name: Package downloads with FFmpeg
+        run: |
+          scripts/package.sh
+          cp bin/muncher-* dist/
+          cd dist && sha256sum muncher-* > SHA256SUMS
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" bin/muncher-* bin/SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" dist/muncher-* dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --title "Muncher $GITHUB_REF_NAME" --generate-notes --verify-tag
