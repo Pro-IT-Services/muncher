@@ -4,12 +4,22 @@ import { Alert } from "../components";
 import { useLiveEvent } from "../events";
 import { Grid } from "../media";
 import { navigate } from "../router";
+import { MusicLibrary } from "./Music";
 
 type Sort = "title" | "added" | "year" | "rating";
 
 const PAGE = 120;
 
-export function LibraryPage({ id, libraries, genre, isAdmin }: { id: string; libraries: Library[]; genre: string; isAdmin: boolean }) {
+export function LibraryPage(props: { id: string; libraries: Library[]; genre: string; isAdmin: boolean; view: string }) {
+  const lib = props.libraries.find((l) => l.id === props.id);
+  if (lib?.kind === "music") {
+    const view = props.view === "artists" || props.view === "tracks" ? props.view : "albums";
+    return <MusicLibrary lib={lib} view={view} genre={props.genre} />;
+  }
+  return <VideoLibrary {...props} />;
+}
+
+function VideoLibrary({ id, libraries, genre, isAdmin }: { id: string; libraries: Library[]; genre: string; isAdmin: boolean }) {
   const lib = libraries.find((l) => l.id === id);
   const [sort, setSort] = useState<Sort>(() => (localStorage.getItem(`muncher.sort.${id}`) as Sort) ?? "title");
   const [genres, setGenres] = useState<{ name: string; items: number }[]>([]);

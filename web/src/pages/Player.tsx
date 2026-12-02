@@ -4,6 +4,7 @@ import { api, ApiError, type Card, type ItemDetail, type MediaFile, type MediaSt
 import { loadCast, loadMedia, pickDevice, remote, type CastStart } from "../cast";
 import { browserProfile, preferNativeHLS } from "../capabilities";
 import { clock, episodeCode } from "../media";
+import { pauseMusic } from "../music";
 import { navigate, useLocation } from "../router";
 import { TogetherBar, useTogether } from "./Together";
 
@@ -132,6 +133,7 @@ export function Player({ itemId }: { itemId: string }) {
   const current = useRef<Started | null>(null);
 
   const prefs = useRef<Prefs | null>(null);
+  useEffect(pauseMusic, []); // a video stops the music
   useEffect(() => {
     // Preferences first, so the first stream already has the right tracks.
     Promise.all([api.get<ItemDetail>(`/api/v1/items/${itemId}`), api.get<Prefs>("/api/v1/me/prefs").catch(() => null)])

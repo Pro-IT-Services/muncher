@@ -11,6 +11,14 @@ const (
 	ProviderLocal  = "local"  // artwork files next to the media
 	ProviderOMDb   = "omdb"   // ratings from IMDb, Rotten Tomatoes and Metacritic
 	ProviderFanart = "fanart" // fanart.tv artwork: logos, banners, landscapes
+	// Music. MusicBrainz ids come from file tags or a lookup; album art from
+	// the Cover Art Archive; embedded art from the audio files themselves.
+	ProviderMusicBrainz         = "musicbrainz"          // recording (track) or artist id
+	ProviderMusicBrainzAlbum    = "musicbrainz_album"    // release id
+	ProviderMusicBrainzGroup    = "musicbrainz_group"    // release group id
+	ProviderMusicBrainzAlbumArt = "musicbrainz_albumart" // album artist id
+	ProviderCoverArt            = "coverart"             // Cover Art Archive images
+	ProviderEmbedded            = "embedded"             // cover art inside an audio file
 )
 
 // Match states.

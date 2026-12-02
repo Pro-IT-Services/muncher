@@ -191,7 +191,8 @@ func (x libraryRepo) Counts(ctx context.Context, id string) (domain.LibraryCount
 	if err != nil {
 		return domain.LibraryCounts{}, mapErr(err)
 	}
-	return domain.LibraryCounts{Movies: c.Movies, Shows: c.Shows, Episodes: c.Episodes, Files: c.Files, MissingFiles: c.MissingFiles}, nil
+	return domain.LibraryCounts{Movies: c.Movies, Shows: c.Shows, Episodes: c.Episodes, Artists: c.Artists, Albums: c.Albums,
+		Tracks: c.Tracks, Files: c.Files, MissingFiles: c.MissingFiles}, nil
 }
 
 // ── items ────────────────────────────────────────────────────────────────
@@ -230,8 +231,24 @@ func (x itemRepo) Insert(ctx context.Context, it *domain.Item) error {
 		Title: it.Title, SortTitle: it.SortTitle, OriginalTitle: it.OriginalTitle, IndexNumber: i32(it.IndexNumber),
 		IndexNumberEnd: i32(it.IndexNumberEnd), ParentIndexNumber: i32(it.ParentIndexNumber), Year: i32(it.Year),
 		PremiereDate: it.PremiereDate, RuntimeMs: it.RuntimeMs, Available: it.Available, SearchText: it.SearchText,
-		AddedAt: db.Millis(it.AddedAt), UpdatedAt: db.Millis(it.UpdatedAt),
+		AddedAt: db.Millis(it.AddedAt), UpdatedAt: db.Millis(it.UpdatedAt), Extra: jsonOr(it.Extra, "{}"),
+		ContentAge: i32(db.ItemContentAge(it.Kind, it.ContentRating)),
 	}))
+}
+
+func (x itemRepo) SetExtra(ctx context.Context, id, extra string, now time.Time) error {
+	iid, err := mustID(id)
+	if err != nil {
+		return err
+	}
+	return mapErr(x.q.SetItemExtra(ctx, gen.SetItemExtraParams{Extra: jsonOr(extra, "{}"), UpdatedAt: db.Millis(now), ID: iid}))
+}
+
+func jsonOr(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
 }
 
 func (x itemRepo) Get(ctx context.Context, id string) (*domain.Item, error) {
@@ -303,10 +320,13 @@ func (x itemRepo) RefreshAvailability(ctx context.Context, libraryID string) err
 	if err := x.q.RefreshLeafAvailability(ctx, lid); err != nil {
 		return mapErr(err)
 	}
-	for _, kind := range []string{"season", "show"} {
+	for _, kind := range []string{"season", "show", "album", "artist"} {
 		if err := x.q.RefreshContainerAvailability(ctx, gen.RefreshContainerAvailabilityParams{LibraryID: lid, Kind: kind}); err != nil {
 			return mapErr(err)
 		}
+	}
+	if err := x.q.RefreshAlbumRuntimes(ctx, lid); err != nil {
+		return mapErr(err)
 	}
 	return nil
 }
@@ -320,7 +340,7 @@ func (x itemRepo) DeleteUnavailable(ctx context.Context, libraryID string) (int6
 	if err != nil {
 		return 0, mapErr(err)
 	}
-	for _, kind := range []string{"season", "show"} {
+	for _, kind := range []string{"season", "show", "album", "artist"} {
 		m, err := x.q.DeleteEmptyContainers(ctx, gen.DeleteEmptyContainersParams{LibraryID: lid, Kind: kind})
 		if err != nil {
 			return n, mapErr(err)

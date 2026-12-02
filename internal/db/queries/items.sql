@@ -1,11 +1,15 @@
 -- name: InsertItem :exec
 INSERT INTO items (id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title,
                    index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms,
-                   available, search_text, added_at, updated_at)
+                   available, search_text, added_at, updated_at, extra, content_age)
 VALUES (sqlc.arg(id), sqlc.arg(library_id), sqlc.arg(kind), sqlc.narg(parent_id), sqlc.narg(show_id),
         sqlc.arg(group_key), sqlc.arg(title), sqlc.arg(sort_title), sqlc.arg(original_title),
         sqlc.narg(index_number), sqlc.narg(index_number_end), sqlc.narg(parent_index_number), sqlc.narg(year),
-        sqlc.arg(premiere_date), sqlc.narg(runtime_ms), sqlc.arg(available), sqlc.arg(search_text), sqlc.arg(added_at), sqlc.arg(updated_at));
+        sqlc.arg(premiere_date), sqlc.narg(runtime_ms), sqlc.arg(available), sqlc.arg(search_text), sqlc.arg(added_at), sqlc.arg(updated_at),
+        sqlc.arg(extra), sqlc.narg(content_age));
+
+-- name: SetItemExtra :exec
+UPDATE items SET extra = sqlc.arg(extra), updated_at = sqlc.arg(updated_at) WHERE id = sqlc.arg(id);
 
 -- name: GetItem :one
 SELECT * FROM items WHERE id = sqlc.arg(id);
@@ -30,22 +34,29 @@ DELETE FROM items WHERE id = sqlc.arg(id);
 -- name: CountItemChildren :one
 SELECT COUNT(*) FROM items WHERE parent_id = sqlc.arg(parent_id);
 
--- Availability: movies and episodes are available when one of their files is
--- present; seasons and shows when one of their children is.
+-- Availability: movies, episodes and tracks are available when one of their
+-- files is present; seasons, shows, albums and artists when one of their
+-- children is.
 -- name: RefreshLeafAvailability :exec
 UPDATE items SET available = EXISTS (
     SELECT 1 FROM media_versions v JOIN media_files f ON f.version_id = v.id
     WHERE v.item_id = items.id AND f.missing_since IS NULL)
-WHERE items.library_id = sqlc.arg(library_id) AND items.kind IN ('movie', 'episode');
+WHERE items.library_id = sqlc.arg(library_id) AND items.kind IN ('movie', 'episode', 'track');
 
 -- name: RefreshContainerAvailability :exec
 UPDATE items SET available = EXISTS (
     SELECT 1 FROM items c WHERE c.parent_id = items.id AND c.available = TRUE)
 WHERE items.library_id = sqlc.arg(library_id) AND items.kind = sqlc.arg(kind);
 
+-- An album runs as long as its available tracks together.
+-- name: RefreshAlbumRuntimes :exec
+UPDATE items SET runtime_ms = (
+    SELECT SUM(t.runtime_ms) FROM items t WHERE t.parent_id = items.id AND t.available = TRUE)
+WHERE items.library_id = sqlc.arg(library_id) AND items.kind = 'album';
+
 -- name: DeleteUnavailableLeaves :execrows
 DELETE FROM items
-WHERE library_id = sqlc.arg(library_id) AND kind IN ('movie', 'episode') AND available = FALSE;
+WHERE library_id = sqlc.arg(library_id) AND kind IN ('movie', 'episode', 'track') AND available = FALSE;
 
 -- name: DeleteEmptyContainers :execrows
 DELETE FROM items

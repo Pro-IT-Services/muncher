@@ -26,7 +26,7 @@ func (x metadataRepo) UpdateItem(ctx context.Context, it *domain.Item) error {
 	return mapErr(x.w.UpdateItemMetadata(ctx, gen.UpdateItemMetadataParams{
 		Title: it.Title, SortTitle: it.SortTitle, OriginalTitle: it.OriginalTitle, Year: nint(it.Year),
 		PremiereDate: it.PremiereDate, Overview: it.Overview, Tagline: it.Tagline, ContentRating: it.ContentRating,
-		ContentAge:      nint(db.ContentAge(it.ContentRating)),
+		ContentAge:      nint(db.ItemContentAge(it.Kind, it.ContentRating)),
 		CommunityRating: nfloat(it.CommunityRating), Status: it.Status, OriginalLanguage: it.OriginalLanguage,
 		RuntimeMs: nint64(it.RuntimeMs), LockedFields: it.LockedFields, MatchState: it.MatchState,
 		SearchText: it.SearchText, MetadataRefreshedAt: nms(it.MetadataRefreshedAt),
@@ -504,8 +504,8 @@ func (x metadataRepo) Search(ctx context.Context, userID, query string, limit in
 	}
 	rows, err := x.raw.QueryContext(ctx, `
 		SELECT f.item_id FROM items_fts f JOIN items i ON i.id = f.item_id
-		WHERE items_fts MATCH ? AND i.available = 1 AND i.kind IN ('movie', 'show', 'episode')
-		ORDER BY CASE i.kind WHEN 'episode' THEN 1 ELSE 0 END, bm25(items_fts), i.sort_title
+		WHERE items_fts MATCH ? AND i.available = 1 AND i.kind IN ('movie', 'show', 'episode', 'artist', 'album', 'track')
+		ORDER BY CASE i.kind WHEN 'episode' THEN 1 WHEN 'track' THEN 1 ELSE 0 END, bm25(items_fts), i.sort_title
 		LIMIT ?`, fq, limit)
 	if err != nil {
 		return nil, mapErr(err)

@@ -30,6 +30,9 @@ type libraryJSON struct {
 		Movies       int64 `json:"movies"`
 		Shows        int64 `json:"shows"`
 		Episodes     int64 `json:"episodes"`
+		Artists      int64 `json:"artists"`
+		Albums       int64 `json:"albums"`
+		Tracks       int64 `json:"tracks"`
 		Files        int64 `json:"files"`
 		MissingFiles int64 `json:"missingFiles"`
 	} `json:"counts"`
@@ -83,6 +86,7 @@ func (s *server) libraryJSON(r *http.Request, l *domain.Library, admin bool) (li
 		return out, err
 	}
 	out.Counts.Movies, out.Counts.Shows, out.Counts.Episodes = c.Movies, c.Shows, c.Episodes
+	out.Counts.Artists, out.Counts.Albums, out.Counts.Tracks = c.Artists, c.Albums, c.Tracks
 	out.Counts.Files, out.Counts.MissingFiles = c.Files, c.MissingFiles
 	return out, nil
 }
@@ -405,8 +409,21 @@ func (s *server) itemDetail(w http.ResponseWriter, r *http.Request) {
 		"premiereDate": it.PremiereDate, "runtimeMs": it.RuntimeMs, "overview": it.Overview,
 		"available": it.Available, "addedAt": it.AddedAt,
 	}
-	// Breadcrumbs: the show and season an episode belongs to.
-	if it.ShowID != "" {
+	// Breadcrumbs: the show and season an episode belongs to; the artist
+	// and album of a track.
+	if it.Kind.Music() {
+		if it.ShowID != "" {
+			if a, err := s.Store.Items().Get(ctx, it.ShowID); err == nil {
+				out["artist"] = map[string]any{"id": a.ID, "title": a.Title}
+			}
+		}
+		if it.Kind == domain.ItemTrack && it.ParentID != "" {
+			if a, err := s.Store.Items().Get(ctx, it.ParentID); err == nil {
+				out["album"] = map[string]any{"id": a.ID, "title": a.Title, "year": a.Year}
+			}
+			out["artists"] = library.TrackArtists(it)
+		}
+	} else if it.ShowID != "" {
 		if show, err := s.Store.Items().Get(ctx, it.ShowID); err == nil {
 			out["show"] = map[string]any{"id": show.ID, "title": show.Title, "year": show.Year}
 		}
@@ -423,15 +440,16 @@ func (s *server) itemDetail(w http.ResponseWriter, r *http.Request) {
 	ud, err := s.Store.UserData().Get(ctx, p.User.ID, it.ID)
 	switch {
 	case err == nil:
-		out["userData"] = map[string]any{"played": ud.Played, "playCount": ud.PlayCount, "positionMs": ud.PositionMs, "lastPlayedAt": ud.LastPlayedAt}
+		out["userData"] = map[string]any{"played": ud.Played, "playCount": ud.PlayCount, "positionMs": ud.PositionMs,
+			"lastPlayedAt": ud.LastPlayedAt, "favorite": ud.Favorite}
 	case errors.Is(err, db.ErrNotFound):
-		out["userData"] = map[string]any{"played": false, "playCount": 0, "positionMs": 0}
+		out["userData"] = map[string]any{"played": false, "playCount": 0, "positionMs": 0, "favorite": false}
 	default:
 		s.internalError(w, "user data", err)
 		return
 	}
 
-	if it.Kind.Playable() {
+	if it.Kind.HasFiles() {
 		versions, err := s.versionsJSON(r, it.ID, admin)
 		if err != nil {
 			s.internalError(w, "versions", err)
@@ -579,6 +597,7 @@ func (s *server) setPlayed(w http.ResponseWriter, r *http.Request) {
 var mimeTypes = map[string]string{
 	"mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm", "mkv": "video/x-matroska",
 	"ts": "video/mp2t", "avi": "video/x-msvideo",
+	"mp3": "audio/mpeg", "flac": "audio/flac", "ogg": "audio/ogg", "wav": "audio/wav", "aac": "audio/aac",
 }
 
 // safeFile resolves a catalogue file and checks it still lies inside one of

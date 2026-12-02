@@ -8,10 +8,13 @@ type LibraryKind string
 const (
 	LibraryMovies LibraryKind = "movie"
 	LibraryShows  LibraryKind = "show"
+	LibraryMusic  LibraryKind = "music"
 )
 
 // Valid reports whether k is a supported library kind.
-func (k LibraryKind) Valid() bool { return k == LibraryMovies || k == LibraryShows }
+func (k LibraryKind) Valid() bool {
+	return k == LibraryMovies || k == LibraryShows || k == LibraryMusic
+}
 
 // Library is a set of folders scanned as one collection.
 type Library struct {
@@ -39,6 +42,9 @@ type LibraryCounts struct {
 	Movies       int64
 	Shows        int64
 	Episodes     int64
+	Artists      int64
+	Albums       int64
+	Tracks       int64
 	Files        int64
 	MissingFiles int64
 }
@@ -51,10 +57,20 @@ const (
 	ItemShow    ItemKind = "show"
 	ItemSeason  ItemKind = "season"
 	ItemEpisode ItemKind = "episode"
+	// Music: an artist's children are albums, an album's are tracks.
+	ItemArtist ItemKind = "artist"
+	ItemAlbum  ItemKind = "album"
+	ItemTrack  ItemKind = "track"
 )
 
-// Playable reports whether items of this kind have media files.
+// Playable reports whether items of this kind are videos with media files.
 func (k ItemKind) Playable() bool { return k == ItemMovie || k == ItemEpisode }
+
+// Music reports whether the kind belongs to a music library.
+func (k ItemKind) Music() bool { return k == ItemArtist || k == ItemAlbum || k == ItemTrack }
+
+// HasFiles reports whether items of this kind have media files: videos and tracks.
+func (k ItemKind) HasFiles() bool { return k.Playable() || k == ItemTrack }
 
 // Item is a movie, show, season or episode.
 type Item struct {

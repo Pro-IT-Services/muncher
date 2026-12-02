@@ -287,7 +287,8 @@ func (s *server) metadataJSON(ctx context.Context, it *domain.Item, admin bool, 
 		return err
 	}
 	ext := map[string]string{}
-	for _, k := range []string{domain.ProviderTMDb, domain.ProviderIMDb, domain.ProviderTVDB} {
+	for _, k := range []string{domain.ProviderTMDb, domain.ProviderIMDb, domain.ProviderTVDB, domain.ProviderMusicBrainz,
+		domain.ProviderMusicBrainzAlbum, domain.ProviderMusicBrainzGroup, domain.ProviderMusicBrainzAlbumArt} {
 		if ids[k] != "" {
 			ext[k] = ids[k]
 		}
@@ -318,6 +319,7 @@ type metadataSettingsJSON struct {
 	OMDbKeyFromEnv   bool   `json:"omdbKeyFromEnv"`
 	HasFanartKey     bool   `json:"hasFanartKey"`
 	FanartKeyFromEnv bool   `json:"fanartKeyFromEnv"`
+	MusicBrainz      bool   `json:"musicBrainz"`
 }
 
 func (s *server) getMetadataSettings(w http.ResponseWriter, r *http.Request) {
@@ -328,7 +330,7 @@ func (s *server) getMetadataSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// The keys themselves are never sent back.
 	writeJSON(w, http.StatusOK, metadataSettingsJSON{st.Language, st.Country, st.TMDbKey != "", st.TMDbFromEnv,
-		st.OMDbKey != "", st.OMDbFromEnv, st.FanartKey != "", st.FanartFromEnv})
+		st.OMDbKey != "", st.OMDbFromEnv, st.FanartKey != "", st.FanartFromEnv, !st.MusicBrainzOff})
 }
 
 func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
@@ -338,6 +340,8 @@ func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
 		TMDbKey   *string `json:"tmdbKey"` // absent: keep; "": remove
 		OMDbKey   *string `json:"omdbKey"`
 		FanartKey *string `json:"fanartKey"`
+		// MusicBrainz: absent keeps the setting.
+		MusicBrainz *bool `json:"musicBrainz"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -348,7 +352,11 @@ func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "metadata settings", err)
 		return
 	}
-	next := metadata.Settings{Language: strings.TrimSpace(req.Language), Country: strings.ToUpper(strings.TrimSpace(req.Country))}
+	next := metadata.Settings{Language: strings.TrimSpace(req.Language), Country: strings.ToUpper(strings.TrimSpace(req.Country)),
+		MusicBrainzOff: cur.MusicBrainzOff}
+	if req.MusicBrainz != nil {
+		next.MusicBrainzOff = !*req.MusicBrainz
+	}
 	keep := metadata.Keep{TMDb: req.TMDbKey == nil, OMDb: req.OMDbKey == nil, Fanart: req.FanartKey == nil}
 	type keyChange struct {
 		req     *string

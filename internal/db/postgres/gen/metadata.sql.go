@@ -808,12 +808,12 @@ func (q *Queries) ListItemsMissingSearchText(ctx context.Context, rowLimit int32
 
 const listItemsNeedingMetadata = `-- name: ListItemsNeedingMetadata :many
 SELECT i.id FROM items i
-WHERE i.library_id = $1 AND i.kind IN ('movie', 'show')
+WHERE i.library_id = $1 AND i.kind IN ('movie', 'show', 'album', 'artist')
   AND (i.metadata_refreshed_at IS NULL OR i.metadata_refreshed_at < $2
     -- a show with new episodes
     OR (i.kind = 'show' AND EXISTS (SELECT 1 FROM items e WHERE e.show_id = i.id AND e.kind = 'episode'
         AND e.parent_index_number IS NOT NULL AND e.metadata_refreshed_at IS NULL)))
-ORDER BY i.added_at DESC, i.id
+ORDER BY CASE WHEN i.kind = 'artist' THEN 1 ELSE 0 END, i.added_at DESC, i.id
 LIMIT $3
 `
 
@@ -824,7 +824,8 @@ type ListItemsNeedingMetadataParams struct {
 }
 
 // Items whose metadata should be fetched: never refreshed, or refreshed
-// before the cutoff. Seasons and episodes come with their show.
+// before the cutoff. Seasons and episodes come with their show. Albums come
+// before artists, so an artist can use what its albums' lookups found.
 func (q *Queries) ListItemsNeedingMetadata(ctx context.Context, arg ListItemsNeedingMetadataParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listItemsNeedingMetadata, arg.LibraryID, arg.Before, arg.RowLimit)
 	if err != nil {
@@ -849,7 +850,7 @@ const listLibraryGenres = `-- name: ListLibraryGenres :many
 SELECT t.name, COUNT(*) AS items FROM tags t
 JOIN item_tags it ON it.tag_id = t.id
 JOIN items i ON i.id = it.item_id
-WHERE t.kind = 'genre' AND i.library_id = $1 AND i.kind IN ('movie', 'show') AND i.available = TRUE
+WHERE t.kind = 'genre' AND i.library_id = $1 AND i.kind IN ('movie', 'show', 'album') AND i.available = TRUE
   -- Viewer access: admins see everything; others their libraries, within their age limit.
   AND EXISTS (SELECT 1 FROM users v WHERE v.id = $2
         AND (v.role IN ('owner', 'admin') OR (
@@ -870,6 +871,7 @@ type ListLibraryGenresRow struct {
 	Items int64
 }
 
+// Genres counted by title: movies, shows and albums.
 func (q *Queries) ListLibraryGenres(ctx context.Context, arg ListLibraryGenresParams) ([]ListLibraryGenresRow, error) {
 	rows, err := q.db.Query(ctx, listLibraryGenres, arg.LibraryID, arg.UserID)
 	if err != nil {

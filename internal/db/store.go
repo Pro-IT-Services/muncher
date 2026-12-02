@@ -76,6 +76,7 @@ type Repos interface {
 	Requests() RequestRepo
 	Issues() IssueRepo
 	Downloads() DownloadRepo
+	Playlists() PlaylistRepo
 }
 
 // DownloadRepo stores copies made for watching offline.
@@ -92,6 +93,22 @@ type DownloadRepo interface {
 	Expired(ctx context.Context, now time.Time) ([]*domain.Download, error)
 	// CountActive counts a user's copies that are waiting, being made or ready.
 	CountActive(ctx context.Context, userID string) (int64, error)
+}
+
+// PlaylistRepo stores people's playlists.
+type PlaylistRepo interface {
+	Insert(ctx context.Context, p *domain.Playlist) error
+	Get(ctx context.Context, id string) (*domain.Playlist, error)
+	ListByUser(ctx context.Context, userID string) ([]*domain.Playlist, error)
+	Rename(ctx context.Context, id, name string, now time.Time) error
+	Delete(ctx context.Context, id string) error
+	Entries(ctx context.Context, playlistID string) ([]*domain.PlaylistEntry, error)
+	CountEntries(ctx context.Context, playlistID string) (int64, error)
+	// AddEntries appends items in the order given and returns the new entries.
+	AddEntries(ctx context.Context, playlistID string, itemIDs []string, now time.Time) ([]*domain.PlaylistEntry, error)
+	RemoveEntry(ctx context.Context, playlistID, entryID string, now time.Time) error
+	// SetOrder numbers the entries in the order given (every entry, once).
+	SetOrder(ctx context.Context, playlistID string, entryIDs []string, now time.Time) error
 }
 
 // RequestRepo stores requests, the servers they are sent to, per-user rules
@@ -261,6 +278,8 @@ const (
 
 // ItemRepo stores the catalogue.
 type ItemRepo interface {
+	// SetExtra replaces an item's extra JSON (music: the track's artists).
+	SetExtra(ctx context.Context, id, extra string, now time.Time) error
 	Insert(ctx context.Context, it *domain.Item) error
 	Get(ctx context.Context, id string) (*domain.Item, error)
 	GetByGroupKey(ctx context.Context, libraryID, key string) (*domain.Item, error)

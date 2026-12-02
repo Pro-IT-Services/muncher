@@ -150,7 +150,7 @@ export function ManagePage({ id, libraries }: { id: string; libraries: Library[]
         )}
       </section>
 
-      <ReportsPanel id={id} kind={lib?.kind ?? "movie"} />
+      <ReportsPanel id={id} kind={lib?.kind === "show" ? "show" : "movie"} />
     </>
   );
 }

@@ -454,7 +454,7 @@ paths:
               required: [name, kind, paths]
               properties:
                 name: { type: string }
-                kind: { type: string, enum: [movie, show] }
+                kind: { type: string, enum: [movie, show, music] }
                 paths: { type: array, items: { type: string }, minItems: 1 }
       responses:
         "201":
@@ -655,6 +655,7 @@ paths:
                 tmdbKey: { type: string, description: "Omit to keep the stored key; an empty string removes it" }
                 omdbKey: { type: string, description: "OMDb key for IMDb, Rotten Tomatoes and Metacritic scores; omit to keep, empty removes" }
                 fanartKey: { type: string, description: "fanart.tv project key for logos, banners and landscapes; omit to keep, empty removes" }
+                musicBrainz: { type: boolean, description: "look music up on MusicBrainz and the Cover Art Archive; omit to keep" }
       responses:
         "200":
           description: The saved settings. A new key or language queues a full metadata refresh.
@@ -2288,6 +2289,224 @@ paths:
               schema: { $ref: "#/components/schemas/CastSettings" }
         "422": { $ref: "#/components/responses/Error" }
 
+  /api/v1/libraries/{id}/music/{view}:
+    get:
+      summary: A music library's albums, artists or tracks
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: view, in: path, required: true, schema: { type: string, enum: [albums, artists, tracks] } }
+        - { name: sort, in: query, schema: { type: string, enum: [title, added, year, played, random] } }
+        - { name: genre, in: query, schema: { type: string } }
+        - { name: letter, in: query, schema: { type: string }, description: Names starting with these letters }
+        - { name: favorites, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 500 } }
+        - { name: offset, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: Cards (albums, artists) or tracks, with the number of matches
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items: { type: array, items: {} }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/tracks:
+    get:
+      summary: The tracks of an album (in order), an artist (oldest album first) or a track
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Tracks
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Track" } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/listened:
+    post:
+      summary: Report how far a track was played when it stopped; half of it, or four minutes, counts as a play
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                positionMs: { type: integer }
+                durationMs: { type: integer }
+      responses:
+        "200":
+          description: The track's play state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  played: { type: boolean }
+                  playCount: { type: integer }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/favorite:
+    post:
+      summary: Mark an item as a favourite, or not
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                favorite: { type: boolean }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  favorite: { type: boolean }
+
+  /api/v1/files/{id}/audio:
+    get:
+      summary: A track converted for the browser (MP3, AAC or Opus), from a start position
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: format, in: query, schema: { type: string, enum: [mp3, aac, opus], default: mp3 } }
+        - { name: bitrate, in: query, schema: { type: integer, default: 192 }, description: kbit/s }
+        - { name: startMs, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: The audio, streamed as it is converted
+          content:
+            audio/mpeg: {}
+            audio/aac: {}
+            audio/ogg: {}
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v1/playlists:
+    get:
+      summary: The signed-in user's playlists
+      responses:
+        "200":
+          description: Playlists by name
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Playlist" } }
+    post:
+      summary: Make a playlist, optionally with tracks (albums, artists and playlists add their tracks)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                itemIds: { type: array, items: { type: string } }
+      responses:
+        "201":
+          description: The playlist with its tracks
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playlist" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/playlists/{id}:
+    get:
+      summary: A playlist with its tracks
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The playlist
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playlist" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      summary: Rename a playlist
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+      responses:
+        "200":
+          description: The playlist
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playlist" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete a playlist
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/playlists/{id}/entries:
+    post:
+      summary: Add tracks at the end (albums, artists and playlists add their tracks)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                itemIds: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: The playlist
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playlist" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/playlists/{id}/entries/{entry}:
+    delete:
+      summary: Take one entry out of a playlist
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: entry, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/playlists/{id}/order:
+    put:
+      summary: Reorder a playlist (every entry id, once, in the new order)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entryIds: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: The playlist
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playlist" }
+        "422": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -2332,6 +2551,42 @@ components:
       properties:
         memberId: { type: string }
         group: { $ref: "#/components/schemas/TogetherState" }
+
+    Track:
+      type: object
+      properties:
+        id: { type: string }
+        entryId: { type: string, description: The playlist entry, in playlists }
+        title: { type: string }
+        artists: { type: array, items: { type: string } }
+        albumId: { type: string }
+        albumTitle: { type: string }
+        artistId: { type: string }
+        artistName: { type: string }
+        disc: { type: integer }
+        number: { type: integer }
+        year: { type: integer }
+        runtimeMs: { type: integer }
+        posterId: { type: string }
+        favorite: { type: boolean }
+        playCount: { type: integer }
+        fileId: { type: string }
+        container: { type: string }
+        codec: { type: string }
+        bitrate: { type: integer }
+        sampleRate: { type: integer }
+        channels: { type: integer }
+
+    Playlist:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        count: { type: integer }
+        durationMs: { type: integer }
+        updatedAt: { type: string, format: date-time }
+        posterIds: { type: array, items: { type: string } }
+        tracks: { type: array, items: { $ref: "#/components/schemas/Track" } }
 
     Download:
       type: object
@@ -2954,7 +3209,7 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [movie, show] }
+        kind: { type: string, enum: [movie, show, music] }
         paths: { type: array, items: { type: string }, description: Admins only }
         lastScanAt: { type: string, format: date-time }
         counts:
@@ -2963,6 +3218,9 @@ components:
             movies: { type: integer }
             shows: { type: integer }
             episodes: { type: integer }
+            artists: { type: integer }
+            albums: { type: integer }
+            tracks: { type: integer }
             files: { type: integer }
             missingFiles: { type: integer }
 
@@ -2970,7 +3228,7 @@ components:
       type: object
       properties:
         id: { type: string }
-        kind: { type: string, enum: [movie, show, season, episode] }
+        kind: { type: string, enum: [movie, show, season, episode, artist, album, track] }
         title: { type: string }
         year: { type: integer }
         indexNumber: { type: integer }
@@ -3007,6 +3265,7 @@ components:
         omdbKeyFromEnv: { type: boolean }
         hasFanartKey: { type: boolean }
         fanartKeyFromEnv: { type: boolean }
+        musicBrainz: { type: boolean, description: Music lookups on MusicBrainz and the Cover Art Archive }
 
     Credit:
       type: object

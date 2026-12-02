@@ -60,7 +60,7 @@ func (b *itemQuery) build(q domain.ItemQuery) (where, order string) {
 		}
 	}
 	if q.TopLevel {
-		w = append(w, "i.kind IN ('movie', 'show')")
+		w = append(w, "i.kind IN ('movie', 'show', 'artist')")
 	}
 	if len(q.Kinds) > 0 {
 		ks := make([]string, len(q.Kinds))
@@ -78,7 +78,8 @@ func (b *itemQuery) build(q domain.ItemQuery) (where, order string) {
 	}
 	if q.Genre != "" {
 		w = append(w, `EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
-		  WHERE it.item_id = COALESCE(i.show_id, i.id) AND t.kind = 'genre' AND t.name_norm = `+b.arg(q.Genre)+`)`)
+		  WHERE it.item_id = CASE WHEN i.kind IN ('season', 'episode') THEN i.show_id ELSE i.id END
+		    AND t.kind = 'genre' AND t.name_norm = `+b.arg(q.Genre)+`)`)
 	}
 	if q.PersonID != "" {
 		w = append(w, "EXISTS (SELECT 1 FROM item_people ip WHERE ip.item_id = i.id AND CAST(ip.person_id AS TEXT) = "+b.arg(q.PersonID)+")")

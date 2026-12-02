@@ -148,7 +148,7 @@ function Libraries({ libraries }: { libraries: Library[] }) {
 function LibraryDialog(props: { library: Library | null; onClose: () => void; onDelete?: () => void }) {
   const l = props.library;
   const [name, setName] = useState(l?.name ?? "");
-  const [kind, setKind] = useState<"movie" | "show">(l?.kind ?? "movie");
+  const [kind, setKind] = useState<Library["kind"]>(l?.kind ?? "movie");
   const [paths, setPaths] = useState<string[]>(l?.paths ?? []);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
@@ -185,6 +185,10 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
             <button type="button" className={kind === "show" ? "choice-item selected" : "choice-item"} onClick={() => setKind("show")}>
               <strong>TV shows</strong>
               <span>A folder per show: "Lost/Season 01/Lost - S01E01.mkv"</span>
+            </button>
+            <button type="button" className={kind === "music" ? "choice-item selected" : "choice-item"} onClick={() => setKind("music")}>
+              <strong>Music</strong>
+              <span>Filed by the songs' tags; folders like "Artist/Album/01 Song.flac" fill gaps</span>
             </button>
           </div>
         )}

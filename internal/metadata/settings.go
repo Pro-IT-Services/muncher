@@ -19,6 +19,7 @@ const (
 	keyTMDb     = "metadata.tmdb_key"   // encrypted
 	keyOMDb     = "metadata.omdb_key"   // encrypted
 	keyFanart   = "metadata.fanart_key" // encrypted
+	keyMBOff    = "metadata.musicbrainz_off"
 )
 
 // Settings are the admin's metadata preferences.
@@ -34,6 +35,9 @@ type Settings struct {
 	// FanartKey adds logos, banners and landscape art from fanart.tv.
 	FanartKey     string
 	FanartFromEnv bool
+	// MusicBrainzOff stops music lookups on musicbrainz.org and the Cover
+	// Art Archive; music then uses file tags and local art only.
+	MusicBrainzOff bool
 }
 
 // Keep lists the stored keys a save leaves untouched.
@@ -102,6 +106,11 @@ func LoadSettings(ctx context.Context, store db.Store, box *secrets.Box) (Settin
 	} else if v != "" {
 		s.Country = v
 	}
+	if v, err := getString(ctx, store, keyMBOff); err != nil {
+		return s, err
+	} else {
+		s.MusicBrainzOff = v == "1"
+	}
 	var err error
 	if s.TMDbKey, s.TMDbFromEnv, err = loadKey(ctx, store, box, keyTMDb, "MUNCHER_TMDB_KEY"); err != nil {
 		return s, err
@@ -152,6 +161,13 @@ func SaveSettings(ctx context.Context, store db.Store, box *secrets.Box, s Setti
 			return err
 		}
 		if err := setString(ctx, r, keyCountry, s.Country); err != nil {
+			return err
+		}
+		off := ""
+		if s.MusicBrainzOff {
+			off = "1"
+		}
+		if err := setString(ctx, r, keyMBOff, off); err != nil {
 			return err
 		}
 		for i, k := range keys {

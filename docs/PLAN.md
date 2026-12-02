@@ -421,6 +421,56 @@ Implementation notes (Phase 7, second part: downloads, watch together, Chromecas
   (`internal/app/cast_test.go`). Casting itself needs a Chromecast and https, so it is to be
   tried on a real one, like the Jellyfin apps.
 
+Implementation notes (Phase 8, first round: music):
+
+- Scope agreed for this round: music only (libraries, artists, albums, songs, playlists, a web
+  player) with file tags plus MusicBrainz, and the Jellyfin-compatible API for Finamp and
+  Symfonium. Live TV and DVR, photos, books, DLNA and plugins are later rounds.
+- Model: music fits the four-layer model. A music library holds artists; an album's parent is
+  its artist; a song's parent is its album, and `show_id` points at the artist as it points at
+  the show for episodes. A song's `index_number` is its track number and
+  `parent_index_number` its disc; the song's own artists (guests, compilations) are in its
+  `extra` JSON. Migration 00010 widens the kind checks; SQLite cannot change a CHECK
+  constraint, so it rebuilds `libraries` and `items` outside a transaction with foreign keys
+  off (SQLite's documented procedure) and recreates the indexes and search triggers; a test
+  migrates a database with data through it. Music without a rating counts as "for everyone",
+  so an age limit that hides unrated titles does not hide a music library.
+- Scanning: music is filed by tags, so a new or changed audio file is probed before it is filed
+  (in batches of 64, probes in parallel, filing one at a time). Tags first (Picard's MusicBrainz
+  ids too), then folder and file names (`Artist/Album (1997)/CD2/01 - Title.flac`). Albums group
+  under the album artist, a compilation under Various Artists. A retagged file moves to its new
+  song with its play counts; moved files are recognised as before. "Bonus" and "Extras" folders
+  are scanned in music libraries.
+- Metadata: albums and artists refresh like movies and shows. Covers come from the album's
+  folder (`cover.jpg`, `folder.jpg` …, also above a `CD1` folder), then from inside the files
+  (taken out with FFmpeg when first shown and cached), then from the Cover Art Archive; artist
+  pictures from their folder and, with a fanart.tv key, from fanart.tv. MusicBrainz (no key; on
+  by default, can be switched off in the metadata settings) gives ids, genres and release dates;
+  the files' own genres win. Requests to MusicBrainz go out at most one a second with a User-Agent
+  naming only the software, and answers are cached for a month. The Cover Art Archive redirects to
+  the Internet Archive, so `*.archive.org` is an allowed image host (HTTPS only).
+- Playing: the web player is one `<audio>` element with a queue (play next, add to queue,
+  shuffle, repeat, volume), lock-screen and media-key controls, and a queue that survives a
+  reload (per person). Files the browser plays are streamed as they are; others are converted
+  by the server to MP3 (or AAC or Opus) as they play, starting again where you seek, at most 8
+  at once. A song counts as played after half of it or four minutes (the scrobbling rule);
+  songs keep no resume position.
+- Playlists belong to one person, keep their order and may repeat a song; albums, artists and
+  other playlists add their songs. They are in backups.
+- Jellyfin-compatible API: artists, albums and songs as MusicArtist, MusicAlbum and Audio, with
+  album and artist fields, `/Artists`, `/Artists/AlbumArtists`, `/MusicGenres`, artist and album
+  filters, `/Audio/{id}/universal` and `/Audio/{id}/stream` (as it is when the app's container
+  list allows it, else converted), PlaybackInfo for songs, play counts from
+  `/Sessions/Playing/Stopped`, playlists (a Playlists view, `/Playlists` and its items, moving and
+  removing entries, deleting), and instant mixes (the same artist, the same genre, then the
+  library). Transcoding for apps is progressive HTTP, not HLS.
+- Tests: tags and folder names (`internal/music`), the scanner with real tagged files
+  (`internal/library/music_test.go`), the migration with data, the music conformance test on both
+  databases (availability, album lengths, age limits, playlists), the web API end to end with a
+  MusicBrainz and Cover Art Archive stand-in (`internal/app/music_test.go`) and the compatible
+  API as Finamp and Symfonium call it (`internal/app/jellyfin_music_test.go`). Finamp and
+  Symfonium themselves are to be tried on devices, like the other apps.
+
 ### 4.2 Dependency policy
 
 - Before every build: `govulncheck ./...` and `npm audit`. CI fails on known vulnerabilities.
@@ -759,7 +809,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly. **Status 2026-12-02: done.** Covered by a real crash-and-resume test, a scanned-library rename and undo, and an API test on both databases; checked in the browser. OMDb, fanart.tv and provider caching moved on to Phase 6 (see notes) |
 | 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues; OMDb and fanart.tv providers, provider response caching (from Phase 5) | Request to available loop verified against real Radarr and Sonarr instances. **Status 2026-12-02: built**; the loop passes end to end against stand-ins and in the browser; the run against real Radarr and Sonarr is still to do (see notes) |
 | 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play. **Status 2026-12-02: Jellyfin-compatible API built** for Findroid, Swiftfin, Infuse and Jellyfin for Android TV (agreed list); scripted end to end in tests, to be tried on devices with `docs/jellyfin-apps.md`. Downloads, watch together and Chromecast casting built and tested on the server; Chromecast and the apps still to be tried on devices |
-| 8. More media | Music, then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Planned separately when Phase 6 is done |
+| 8. More media | Music first (this round); then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Music: a tagged music library scans into artists, albums and songs; covers and MusicBrainz details are added; the web player plays FLAC, MP3, AAC and converted files with a queue; playlists work; Finamp and Symfonium can browse, play and keep playlists. **Status 2026-12-02: music built**; covered by tests on both databases and checked in the browser; Finamp and Symfonium still to be tried on devices. Later rounds are planned when music is accepted |
 
 ## 11. Risks
 

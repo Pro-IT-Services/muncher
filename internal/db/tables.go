@@ -202,6 +202,13 @@ var BackupTables = []Table{
 	{Name: "item_ratings", OrderBy: "item_id, source", Columns: []Column{
 		{"item_id", ColID}, {"source", ColText}, {"value", ColFloat}, {"votes", ColInt}, {"updated_at", ColInt},
 	}},
+	// Music.
+	{Name: "playlists", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"user_id", ColID}, {"name", ColText}, {"created_at", ColInt}, {"updated_at", ColInt},
+	}},
+	{Name: "playlist_entries", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"playlist_id", ColID}, {"item_id", ColID}, {"position", ColInt}, {"added_at", ColInt},
+	}},
 }
 
 // NotBackedUp lists tables deliberately left out of backups.
