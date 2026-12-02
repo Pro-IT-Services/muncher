@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Library, type RequestRules } from "../api";
-import { Alert, Field } from "../components";
-import { relative } from "../format";
+import { Alert, Backdrop, Field } from "../components";
+import { count, relative } from "../format";
 import { Link } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -179,7 +179,7 @@ function UserDialog(props: {
   }
 
   return (
-    <div className="modal-backdrop" onClick={props.onClose}>
+    <Backdrop onClose={props.onClose}>
       <form className="card modal modal-wide" onSubmit={submit} onClick={(e) => e.stopPropagation()} aria-label="Person">
         <h2>{u ? `Edit ${u.username}` : "Add a person"}</h2>
         <div className="grid2">
@@ -300,7 +300,7 @@ function UserDialog(props: {
           )}
         </div>
       </form>
-    </div>
+    </Backdrop>
   );
 }
 
@@ -428,7 +428,7 @@ export function StatsPanel() {
           <ul className="small plain-list">
             {s.users.map((u) => (
               <li key={u.id}>
-                {u.name} <span className="muted">· {u.plays} plays, {u.hours} h</span>
+                {u.name} <span className="muted">{count(u.plays, "play")}, {u.hours} h</span>
               </li>
             ))}
           </ul>

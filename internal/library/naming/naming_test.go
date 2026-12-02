@@ -75,6 +75,12 @@ func TestParseEpisode(t *testing.T) {
 		{"The Daily Show/The Daily Show 2024-03-15 Guest Name.mp4", Episode{ShowTitle: "The Daily Show", Season: 2024, AirDate: "2024-03-15", Title: "Guest Name"}},
 		// Anime-style absolute numbering.
 		{"One Piece/[Group] One Piece - 1071 [1080p].mkv", Episode{ShowTitle: "One Piece", Season: 1, Episode: 1071, Absolute: true}},
+		{"Frieren/Frieren - 12v2 [1080p].mkv", Episode{ShowTitle: "Frieren", Season: 1, Episode: 12, Absolute: true}},
+		// Fansub releases straight in the library root, and seasons in the title.
+		{"[SubsPlease] Sousou no Frieren - 05 (1080p) [A1B2C3D4].mkv", Episode{ShowTitle: "Sousou no Frieren", Season: 1, Episode: 5, Absolute: true}},
+		{"Mushoku Tensei/[SubsPlease] Mushoku Tensei S2 - 05 (1080p).mkv", Episode{ShowTitle: "Mushoku Tensei", Season: 2, Episode: 5}},
+		{"[Erai-raws] Kimetsu no Yaiba 2nd Season - 03 [1080p].mkv", Episode{ShowTitle: "Kimetsu no Yaiba", Season: 2, Episode: 3}},
+		{"Vinland Saga/Vinland Saga Season 2 - 24.mkv", Episode{ShowTitle: "Vinland Saga", Season: 2, Episode: 24}},
 		// Show ids in the folder name.
 		{"Dark (2017) [tvdbid-334824]/Season 2/Dark - S02E01.mkv", Episode{ShowTitle: "Dark", ShowYear: 2017, Season: 2, Episode: 1}},
 	}
@@ -88,7 +94,9 @@ func TestParseEpisode(t *testing.T) {
 			t.Errorf("%q:\n got  %+v\n want %+v", c.rel, got, c.want)
 		}
 	}
-	for _, bad := range []string{"Random Show/random file.mkv", "notes.mkv"} {
+	// Not episodes: a year after the dash, an anime film, a plain movie.
+	for _, bad := range []string{"Random Show/random file.mkv", "notes.mkv", "Akira/Akira - 1988.mkv",
+		"[Group] Kimi no Na wa (2016) [1080p].mkv", "Spirited Away (2001)/Spirited Away (2001).mkv", "Naruto - 50.mkv"} {
 		if got, ok := ParseEpisode(bad); ok {
 			t.Errorf("%q parsed as %+v", bad, got)
 		}

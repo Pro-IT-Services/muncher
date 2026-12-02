@@ -31,6 +31,8 @@ type PersonCredit struct {
 	Character  string
 	Order      int
 	ProfileURL string
+	// ImageProvider is where ProfileURL comes from: tmdb (the default) or anilist.
+	ImageProvider string
 }
 
 // ImageMeta is artwork offered by a provider, or found next to the media.
@@ -86,6 +88,8 @@ type SeasonMeta struct {
 	Overview  string
 	AirDate   string
 	PosterURL string
+	// PosterProvider is where PosterURL comes from: tmdb (the default) or anilist.
+	PosterProvider string
 	// EpisodeCount is TMDb's count (shows only; aired or not).
 	EpisodeCount int
 	Episodes     []EpisodeMeta // filled when the season is fetched

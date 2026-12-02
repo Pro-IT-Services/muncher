@@ -83,8 +83,8 @@ export function ManagePage({ id, libraries }: { id: string; libraries: Library[]
   return (
     <>
       <div className="muted">
-        <Link to="/admin" className="crumb">
-          Server
+        <Link to="/admin/libraries" className="crumb">
+          Libraries
         </Link>
       </div>
       <div className="page-head">
@@ -150,7 +150,7 @@ export function ManagePage({ id, libraries }: { id: string; libraries: Library[]
         )}
       </section>
 
-      <ReportsPanel id={id} kind={lib?.kind === "show" ? "show" : "movie"} />
+      <ReportsPanel id={id} kind={lib && lib.kind !== "movie" ? "show" : "movie"} />
     </>
   );
 }
@@ -208,7 +208,9 @@ function NamingPanel(props: { lib: Library; settings: ManagerSettings; onSaved: 
     }
   }
 
-  const fields = TEMPLATE_FIELDS.filter((f) => f.kind === props.lib.kind);
+  // Anime and documentary libraries hold both, so they have both sets of names.
+  const mixed = props.lib.kind === "anime" || props.lib.kind === "documentary";
+  const fields = TEMPLATE_FIELDS.filter((f) => mixed || f.kind === props.lib.kind);
   return (
     <section className="panel">
       <h2>Naming</h2>
@@ -233,7 +235,7 @@ function NamingPanel(props: { lib: Library; settings: ManagerSettings; onSaved: 
           text in <span className="path">[ ]</span> is left out when a field in it is empty.
         </p>
         <p className="small">
-          Example: <span className="path">{props.lib.kind === "show" ? settings.examples.episode : settings.examples.movie}</span>{" "}
+          Example: <span className="path">{props.lib.kind === "movie" ? settings.examples.movie : settings.examples.episode}</span>{" "}
           <span className="muted">(as saved)</span>
         </p>
         <Alert>{error}</Alert>
@@ -364,7 +366,7 @@ function BatchView(props: {
           <ul className="plain-list small">
             {props.conflicts.map((c) => (
               <li key={c.itemId + c.reason}>
-                <Link to={`/item/${c.itemId}`}>{c.title}</Link> <span className="muted">— {c.reason}</span>
+                <Link to={`/item/${c.itemId}`}>{c.title}</Link> <span className="muted">: {c.reason}</span>
               </li>
             ))}
           </ul>
@@ -505,7 +507,7 @@ function ReportsPanel({ id, kind }: { id: string; kind: "movie" | "show" }) {
               <ul className="plain-list small">
                 {list.map((it, i) => (
                   <li key={it.itemId + i}>
-                    <Link to={`/item/${it.itemId}`}>{it.title}</Link> {it.detail && <span className="muted">— {it.detail}</span>}
+                    <Link to={`/item/${it.itemId}`}>{it.title}</Link> {it.detail && <span className="muted">: {it.detail}</span>}
                   </li>
                 ))}
               </ul>

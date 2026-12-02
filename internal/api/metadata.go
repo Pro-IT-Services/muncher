@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -288,7 +289,7 @@ func (s *server) metadataJSON(ctx context.Context, it *domain.Item, admin bool, 
 	}
 	ext := map[string]string{}
 	for _, k := range []string{domain.ProviderTMDb, domain.ProviderIMDb, domain.ProviderTVDB, domain.ProviderMusicBrainz,
-		domain.ProviderMusicBrainzAlbum, domain.ProviderMusicBrainzGroup, domain.ProviderMusicBrainzAlbumArt} {
+		domain.ProviderMusicBrainzAlbum, domain.ProviderMusicBrainzGroup, domain.ProviderMusicBrainzAlbumArt, domain.ProviderAniList} {
 		if ids[k] != "" {
 			ext[k] = ids[k]
 		}
@@ -320,6 +321,13 @@ type metadataSettingsJSON struct {
 	HasFanartKey     bool   `json:"hasFanartKey"`
 	FanartKeyFromEnv bool   `json:"fanartKeyFromEnv"`
 	MusicBrainz      bool   `json:"musicBrainz"`
+	// Muncher's own keys: whether this build has them, whether the admin
+	// lets them stand in, and which ones are in use now.
+	BuiltInTMDb     bool `json:"builtInTmdb"`
+	BuiltInFanart   bool `json:"builtInFanart"`
+	UseBuiltIn      bool `json:"useBuiltIn"`
+	TMDbIsBuiltIn   bool `json:"tmdbIsBuiltIn"`
+	FanartIsBuiltIn bool `json:"fanartIsBuiltIn"`
 }
 
 func (s *server) getMetadataSettings(w http.ResponseWriter, r *http.Request) {
@@ -329,8 +337,10 @@ func (s *server) getMetadataSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The keys themselves are never sent back.
+	bt, bf := metadata.BuiltIn()
 	writeJSON(w, http.StatusOK, metadataSettingsJSON{st.Language, st.Country, st.TMDbKey != "", st.TMDbFromEnv,
-		st.OMDbKey != "", st.OMDbFromEnv, st.FanartKey != "", st.FanartFromEnv, !st.MusicBrainzOff})
+		st.OMDbKey != "", st.OMDbFromEnv, st.FanartKey != "", st.FanartFromEnv, !st.MusicBrainzOff,
+		bt, bf, st.UseBuiltIn, st.TMDbBuiltIn, st.FanartBuiltIn})
 }
 
 func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
@@ -342,6 +352,8 @@ func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
 		FanartKey *string `json:"fanartKey"`
 		// MusicBrainz: absent keeps the setting.
 		MusicBrainz *bool `json:"musicBrainz"`
+		// UseBuiltIn: absent keeps the setting.
+		UseBuiltIn *bool `json:"useBuiltIn"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -353,9 +365,12 @@ func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := metadata.Settings{Language: strings.TrimSpace(req.Language), Country: strings.ToUpper(strings.TrimSpace(req.Country)),
-		MusicBrainzOff: cur.MusicBrainzOff}
+		MusicBrainzOff: cur.MusicBrainzOff, UseBuiltIn: cur.UseBuiltIn}
 	if req.MusicBrainz != nil {
 		next.MusicBrainzOff = !*req.MusicBrainz
+	}
+	if req.UseBuiltIn != nil {
+		next.UseBuiltIn = *req.UseBuiltIn
 	}
 	keep := metadata.Keep{TMDb: req.TMDbKey == nil, OMDb: req.OMDbKey == nil, Fanart: req.FanartKey == nil}
 	type keyChange struct {
@@ -385,42 +400,23 @@ func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
 	newTMDb := !keep.TMDb && next.TMDbKey != "" && next.TMDbKey != cur.TMDbKey
 	newOMDb := !keep.OMDb && next.OMDbKey != "" && next.OMDbKey != cur.OMDbKey
 	newFanart := !keep.Fanart && next.FanartKey != "" && next.FanartKey != cur.FanartKey
-	checks := []struct {
-		on      bool
-		name    string
-		check   func(context.Context) error
-		authErr error
-	}{
-		{newTMDb, "TMDb", metadata.NewTMDb(next.TMDbKey, next.Language, next.Country).Check, metadata.ErrTMDbAuth},
-		{newOMDb, "OMDb", metadata.NewOMDb(next.OMDbKey, nil).Check, metadata.ErrOMDbAuth},
-		{newFanart, "fanart.tv", metadata.NewFanart(next.FanartKey, nil).Check, metadata.ErrFanartAuth},
-	}
-	for _, c := range checks {
-		if !c.on {
-			continue
-		}
-		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		err := c.check(cctx)
-		cancel()
-		switch {
-		case errors.Is(err, c.authErr):
-			writeError(w, http.StatusUnprocessableEntity, "invalid_key", c.name+" did not accept this key")
-			return
-		case err != nil:
-			s.Log.Warn("checking a provider key", "provider", c.name, "err", err)
-			writeError(w, http.StatusBadGateway, "upstream", c.name+" could not be reached to check the key; try again")
-			return
-		}
+	if !checkProviderKeys(ctx, w, s.Log, next, newTMDb, newOMDb, newFanart) {
+		return
 	}
 	if keep.TMDb {
-		next.TMDbKey = cur.TMDbKey
+		next.TMDbKey, next.TMDbBuiltIn = cur.TMDbKey, cur.TMDbBuiltIn
+	}
+	if keep.Fanart {
+		next.FanartBuiltIn = cur.FanartBuiltIn
 	}
 	if err := metadata.SaveSettings(ctx, s.Store, s.Metadata.Box, next, keep); err != nil {
 		s.internalError(w, "save metadata settings", err)
 		return
 	}
 	langChanged := next.Language != cur.Language || next.Country != cur.Country
-	if newTMDb || newOMDb || newFanart || langChanged {
+	// Turning built-in keys on or off changes the keys in use too.
+	builtInChanged := next.UseBuiltIn != cur.UseBuiltIn
+	if newTMDb || newOMDb || newFanart || langChanged || builtInChanged {
 		// Everything is fetched again with the new key or language.
 		libs, err := s.Store.Libraries().List(ctx)
 		if err == nil {
@@ -434,6 +430,39 @@ func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	s.Activity.Add(ctx, p.User.ID, "info", "settings.metadata", "Metadata settings changed by "+p.User.Username, nil)
 	s.getMetadataSettings(w, r)
+}
+
+// checkProviderKeys asks each provider whether a new key works, answering
+// the request itself and returning false when one does not.
+func checkProviderKeys(ctx context.Context, w http.ResponseWriter, log *slog.Logger, st metadata.Settings, tmdb, omdb, fanart bool) bool {
+	checks := []struct {
+		on      bool
+		name    string
+		check   func(context.Context) error
+		authErr error
+	}{
+		{tmdb, "TMDb", metadata.NewTMDb(st.TMDbKey, st.Language, st.Country).Check, metadata.ErrTMDbAuth},
+		{omdb, "OMDb", metadata.NewOMDb(st.OMDbKey, nil).Check, metadata.ErrOMDbAuth},
+		{fanart, "fanart.tv", metadata.NewFanart(st.FanartKey, nil).Check, metadata.ErrFanartAuth},
+	}
+	for _, c := range checks {
+		if !c.on {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err := c.check(cctx)
+		cancel()
+		switch {
+		case errors.Is(err, c.authErr):
+			writeError(w, http.StatusUnprocessableEntity, "invalid_key", c.name+" did not accept this key")
+			return false
+		case err != nil:
+			log.Warn("checking a provider key", "provider", c.name, "err", err)
+			writeError(w, http.StatusBadGateway, "upstream", c.name+" could not be reached to check the key; try again")
+			return false
+		}
+	}
+	return true
 }
 
 // ── admin: editing and matching ──────────────────────────────────────────
@@ -554,8 +583,14 @@ func (s *server) afterRefresh(w http.ResponseWriter, r *http.Request, it *domain
 func (s *server) setMatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TMDbID string `json:"tmdbId"`
+		// AniListID matches an item in an anime library instead.
+		AniListID string `json:"anilistId"`
 	}
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.AniListID != "" {
+		s.setAniListMatch(w, r, req.AniListID)
 		return
 	}
 	if !tmdbIDRE.MatchString(req.TMDbID) {
@@ -580,6 +615,33 @@ func (s *server) setMatch(w http.ResponseWriter, r *http.Request) {
 	s.Activity.Add(r.Context(), p.User.ID, "info", "item.matched", it.Title+" matched to TMDb "+req.TMDbID+" by "+p.User.Username,
 		map[string]any{"item": it.ID, "tmdb": req.TMDbID})
 	s.afterRefresh(w, r, it, req.TMDbID)
+}
+
+// setAniListMatch matches an anime library's movie or show to an AniList
+// entry. AniList needs no key.
+func (s *server) setAniListMatch(w http.ResponseWriter, r *http.Request, id string) {
+	if !tmdbIDRE.MatchString(id) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", "anilistId must be an AniList number")
+		return
+	}
+	it := s.matchable(w, r)
+	if it == nil {
+		return
+	}
+	if lib, err := s.Store.Libraries().Get(r.Context(), it.LibraryID); err != nil || lib.Kind != domain.LibraryAnime {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", "only anime libraries are matched on AniList")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	if err := s.Metadata.RefreshItem(ctx, it.ID, metadata.Options{MatchAniList: id}); err != nil {
+		s.metadataError(w, "match", err)
+		return
+	}
+	p := principal(r)
+	s.Activity.Add(r.Context(), p.User.ID, "info", "item.matched", it.Title+" matched to AniList "+id+" by "+p.User.Username,
+		map[string]any{"item": it.ID, "anilist": id})
+	writeJSON(w, http.StatusOK, map[string]any{"id": it.ID})
 }
 
 func (s *server) unmatch(w http.ResponseWriter, r *http.Request) {

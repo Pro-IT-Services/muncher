@@ -71,6 +71,26 @@ paths:
               schema: { $ref: "#/components/schemas/DatabaseTestResult" }
         "403": { $ref: "#/components/responses/Error" }
 
+  /api/v1/setup/metadata/check:
+    post:
+      summary: Check the wizard's metadata answers, and any own keys with their providers (setup mode only)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, metadata]
+              properties:
+                token: { type: string }
+                metadata: { $ref: "#/components/schemas/MetadataChoice" }
+      responses:
+        "204": { description: The answers are fine }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
   /api/v1/setup/complete:
     post:
       summary: Finish setup, creating the owner (setup mode only)
@@ -85,6 +105,7 @@ paths:
               properties:
                 token: { type: string }
                 database: { $ref: "#/components/schemas/DatabaseConfig" }
+                metadata: { $ref: "#/components/schemas/MetadataChoice" }
                 owner:
                   type: object
                   required: [username, password]
@@ -96,6 +117,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
 
   /api/v1/auth/login:
     post:
@@ -322,6 +344,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string } }
         - { name: sort, in: query, schema: { type: string, enum: [title, added, year, rating], default: title } }
         - { name: genre, in: query, description: Only titles with this genre, schema: { type: string } }
+        - { name: type, in: query, description: "Mixed libraries (anime, documentaries): only movies or only shows", schema: { type: string, enum: [movie, show] } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
@@ -454,8 +477,9 @@ paths:
               required: [name, kind, paths]
               properties:
                 name: { type: string }
-                kind: { type: string, enum: [movie, show, music, book, photo] }
+                kind: { type: string, enum: [movie, show, anime, documentary, music, book, photo], description: "anime and documentary libraries hold movies and shows together" }
                 paths: { type: array, items: { type: string }, minItems: 1 }
+                animeTitles: { type: string, enum: [english, romaji], description: "Anime libraries: English names (romaji where there is none) or romaji" }
       responses:
         "201":
           description: The library
@@ -478,6 +502,7 @@ paths:
               properties:
                 name: { type: string }
                 paths: { type: array, items: { type: string } }
+                animeTitles: { type: string, enum: [english, romaji], description: "Anime libraries; a change fetches every title's details again" }
       responses:
         "200":
           description: The library
@@ -656,6 +681,7 @@ paths:
                 omdbKey: { type: string, description: "OMDb key for IMDb, Rotten Tomatoes and Metacritic scores; omit to keep, empty removes" }
                 fanartKey: { type: string, description: "fanart.tv project key for logos, banners and landscapes; omit to keep, empty removes" }
                 musicBrainz: { type: boolean, description: "look music up on MusicBrainz and the Cover Art Archive; omit to keep" }
+                useBuiltIn: { type: boolean, description: "let Muncher's built-in TMDb and fanart.tv keys stand in where there is no own key; omit to keep" }
       responses:
         "200":
           description: The saved settings. A new key or language queues a full metadata refresh.
@@ -730,7 +756,10 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [tmdbId], properties: { tmdbId: { type: string } } }
+            schema:
+              type: object
+              description: A TMDb id, or for items in anime libraries an AniList id
+              properties: { tmdbId: { type: string }, anilistId: { type: string } }
       responses:
         "200":
           description: The item id (different when the item was merged into another copy of the same title)
@@ -3469,7 +3498,8 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [movie, show, music, book, photo] }
+        kind: { type: string, enum: [movie, show, anime, documentary, music, book, photo] }
+        animeTitles: { type: string, enum: [english, romaji], description: Anime libraries only }
         paths: { type: array, items: { type: string }, description: Admins only }
         lastScanAt: { type: string, format: date-time }
         counts:
@@ -3528,6 +3558,23 @@ components:
         hasFanartKey: { type: boolean }
         fanartKeyFromEnv: { type: boolean }
         musicBrainz: { type: boolean, description: Music lookups on MusicBrainz and the Cover Art Archive }
+        builtInTmdb: { type: boolean, description: This build has Muncher's own TMDb key }
+        builtInFanart: { type: boolean, description: This build has Muncher's own fanart.tv key }
+        useBuiltIn: { type: boolean, description: Built-in keys stand in where there is no own key }
+        tmdbIsBuiltIn: { type: boolean, description: The TMDb key in use is Muncher's own }
+        fanartIsBuiltIn: { type: boolean, description: The fanart.tv key in use is Muncher's own }
+
+    MetadataChoice:
+      type: object
+      description: How titles get their details, chosen in the setup wizard
+      required: [language, country, useBuiltIn]
+      properties:
+        language: { type: string, example: en-US }
+        country: { type: string, example: US }
+        useBuiltIn: { type: boolean, description: Use Muncher's built-in keys where no own key is given }
+        tmdbKey: { type: string }
+        fanartKey: { type: string }
+        omdbKey: { type: string }
 
     Credit:
       type: object

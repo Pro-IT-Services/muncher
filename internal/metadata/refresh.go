@@ -36,12 +36,15 @@ type Refresher struct {
 	client    *TMDb
 	clientFor string // settings the cached client was built for
 	mb        *MusicBrainz
+	al        *AniList
 }
 
 // Options change how one refresh behaves.
 type Options struct {
 	// MatchTMDb forces a match to this TMDb id (an admin's choice).
 	MatchTMDb string
+	// MatchAniList does the same with an AniList id (anime libraries).
+	MatchAniList string
 	// Unmatch clears the match and provider metadata, keeping file-based data.
 	Unmatch bool
 }
@@ -433,7 +436,7 @@ func applyPeople(ctx context.Context, r db.Repos, itemID string, credits []Perso
 			}
 			if !keep {
 				err := r.Metadata().ReplacePersonImages(ctx, p.ID, []*domain.Image{{Kind: domain.ImageProfile, Source: "remote",
-					URL: c.ProfileURL, Provider: domain.ProviderTMDb, Selected: true}})
+					URL: c.ProfileURL, Provider: c.imageProvider(), Selected: true}})
 				if err != nil {
 					return err
 				}
@@ -448,7 +451,8 @@ func matchState(it *domain.Item, tmdbID string, m *ItemMeta, opt Options) string
 	switch {
 	case opt.Unmatch:
 		return domain.MatchUnmatched
-	case opt.MatchTMDb != "" || (it.MatchState == domain.MatchManual && tmdbID != ""):
+	case opt.MatchTMDb != "" || opt.MatchAniList != "" ||
+		(it.MatchState == domain.MatchManual && (tmdbID != "" || (m != nil && m.IDs[ProviderAniList] != ""))):
 		return domain.MatchManual
 	case tmdbID != "" || (m != nil && len(m.IDs) > 0):
 		return domain.MatchMatched
@@ -555,11 +559,11 @@ func saveImages(ctx context.Context, md db.MetadataRepo, itemID string, remote, 
 	}
 	if remoteFetched {
 		remoteRows, localRows := imageSet(prev, remote, local, lang)
-		byProvider := map[string][]*domain.Image{domain.ProviderTMDb: nil, domain.ProviderFanart: nil}
+		byProvider := map[string][]*domain.Image{domain.ProviderTMDb: nil, domain.ProviderFanart: nil, domain.ProviderAniList: nil}
 		for _, row := range remoteRows {
 			byProvider[row.Provider] = append(byProvider[row.Provider], row)
 		}
-		for _, p := range []string{domain.ProviderTMDb, domain.ProviderFanart} {
+		for _, p := range []string{domain.ProviderTMDb, domain.ProviderFanart, domain.ProviderAniList} {
 			if err := md.ReplaceItemImages(ctx, itemID, p, byProvider[p]); err != nil {
 				return err
 			}
@@ -696,21 +700,27 @@ func (r *Refresher) refreshMovie(ctx context.Context, it *domain.Item, opt Optio
 	if err != nil {
 		return err
 	}
-	tmdbID, err := r.resolveTMDb(ctx, client, it, ids, nfo, opt, false)
-	if err != nil {
-		return err
-	}
 	var remote *ItemMeta
-	if client != nil && tmdbID != "" {
-		remote, err = client.Movie(ctx, tmdbID)
-		if errors.Is(err, errNotFound) {
-			r.Log.Warn("TMDb no longer has this movie; keeping file-based data", "item", it.ID, "tmdb", tmdbID)
-			tmdbID, remote = "", nil
-		} else if err != nil {
+	tmdbID := ""
+	if lib.Kind == domain.LibraryAnime {
+		if remote, _, err = r.animeMeta(ctx, it, ids, nfo, opt, client, settings, AnimeTitlesOf(lib)); err != nil {
 			return err
 		}
+	} else {
+		if tmdbID, err = r.resolveTMDb(ctx, client, it, ids, nfo, opt, false); err != nil {
+			return err
+		}
+		if client != nil && tmdbID != "" {
+			remote, err = client.Movie(ctx, tmdbID)
+			if errors.Is(err, errNotFound) {
+				r.Log.Warn("TMDb no longer has this movie; keeping file-based data", "item", it.ID, "tmdb", tmdbID)
+				tmdbID, remote = "", nil
+			} else if err != nil {
+				return err
+			}
+		}
+		r.addFanart(ctx, it, remote, settings)
 	}
-	r.addFanart(ctx, it, remote, settings)
 	if err := r.saveTopLevel(ctx, it, merge(remote, nfo), local, tmdbID, remote != nil, opt, settings.LanguageCode()); err != nil {
 		return err
 	}
@@ -813,20 +823,40 @@ func (r *Refresher) refreshShow(ctx context.Context, show *domain.Item, opt Opti
 	if err != nil {
 		return err
 	}
-	tmdbID, err := r.resolveTMDb(ctx, client, show, ids, nfo, opt, true)
-	if err != nil {
-		return err
-	}
 	var remote *ItemMeta
-	if client != nil && tmdbID != "" {
-		remote, err = client.Show(ctx, tmdbID)
-		if errors.Is(err, errNotFound) {
-			tmdbID, remote = "", nil
-		} else if err != nil {
+	tmdbID := ""
+	// seasonMeta gives a season's details from the provider, nil when unknown.
+	var seasonMeta func(n int) *SeasonMeta
+	if lib.Kind == domain.LibraryAnime {
+		var match *animeMatch
+		if remote, match, err = r.animeMeta(ctx, show, ids, nfo, opt, client, settings, AnimeTitlesOf(lib)); err != nil {
 			return err
 		}
+		seasonMeta = func(n int) *SeasonMeta { return match.season(ctx, n) }
+	} else {
+		if tmdbID, err = r.resolveTMDb(ctx, client, show, ids, nfo, opt, true); err != nil {
+			return err
+		}
+		if client != nil && tmdbID != "" {
+			remote, err = client.Show(ctx, tmdbID)
+			if errors.Is(err, errNotFound) {
+				tmdbID, remote = "", nil
+			} else if err != nil {
+				return err
+			}
+		}
+		r.addFanart(ctx, show, remote, settings)
+		seasonMeta = func(n int) *SeasonMeta {
+			if remote == nil {
+				return nil
+			}
+			sm, err := client.Season(ctx, tmdbID, n)
+			if err != nil && !errors.Is(err, errNotFound) {
+				r.Log.Warn("season details unavailable", "show", show.Title, "season", n, "err", err)
+			}
+			return sm
+		}
 	}
-	r.addFanart(ctx, show, remote, settings)
 	if err := r.saveTopLevel(ctx, show, merge(remote, nfo), local, tmdbID, remote != nil, opt, settings.LanguageCode()); err != nil {
 		return err
 	}
@@ -844,13 +874,7 @@ func (r *Refresher) refreshShow(ctx context.Context, show *domain.Item, opt Opti
 		if season.IndexNumber == nil {
 			continue
 		}
-		var sm *SeasonMeta
-		if remote != nil {
-			sm, err = client.Season(ctx, tmdbID, *season.IndexNumber)
-			if err != nil && !errors.Is(err, errNotFound) {
-				r.Log.Warn("season details unavailable", "show", show.Title, "season", *season.IndexNumber, "err", err)
-			}
-		}
+		sm := seasonMeta(*season.IndexNumber)
 		eps, err := r.Store.Metadata().Children(ctx, season.ID)
 		if err != nil {
 			return err
@@ -882,7 +906,7 @@ func (r *Refresher) saveSeason(ctx context.Context, season *domain.Item, sm *Sea
 	if sm != nil {
 		m = &ItemMeta{Title: sm.Name, Overview: sm.Overview, ReleaseDate: sm.AirDate}
 		if sm.PosterURL != "" {
-			remoteImgs = append(remoteImgs, ImageMeta{Kind: "poster", URL: sm.PosterURL})
+			remoteImgs = append(remoteImgs, ImageMeta{Kind: "poster", URL: sm.PosterURL, Provider: sm.PosterProvider})
 		}
 	}
 	var local []ImageMeta
@@ -1087,15 +1111,26 @@ func (r *Refresher) EditItem(ctx context.Context, itemID string, e Edit) (*domai
 
 // SearchCandidates lists provider matches for an admin choosing by hand.
 func (r *Refresher) SearchCandidates(ctx context.Context, it *domain.Item, query string, year int) ([]Candidate, error) {
+	if strings.TrimSpace(query) == "" {
+		query = it.Title
+	}
+	if lib, err := r.Store.Libraries().Get(ctx, it.LibraryID); err == nil && lib.Kind == domain.LibraryAnime {
+		cands, err := r.aniList().Search(ctx, query, it.Kind == domain.ItemMovie)
+		if err != nil {
+			return nil, err
+		}
+		for i := range cands {
+			cands[i].Score = Score(cands[i], query, year)
+		}
+		sortCandidates(cands)
+		return cands, nil
+	}
 	client, _, err := r.Client(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if client == nil {
 		return nil, ErrNoTMDbKey
-	}
-	if strings.TrimSpace(query) == "" {
-		query = it.Title
 	}
 	var cands []Candidate
 	if it.Kind == domain.ItemShow {

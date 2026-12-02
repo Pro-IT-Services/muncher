@@ -45,6 +45,9 @@ type Wizard struct {
 	log       *slog.Logger
 	onDone    func(db.Store)
 	openStore func(ctx context.Context, dataDir string, d *config.Database) (db.Store, error)
+	// SaveMetadata stores the wizard's metadata answers (the app sets it;
+	// the keys are stored encrypted, which this package knows nothing of).
+	SaveMetadata func(ctx context.Context, store db.Store, m MetadataChoice) error
 }
 
 // New returns a wizard. store is nil when the database still has to be chosen;
@@ -171,10 +174,24 @@ func checkWritableDir(dir string) error {
 	return os.Remove(name)
 }
 
+// MetadataChoice is how titles get their details: the language and country,
+// and whether Muncher's built-in keys or the admin's own are used.
+type MetadataChoice struct {
+	Language   string `json:"language"`
+	Country    string `json:"country"`
+	UseBuiltIn bool   `json:"useBuiltIn"`
+	TMDbKey    string `json:"tmdbKey,omitempty"`
+	FanartKey  string `json:"fanartKey,omitempty"`
+	OMDbKey    string `json:"omdbKey,omitempty"`
+}
+
 // CompleteRequest carries the wizard's answers.
 type CompleteRequest struct {
 	Token    string           `json:"token"`
 	Database *config.Database `json:"database,omitempty"`
+	// Metadata is optional; without it the defaults apply (built-in keys,
+	// en-US).
+	Metadata *MetadataChoice `json:"metadata,omitempty"`
 	Owner    struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -225,6 +242,13 @@ func (w *Wizard) Complete(ctx context.Context, req CompleteRequest) error {
 			return fmt.Errorf("write configuration: %w", err)
 		}
 		w.saved = true
+	}
+
+	// Before the owner, so that a failure here can be retried.
+	if req.Metadata != nil && w.SaveMetadata != nil {
+		if err := w.SaveMetadata(ctx, w.store, *req.Metadata); err != nil {
+			return fmt.Errorf("save the metadata choice: %w", err)
+		}
 	}
 
 	hash, err := auth.HashPassword(req.Owner.Password)

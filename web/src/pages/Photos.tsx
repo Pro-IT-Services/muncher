@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowSquareOutIcon, ArrowsOutIcon, CaretLeftIcon, CaretRightIcon, FolderIcon, HeartIcon, InfoIcon, PauseIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
 import { api, type ItemDetail, type Library } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
 import { clock } from "../media";
+import { count, LOCALE } from "../format";
 import { Link, navigate } from "../router";
 
 // Photos: a photo library's timeline, albums, places, videos and
@@ -41,21 +43,25 @@ export const photoURL = (id: string, size: "thumb" | "view" | "original", v = ""
 function monthName(m: string): string {
   const [y, mo] = m.split("-").map(Number);
   if (!y || !mo) return "Undated";
-  return new Date(y, mo - 1, 1).toLocaleDateString(undefined, { year: "numeric", month: "long" });
+  return new Date(y, mo - 1, 1).toLocaleDateString(LOCALE, { year: "numeric", month: "long" });
 }
 
 function takenText(s: string): string {
   if (!s) return "";
   const d = new Date(s); // local time as the camera kept it
-  return isNaN(d.getTime()) ? s : d.toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" });
+  return isNaN(d.getTime()) ? s : d.toLocaleString(LOCALE, { dateStyle: "long", timeStyle: "short" });
 }
 
 function Thumb({ p, onOpen }: { p: PhotoCard; onOpen: () => void }) {
   return (
     <button className="photo-cell" onClick={onOpen} title={`${p.title} · ${takenText(p.takenAt)}`} aria-label={p.title}>
       <img src={photoURL(p.id, "thumb", p.v)} alt="" loading="lazy" decoding="async" />
-      {p.kind === "homevideo" && <span className="photo-badge">▶ {p.durationMs ? clock(p.durationMs) : ""}</span>}
-      {p.favorite && <span className="photo-fav">♥</span>}
+      {p.kind === "homevideo" && <span className="photo-badge">
+          <PlayIcon weight="fill" aria-hidden /> {p.durationMs ? clock(p.durationMs) : ""}
+        </span>}
+      {p.favorite && <span className="photo-fav">
+          <HeartIcon weight="fill" aria-hidden />
+        </span>}
     </button>
   );
 }
@@ -179,8 +185,10 @@ export function PhotosLibrary({ lib, view, album, place }: { lib: Library; view:
       <div className="page-head">
         <h1>{lib.name}</h1>
         <span className="muted">
-          {lib.counts.photos} photos · {lib.counts.homeVideos} videos
+          {count(lib.counts.photos, "photo")}
+          {lib.counts.homeVideos > 0 && `, ${count(lib.counts.homeVideos, "video")}`}
         </span>
+        <span className="spacer" />
       </div>
       <nav className="tabs" aria-label="Photos">
         {(Object.keys(labels) as View[]).map((v) => (
@@ -201,7 +209,7 @@ export function PhotosLibrary({ lib, view, album, place }: { lib: Library; view:
       <div key={stamp}>
         {view === "timeline" && <PhotoList query={q} grouped empty="No photos yet. If the library was just added, its first scan is still running." />}
         {view === "videos" && <VideoList libraryId={lib.id} />}
-        {view === "favorites" && <PhotoList query={`${q}?favorites=true`} grouped={false} empty="No favourites yet: open a photo and mark it with ♥." />}
+        {view === "favorites" && <PhotoList query={`${q}?favorites=true`} grouped={false} empty="No favourites yet: open a photo and mark it as a favourite." />}
         {view === "albums" && <Albums lib={lib} album={album} />}
         {view === "places" && <Places lib={lib} place={place} />}
       </div>
@@ -232,7 +240,7 @@ function AlbumGrid({ albums, href }: { albums: Album[]; href: (a: Album) => stri
       {albums.map((a) => (
         <Link key={a.id} to={href(a)} className="card-link" title={a.title}>
           <div className="card-art album-art">
-            {a.coverId ? <img src={photoURL(a.coverId, "thumb", a.coverV)} alt="" loading="lazy" /> : <span>📁</span>}
+            {a.coverId ? <img src={photoURL(a.coverId, "thumb", a.coverV)} alt="" loading="lazy" /> : <FolderIcon className="album-empty" aria-hidden />}
           </div>
           <div className="card-title">{a.title}</div>
           <div className="card-sub muted">
@@ -424,7 +432,7 @@ export function Viewer(props: {
     <div className="viewer" role="dialog" aria-modal="true" aria-label={p.title}>
       <div className="viewer-bar">
         <button className="icon-btn" onClick={onClose} aria-label="Close">
-          ✕
+          <XIcon aria-hidden />
         </button>
         <span className="viewer-title">
           {p.title} <span className="muted small">{takenText(p.takenAt)}</span>
@@ -434,27 +442,29 @@ export function Viewer(props: {
           {index + 1} / {items.length}
         </span>
         <button className={fav ? "icon-btn on" : "icon-btn"} onClick={() => void toggleFav()} aria-pressed={fav} aria-label="Favourite" title="Favourite">
-          {fav ? "♥" : "♡"}
+          <HeartIcon weight={fav ? "fill" : "bold"} aria-hidden />
         </button>
         <button className={playing ? "icon-btn on" : "icon-btn"} onClick={() => setPlaying(!playing)} aria-pressed={playing} title="Slideshow (space)">
-          {playing ? "❚❚" : "▶"} Slideshow
+          {playing ? <PauseIcon weight="fill" aria-hidden /> : <PlayIcon weight="fill" aria-hidden />} Slideshow
         </button>
-        <button className={info ? "icon-btn on" : "icon-btn"} onClick={() => setInfo(!info)} aria-pressed={info} title="Details (i)">
-          ⓘ
+        <button className={info ? "icon-btn on" : "icon-btn"} onClick={() => setInfo(!info)} aria-pressed={info} title="Details (i)" aria-label="Details">
+          <InfoIcon aria-hidden />
         </button>
-        <a className="icon-btn" href={photoURL(p.id, "original", p.v)} target="_blank" rel="noopener" title="Full size">
-          ⤢
+        <a className="icon-btn" href={photoURL(p.id, "original", p.v)} target="_blank" rel="noopener" title="Full size" aria-label="Full size">
+          <ArrowsOutIcon aria-hidden />
         </a>
       </div>
       <div className="viewer-body">
         <button className="viewer-nav prev" onClick={prev} disabled={index === 0} aria-label="Previous">
-          ‹
+          <CaretLeftIcon aria-hidden />
         </button>
         <div className="viewer-stage">
           {p.kind === "homevideo" ? (
             <button className="viewer-video" onClick={() => navigate(`/play/${p.id}`)} aria-label={`Play ${p.title}`}>
               <img src={photoURL(p.id, "view", p.v)} alt="" />
-              <span className="viewer-play">▶</span>
+              <span className="viewer-play">
+                <PlayIcon weight="fill" aria-hidden />
+              </span>
             </button>
           ) : (
             <img key={p.id} src={photoURL(p.id, "view", p.v)} alt={p.title} />
@@ -462,7 +472,7 @@ export function Viewer(props: {
           {following && <link rel="prefetch" href={photoURL(following.id, "view", following.v)} />}
         </div>
         <button className="viewer-nav next" onClick={next} disabled={index >= items.length - 1} aria-label="Next">
-          ›
+          <CaretRightIcon aria-hidden />
         </button>
         {info && (
           <aside className="viewer-info">
@@ -526,7 +536,7 @@ export function Viewer(props: {
                         rel="noopener noreferrer"
                         className="small"
                       >
-                        {detail.place.latitude.toFixed(5)}, {detail.place.longitude.toFixed(5)} ↗
+                        {detail.place.latitude.toFixed(5)}, {detail.place.longitude.toFixed(5)} <ArrowSquareOutIcon aria-hidden />
                       </a>
                     </dd>
                   </>

@@ -11,12 +11,26 @@ const (
 	LibraryMusic  LibraryKind = "music"
 	LibraryBooks  LibraryKind = "book"
 	LibraryPhotos LibraryKind = "photo"
+	// Anime and documentary libraries hold movies and shows together
+	// ("mixed"): a file is an episode when its name says so, else a movie.
+	LibraryAnime         LibraryKind = "anime"
+	LibraryDocumentaries LibraryKind = "documentary"
 )
 
 // Valid reports whether k is a supported library kind.
 func (k LibraryKind) Valid() bool {
-	return k == LibraryMovies || k == LibraryShows || k == LibraryMusic || k == LibraryBooks || k == LibraryPhotos
+	switch k {
+	case LibraryMovies, LibraryShows, LibraryMusic, LibraryBooks, LibraryPhotos, LibraryAnime, LibraryDocumentaries:
+		return true
+	}
+	return false
 }
+
+// Mixed reports whether a library holds movies and shows together.
+func (k LibraryKind) Mixed() bool { return k == LibraryAnime || k == LibraryDocumentaries }
+
+// HasShows reports whether a library can hold shows.
+func (k LibraryKind) HasShows() bool { return k == LibraryShows || k.Mixed() }
 
 // Library is a set of folders scanned as one collection.
 type Library struct {

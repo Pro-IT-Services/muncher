@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type ItemDetail } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Backdrop, Field } from "../components";
 import { useLiveEvent } from "../events";
 import { bytes } from "../format";
 import { Link } from "../router";
@@ -61,7 +61,7 @@ export function DownloadDialog({ item, versionIndex, onClose }: { item: ItemDeta
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <div className="card modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Download">
         <h2>Download {item.title}</h2>
         {!downloads ? (
@@ -104,7 +104,7 @@ export function DownloadDialog({ item, versionIndex, onClose }: { item: ItemDeta
           <button onClick={onClose}>Close</button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }
 

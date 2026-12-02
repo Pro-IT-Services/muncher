@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { PlayIcon } from "@phosphor-icons/react";
 import { api, imageUrl, type Credit, type ItemDetail, type MediaStream, type Version } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
-import { bytes } from "../format";
+import { bytes, count, day } from "../format";
 import { clock, duration, episodeCode, Grid, Portrait, Poster } from "../media";
 import { Link, navigate } from "../router";
 import { ArtworkDialog, EditDialog, MatchDialog } from "./MetadataDialogs";
@@ -145,7 +146,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
             {item.kind === "episode" && (
               <span className="muted code">
                 {episodeCode(item.parentIndexNumber, item.indexNumber)}
-                {item.indexNumberEnd ? `–E${String(item.indexNumberEnd).padStart(2, "0")}` : ""}{" "}
+                {item.indexNumberEnd ? `-E${String(item.indexNumberEnd).padStart(2, "0")}` : ""}{" "}
               </span>
             )}
             {item.title}
@@ -158,7 +159,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               duration(item.runtimeMs),
               item.contentRating,
               rating,
-              item.kind === "show" ? item.status : item.premiereDate,
+              item.kind === "show" ? item.status : item.kind === "episode" && item.premiereDate ? day(item.premiereDate) : "",
               version?.label,
               version?.edition,
             ]
@@ -169,7 +170,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
           {(item.ratings?.length ?? 0) > 0 && (
             <div className="ratings small">
               {item.ratings!.map((r) => (
-                <span key={r.source} className="rating" title={r.votes ? `${r.votes.toLocaleString()} votes` : undefined}>
+                <span key={r.source} className="rating" title={r.votes ? `${count(r.votes, "vote")}` : undefined}>
                   <span className="muted">{RATING_NAMES[r.source]}</span>{" "}
                   <strong>{r.source === "imdb" ? r.value.toFixed(1) : r.source === "rotten_tomatoes" ? `${r.value}%` : r.value}</strong>
                 </span>
@@ -222,7 +223,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               {resume > 0 ? (
                 <>
                   <button className="primary" disabled={allMissing} onClick={() => navigate(playHref("resume"))}>
-                    ▶ Resume from {clock(resume)}
+                    <PlayIcon weight="fill" aria-hidden /> Resume from {clock(resume)}
                   </button>
                   <button disabled={allMissing} onClick={() => navigate(playHref("start"))}>
                     Play from start
@@ -230,7 +231,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
                 </>
               ) : (
                 <button className="primary" disabled={allMissing} onClick={() => navigate(playHref("start"))}>
-                  ▶ Play
+                  <PlayIcon weight="fill" aria-hidden /> Play
                 </button>
               )}
               <button onClick={() => void togglePlayed()}>{item.userData.played ? "Mark unwatched" : "Mark watched"}</button>
@@ -241,7 +242,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
             <div className="actions">
               {item.nextUp && (
                 <button className="primary" onClick={() => navigate(`/play/${item.nextUp!.id}`)}>
-                  ▶ {item.nextUp.positionMs > 0 ? "Continue" : "Play"}{" "}
+                  <PlayIcon weight="fill" aria-hidden /> {item.nextUp.positionMs > 0 ? "Continue" : "Play"}{" "}
                   {episodeCode(item.nextUp.parentIndexNumber, item.nextUp.indexNumber)}
                 </button>
               )}
@@ -279,13 +280,18 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               {matchable && item.matchState === "unmatched" && <span className="badge warn-badge">Not matched</span>}
               {item.matchState === "manual" && <span className="badge muted-badge">Matched by hand</span>}
               {(item.lockedFields?.length ?? 0) > 0 && (
-                <span className="muted small">{item.lockedFields!.length} edited field(s) kept on refresh</span>
+                <span className="muted small">{count(item.lockedFields!.length, "edited field")} kept on refresh</span>
               )}
             </div>
           )}
           <Alert kind="info">{note}</Alert>
-          {item.externalIds && (item.externalIds.tmdb || item.externalIds.imdb) && (
+          {item.externalIds && (item.externalIds.tmdb || item.externalIds.imdb || item.externalIds.anilist) && (
             <div className="ext-links small">
+              {item.externalIds.anilist && matchable && (
+                <a href={`https://anilist.co/anime/${item.externalIds.anilist}`} target="_blank" rel="noopener noreferrer">
+                  AniList
+                </a>
+              )}
               {item.externalIds.tmdb && matchable && (
                 <a
                   href={`https://www.themoviedb.org/${item.kind === "show" ? "tv" : "movie"}/${item.externalIds.tmdb}`}
@@ -408,7 +414,7 @@ function EpisodeList({ episodes }: { episodes: ItemDetail["children"] }) {
               {e.played && <span className="badge">Watched</span>}
             </Link>
             <button className="small" onClick={() => navigate(`/play/${e.id}`)} aria-label={`Play ${e.title}`}>
-              ▶
+              <PlayIcon weight="fill" aria-hidden />
             </button>
           </li>
         );

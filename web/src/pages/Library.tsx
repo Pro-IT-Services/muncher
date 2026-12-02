@@ -3,6 +3,7 @@ import { api, type Card, type Library } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
 import { Grid } from "../media";
+import { count } from "../format";
 import { navigate } from "../router";
 import { MusicLibrary } from "./Music";
 import { BooksLibrary } from "./Books";
@@ -39,8 +40,11 @@ export function LibraryPage(props: {
   return <VideoLibrary {...props} />;
 }
 
-function VideoLibrary({ id, libraries, genre, isAdmin }: { id: string; libraries: Library[]; genre: string; isAdmin: boolean }) {
+function VideoLibrary({ id, libraries, genre, view, isAdmin }: { id: string; libraries: Library[]; genre: string; view: string; isAdmin: boolean }) {
   const lib = libraries.find((l) => l.id === id);
+  // Anime and documentary libraries hold movies and shows together.
+  const mixed = lib?.kind === "anime" || lib?.kind === "documentary";
+  const type = mixed && (view === "movies" || view === "shows") ? view.slice(0, -1) : "";
   const [sort, setSort] = useState<Sort>(() => (localStorage.getItem(`muncher.sort.${id}`) as Sort) ?? "title");
   const [genres, setGenres] = useState<{ name: string; items: number }[]>([]);
   const [items, setItems] = useState<Card[] | null>(null);
@@ -54,7 +58,8 @@ function VideoLibrary({ id, libraries, genre, isAdmin }: { id: string; libraries
       api
         .get<{ total: number; items: Card[] }>(
           `/api/v1/libraries/${id}/items?sort=${sort}&limit=${PAGE}&offset=${offset}` +
-            (genre ? `&genre=${encodeURIComponent(genre)}` : ""),
+            (genre ? `&genre=${encodeURIComponent(genre)}` : "") +
+            (type ? `&type=${type}` : ""),
         )
         .then((r) => {
           setTotal(r.total);
@@ -62,7 +67,7 @@ function VideoLibrary({ id, libraries, genre, isAdmin }: { id: string; libraries
         })
         .catch((e) => setError(String(e.message ?? e)));
     },
-    [id, sort, genre],
+    [id, sort, genre, type],
   );
   useEffect(() => load(0), [load]);
   const loadGenres = useCallback(() => {
@@ -79,8 +84,16 @@ function VideoLibrary({ id, libraries, genre, isAdmin }: { id: string; libraries
     }
   });
 
+  function go(v: string, g = genre) {
+    const q = new URLSearchParams();
+    if (v) q.set("view", v);
+    if (g) q.set("genre", g);
+    const qs = q.toString();
+    navigate(`/library/${id}${qs ? `?${qs}` : ""}`, true);
+  }
+
   function changeGenre(g: string) {
-    navigate(g ? `/library/${id}?genre=${encodeURIComponent(g)}` : `/library/${id}`, true);
+    go(type ? `${type}s` : "", g);
   }
 
   function changeSort(s: Sort) {
@@ -92,7 +105,11 @@ function VideoLibrary({ id, libraries, genre, isAdmin }: { id: string; libraries
     <>
       <div className="page-head">
         <h1>{lib?.name ?? "Library"}</h1>
-        <span className="muted">{total > 0 && `${total} ${lib?.kind === "show" ? "shows" : "movies"}`}</span>
+        <span className="muted">
+          {mixed && lib
+            ? `${count(lib.counts.movies, "movie")}, ${count(lib.counts.shows, "show")}`
+            : total > 0 && count(total, lib?.kind === "show" ? "show" : "movie")}
+        </span>
         <span className="spacer" />
         {(genres.length > 0 || genre) && (
           <label className="sort">
@@ -129,6 +146,28 @@ function VideoLibrary({ id, libraries, genre, isAdmin }: { id: string; libraries
           </select>
         </label>
       </div>
+      {mixed && (
+        <nav className="tabs" aria-label={lib?.name}>
+          {[
+            ["", "All"],
+            ["movies", "Movies"],
+            ["shows", "Shows"],
+          ].map(([v, label]) => (
+            <a
+              key={v}
+              href={`/library/${id}${v ? `?view=${v}` : ""}`}
+              className={(type ? `${type}s` : "") === v ? "tab active" : "tab"}
+              aria-current={(type ? `${type}s` : "") === v ? "page" : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                go(v);
+              }}
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+      )}
       <Alert>{error}</Alert>
       {items === null ? (
         <p className="muted">Loading…</p>

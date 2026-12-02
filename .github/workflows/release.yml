@@ -1,0 +1,92 @@
+name: Release
+
+# A release is made by pushing a version tag (git tag v0.1.0 && git push origin v0.1.0).
+# Release binaries carry Muncher's own TMDb and fanart.tv keys, from the
+# repository secrets THEMOVIEDB and FANART; they are never in the repository.
+# Pull requests and the CI workflow build without them.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # to create the release
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: muncher
+          POSTGRES_PASSWORD: muncher
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U muncher"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MUNCHER_TEST_PG_DSN: "host=localhost port=5432 user=muncher password=muncher dbname=postgres sslmode=disable"
+    steps:
+      # Actions pinned to full commit hashes (tags noted alongside), as in CI.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version comes from git describe
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13.1"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install FFmpeg (media tests generate and probe real clips)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install tools (pinned)
+        run: |
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      # The same checks as CI: a release is never built from code that fails them.
+      - name: Verify modules
+        run: go mod verify
+      - name: Generated code is up to date
+        run: sqlc diff
+      - name: Build frontend
+        run: make web
+      - name: Vet
+        run: go vet ./...
+      - name: Test (SQLite and PostgreSQL, race detector)
+        run: make test
+      - name: Vulnerability scan (Go)
+        run: govulncheck ./...
+      - name: Audit (npm)
+        run: cd web && npm audit
+
+      # The keys exist only in this step. make runs silently (-s) so the
+      # build commands, which carry them, are not printed.
+      - name: Build release binaries with Muncher's keys
+        env:
+          MUNCHER_BUILD_TMDB_KEY: ${{ secrets.THEMOVIEDB }}
+          MUNCHER_BUILD_FANART_KEY: ${{ secrets.FANART }}
+        run: |
+          if [ -z "$MUNCHER_BUILD_TMDB_KEY" ] || [ -z "$MUNCHER_BUILD_FANART_KEY" ]; then
+            echo "::error::The THEMOVIEDB and FANART repository secrets must both be set for a release."
+            exit 1
+          fi
+          make -s cross
+          cd bin && sha256sum muncher-* > SHA256SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" bin/muncher-* bin/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --title "Muncher $GITHUB_REF_NAME" --generate-notes --verify-tag

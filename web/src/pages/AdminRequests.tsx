@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type RequestSettings, type RequestSettingsView, type Target, type TargetInfo, type TargetOptions } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Backdrop, Field } from "../components";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -252,7 +252,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
 
   const tags = opts.tags ?? [];
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <form className="card modal modal-wide" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Request target">
         <h2>{target ? `Edit ${target.name}` : "Where approved requests go"}</h2>
         {!target && (
@@ -405,6 +405,6 @@ function TargetDialog({ target, onClose, onSaved }: { target: Target | null; onC
           {arr && !info && !target && <span className="muted small">Test the connection first, to choose a profile and folder.</span>}
         </div>
       </form>
-    </div>
+    </Backdrop>
   );
 }

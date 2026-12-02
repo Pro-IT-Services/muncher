@@ -96,6 +96,8 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
 FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = sqlc.arg(user_id)
 WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show') AND i.available = TRUE
+  -- Mixed libraries (anime, documentaries) can be narrowed to movies or shows.
+  AND (CAST(sqlc.arg(only_kind) AS TEXT) = '' OR i.kind = sqlc.arg(only_kind))
   AND (CAST(sqlc.arg(genre) AS TEXT) = '' OR EXISTS (
         SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
         WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = sqlc.arg(genre)))
@@ -112,6 +114,8 @@ LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 -- name: CountTopCards :one
 SELECT COUNT(*) FROM items i
 WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show') AND i.available = TRUE
+  -- Mixed libraries (anime, documentaries) can be narrowed to movies or shows.
+  AND (CAST(sqlc.arg(only_kind) AS TEXT) = '' OR i.kind = sqlc.arg(only_kind))
   AND (CAST(sqlc.arg(genre) AS TEXT) = '' OR EXISTS (
         SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
         WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = sqlc.arg(genre)))

@@ -155,6 +155,8 @@ type Server struct {
 	Requests  atomic.Int64
 	// RateLimitNext makes the next N requests answer 429 (to test retries).
 	RateLimitNext atomic.Int64
+	// AniListRequests counts requests to the AniList stand-in (/anilist).
+	AniListRequests atomic.Int64
 }
 
 // ServeHTTP implements the API under /3/, images under /img/, and stand-ins
@@ -175,6 +177,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case strings.HasPrefix(r.URL.Path, "/caa/"):
 		s.coverArt(w, r)
+		return
+	case r.URL.Path == "/anilist" || r.URL.Path == "/anilist/":
+		s.aniList(w, r)
 		return
 	}
 	s.Requests.Add(1)

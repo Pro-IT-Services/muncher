@@ -161,6 +161,24 @@ Implementation notes (Phase 2):
   folders (symlinks resolved).
 - The TMDb key is checked with TMDb before it is stored, stored encrypted (AES-GCM with
   `<data dir>/secret.key`) and never returned by the API. `MUNCHER_TMDB_KEY` overrides it.
+- Built-in keys (2026-12-02): release builds carry Muncher's own TMDb and fanart.tv keys, set from
+  the build environment (`MUNCHER_BUILD_TMDB_KEY`, `MUNCHER_BUILD_FANART_KEY`; never in the
+  repository), so metadata works with no setup, as in Jellyfin and Emby. For each provider the key in
+  use is the first of: the server's environment variable, the admin's own stored key, the built-in
+  key. The setup wizard's Metadata step offers "Use Muncher's keys" or "Use my own keys" (checked
+  with the providers there) plus language and country; Server, Metadata can switch built-in keys off.
+  A built-in key is never stored. OMDb has no built-in key (1,000 requests a day per key).
+- Anime and documentary libraries (2026-12-02): two more library kinds, chosen under TV shows when a
+  library is added (Shows, Anime, Documentaries). Both are "mixed": a file is an episode when its
+  name says so (S01E02, "Title - 05", "Title S2 - 05", a season folder) and a movie otherwise, so
+  films sit next to series, even inside a series' folder. Fansub names ("[Group] Title - 01 [1080p]")
+  are understood, also in the library root. Anime details come from AniList (GraphQL, no key, under
+  30 requests a minute, answers cached a week): English or romaji titles per library, native title,
+  description, genres, studios, score, voice cast, poster and banner; a show's seasons follow
+  AniList's sequel links. With a TMDb key, TMDb adds backdrops, logos, the age rating and episode
+  titles. Documentaries use TMDb for films and series. Fix match searches AniList for anime. Not
+  done: remapping absolute episode numbers across seasons (all in season 1 unless a season folder or
+  "S2" says otherwise), AniDB, and ASS subtitle rendering in the web player.
 - Search: SQLite FTS5 and a PostgreSQL GIN index over accent-folded titles; every word matches a word
   start ("bla run" finds Blade Runner, "amelie" finds Amélie). People are searched by name.
 - Not done in Phase 2 (moved to Phase 5, the manager): OMDb and fanart.tv providers, and caching
@@ -893,7 +911,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly. **Status 2026-12-02: done.** Covered by a real crash-and-resume test, a scanned-library rename and undo, and an API test on both databases; checked in the browser. OMDb, fanart.tv and provider caching moved on to Phase 6 (see notes) |
 | 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues; OMDb and fanart.tv providers, provider response caching (from Phase 5) | Request to available loop verified against real Radarr and Sonarr instances. **Status 2026-12-02: built**; the loop passes end to end against stand-ins and in the browser; the run against real Radarr and Sonarr is still to do (see notes) |
 | 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play. **Status 2026-12-02: Jellyfin-compatible API built** for Findroid, Swiftfin, Infuse and Jellyfin for Android TV (agreed list); scripted end to end in tests, to be tried on devices with `docs/jellyfin-apps.md`. Downloads, watch together and Chromecast casting built and tested on the server; Chromecast and the apps still to be tried on devices |
-| 8. More media | Music (round 1), books (round 2), photos (round 3); then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Music: a tagged music library scans into artists, albums and songs; covers and MusicBrainz details are added; the web player plays FLAC, MP3, AAC and converted files with a queue; playlists work; Finamp and Symfonium can browse, play and keep playlists. **Status 2026-12-02: music built**; covered by tests on both databases and checked in the browser; Finamp and Symfonium still to be tried on devices. **Books built 2026-12-02**: EPUB, PDF and comics with a reader, audiobooks with chapters, speed and a sleep timer, books in apps; tests on both databases. **Photos and home videos built 2026-12-02**: timeline, albums, places named offline, HEIC and RAW, a viewer; tests on both databases. Next rounds: Live TV and DVR, DLNA and plugins |
+| 8. More media | Music (round 1), books (round 2), photos (round 3); then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Music: a tagged music library scans into artists, albums and songs; covers and MusicBrainz details are added; the web player plays FLAC, MP3, AAC and converted files with a queue; playlists work; Finamp and Symfonium can browse, play and keep playlists. **Status 2026-12-02: music built**; covered by tests on both databases and checked in the browser; Finamp and Symfonium still to be tried on devices. **Books built 2026-12-02**: EPUB, PDF and comics with a reader, audiobooks with chapters, speed and a sleep timer, books in apps; tests on both databases. **Photos and home videos built 2026-12-02**: timeline, albums, places named offline, HEIC and RAW, a viewer; tests on both databases. **Anime and documentary libraries built 2026-12-02**: mixed movie and show libraries, anime from AniList. Next rounds: Live TV and DVR, DLNA and plugins |
 
 ## 11. Risks
 

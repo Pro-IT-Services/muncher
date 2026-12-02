@@ -6,24 +6,10 @@ import { bytes, interval, kindName, relative, when } from "../format";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function AdminPanels({ isOwner }: { isOwner: boolean }) {
-  return (
-    <>
-      <h2 className="section-title">Background work</h2>
-      <div className="columns">
-        <Jobs />
-        <div className="stack">
-          <Backups isOwner={isOwner} />
-          <Tasks />
-        </div>
-      </div>
-    </>
-  );
-}
 
 const JOB_LIMIT = 15;
 
-function Jobs() {
+export function Jobs() {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState("");
 
@@ -95,7 +81,7 @@ function Jobs() {
   );
 }
 
-function Backups({ isOwner }: { isOwner: boolean }) {
+export function Backups({ isOwner }: { isOwner: boolean }) {
   const [files, setFiles] = useState<BackupFile[] | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<string | null>(null);
@@ -165,7 +151,7 @@ function Backups({ isOwner }: { isOwner: boolean }) {
   );
 }
 
-function Tasks() {
+export function Tasks() {
   const [tasks, setTasks] = useState<ScheduledTask[] | null>(null);
   const [error, setError] = useState("");
 

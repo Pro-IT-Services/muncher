@@ -7,18 +7,13 @@ import {
   type ItemImage,
   type MatchCandidate,
 } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Backdrop, Field } from "../components";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function Modal(props: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [props]);
   return (
-    <div className="modal-backdrop" onClick={props.onClose}>
+    <Backdrop onClose={props.onClose}>
       <div
         className={props.wide ? "card modal modal-wide" : "card modal"}
         role="dialog"
@@ -29,7 +24,7 @@ function Modal(props: { title: string; onClose: () => void; children: ReactNode;
         <h2>{props.title}</h2>
         {props.children}
       </div>
-    </div>
+    </Backdrop>
   );
 }
 
@@ -111,7 +106,7 @@ export function EditDialog({ item, onClose, onSaved }: { item: ItemDetail; onClo
           checked={unlock.includes(f)}
           onChange={(e) => setUnlock(e.target.checked ? [...unlock, f] : unlock.filter((x) => x !== f))}
         />{" "}
-        Locked — tick to let metadata refreshes update it again
+        Locked. Tick to let metadata refreshes change it again
       </label>
     ) : undefined;
 
@@ -168,6 +163,11 @@ export function EditDialog({ item, onClose, onSaved }: { item: ItemDetail; onClo
   );
 }
 
+/** The name of the service a picture comes from. */
+function providerName(p?: string): string {
+  return ({ tmdb: "TMDb", fanart: "fanart.tv", anilist: "AniList", coverart: "Cover Art Archive" } as Record<string, string>)[p ?? ""] ?? "TMDb";
+}
+
 // ── fix match ────────────────────────────────────────────────────────────
 
 export function MatchDialog(props: { item: ItemDetail; onClose: () => void; onMatched: (id: string) => void }) {
@@ -202,7 +202,8 @@ export function MatchDialog(props: { item: ItemDetail; onClose: () => void; onMa
     setBusy(c.id);
     setError("");
     try {
-      const r = await api.post<{ id: string }>(`/api/v1/admin/items/${item.id}/match`, { tmdbId: c.id });
+      const body = c.provider === "anilist" ? { anilistId: c.id } : { tmdbId: c.id };
+      const r = await api.post<{ id: string }>(`/api/v1/admin/items/${item.id}/match`, body);
       props.onMatched(r.id);
       props.onClose();
     } catch (e) {
@@ -243,11 +244,11 @@ export function MatchDialog(props: { item: ItemDetail; onClose: () => void; onMa
         </button>
       </form>
       <Alert>{error}</Alert>
-      {results === null && <p className="muted">Searching TMDb…</p>}
+      {results === null && <p className="muted">Searching…</p>}
       {results?.length === 0 && !error && <p className="muted">Nothing found. Try another spelling or remove the year.</p>}
       <ul className="candidates">
         {results?.map((c) => {
-          const current = item.externalIds?.tmdb === c.id;
+          const current = item.externalIds?.[c.provider === "anilist" ? "anilist" : "tmdb"] === c.id;
           return (
             <li key={c.id}>
               <div className="cand-art">{c.posterUrl && <img src={c.posterUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />}</div>
@@ -327,13 +328,13 @@ export function ArtworkDialog(props: { item: ItemDetail; onClose: () => void; on
                   className={i.selected ? "art-choice selected" : "art-choice"}
                   onClick={() => void choose(i)}
                   aria-pressed={i.selected}
-                  title={[i.source === "local" ? "From the media folder" : "From TMDb", i.language?.toUpperCase(), i.width && `${i.width}×${i.height}`]
+                  title={[i.source === "local" ? "From the media folder" : `From ${providerName(i.provider)}`, i.language?.toUpperCase(), i.width && `${i.width}×${i.height}`]
                     .filter(Boolean)
                     .join(" · ")}
                 >
                   <img src={imageUrl(i.id)} alt="" loading="lazy" />
                   <span className="art-label small">
-                    {i.source === "local" ? "Local" : "TMDb"}
+                    {i.source === "local" ? "Local" : providerName(i.provider)}
                     {i.language ? ` · ${i.language.toUpperCase()}` : ""}
                   </span>
                 </button>

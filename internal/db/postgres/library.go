@@ -373,13 +373,17 @@ func (c cardRow) card() *domain.ItemCard {
 }
 
 func (x itemRepo) TopCards(ctx context.Context, userID, libraryID, sort, genre string, limit, offset int) ([]*domain.ItemCard, error) {
+	return x.TopCardsOfKind(ctx, userID, libraryID, "", sort, genre, limit, offset)
+}
+
+func (x itemRepo) TopCardsOfKind(ctx context.Context, userID, libraryID string, kind domain.ItemKind, sort, genre string, limit, offset int) ([]*domain.ItemCard, error) {
 	lid, err := mustID(libraryID)
 	if err != nil {
 		return []*domain.ItemCard{}, nil
 	}
 	uid, _ := pid(userID)
 	rows, err := x.q.ListTopCards(ctx, gen.ListTopCardsParams{
-		UserID: uid, Sort: sort, LibraryID: lid, Genre: genre, RowLimit: int32(limit), RowOffset: int32(offset),
+		UserID: uid, Sort: sort, LibraryID: lid, OnlyKind: string(kind), Genre: genre, RowLimit: int32(limit), RowOffset: int32(offset),
 	})
 	if err != nil {
 		return nil, mapErr(err)
@@ -394,6 +398,10 @@ func (x itemRepo) TopCards(ctx context.Context, userID, libraryID, sort, genre s
 }
 
 func (x itemRepo) CountTop(ctx context.Context, userID, libraryID, genre string) (int64, error) {
+	return x.CountTopOfKind(ctx, userID, libraryID, "", genre)
+}
+
+func (x itemRepo) CountTopOfKind(ctx context.Context, userID, libraryID string, kind domain.ItemKind, genre string) (int64, error) {
 	lid, err := mustID(libraryID)
 	if err != nil {
 		return 0, nil
@@ -402,7 +410,7 @@ func (x itemRepo) CountTop(ctx context.Context, userID, libraryID, genre string)
 	if !ok {
 		return 0, nil
 	}
-	n, err := x.q.CountTopCards(ctx, gen.CountTopCardsParams{LibraryID: lid, Genre: genre, UserID: uid})
+	n, err := x.q.CountTopCards(ctx, gen.CountTopCardsParams{LibraryID: lid, OnlyKind: string(kind), Genre: genre, UserID: uid})
 	return n, mapErr(err)
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Issue, type ItemDetail } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Backdrop, Field } from "../components";
 import { useLiveEvent } from "../events";
 import { relative, when } from "../format";
 import { Link, navigate } from "../router";
@@ -200,7 +200,7 @@ export function ReportIssueDialog({ item, onClose }: { item: ItemDetail; onClose
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <form className="card modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label="Report a problem">
         <h2>Report a problem with {item.title}</h2>
         <Field label="What is wrong">
@@ -225,6 +225,6 @@ export function ReportIssueDialog({ item, onClose }: { item: ItemDetail; onClose
           </button>
         </div>
       </form>
-    </div>
+    </Backdrop>
   );
 }

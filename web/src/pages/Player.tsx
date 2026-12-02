@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { ArrowLeftIcon, CornersOutIcon, GearSixIcon, PauseIcon, PlayIcon, ScreencastIcon, SpeakerHighIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import type HlsType from "hls.js";
 import { api, ApiError, type Card, type ItemDetail, type MediaFile, type MediaStream, type SystemInfo } from "../api";
 import { loadCast, loadMedia, pickDevice, remote, type CastStart } from "../cast";
@@ -559,7 +560,7 @@ export function Player({ itemId }: { itemId: string }) {
 
       <div className="player-top">
         <button onClick={() => back(item)} aria-label="Back">
-          ←
+          <ArrowLeftIcon aria-hidden />
         </button>
         <span className="player-title">{title}</span>
         {parts.length > 1 && <span className="muted small">part {part + 1} of {parts.length}</span>}
@@ -571,7 +572,7 @@ export function Player({ itemId }: { itemId: string }) {
           <strong>{casting.device}</strong>
           <div className="actions">
             <button className="icon" onClick={() => remote().playOrPause()} aria-label={remoteState.paused ? "Play" : "Pause"}>
-              {remoteState.paused ? "▶" : "❚❚"}
+              {remoteState.paused ? <PlayIcon weight="fill" aria-hidden /> : <PauseIcon weight="fill" aria-hidden />}
             </button>
             <button onClick={() => remote().seek(Math.max(0, remoteState.time - 10))}>−10 s</button>
             <span className="small">{clock(remoteState.time * 1000)}</span>
@@ -642,10 +643,10 @@ export function Player({ itemId }: { itemId: string }) {
             }}
             aria-label={paused ? "Play" : "Pause"}
           >
-            {paused ? "▶" : "❚❚"}
+            {paused ? <PlayIcon weight="fill" aria-hidden /> : <PauseIcon weight="fill" aria-hidden />}
           </button>
           <button className="icon" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"}>
-            {muted ? "🔇" : "🔊"}
+            {muted ? <SpeakerSlashIcon aria-hidden /> : <SpeakerHighIcon aria-hidden />}
           </button>
           <span className="small">
             {clock(time * 1000)} / {clock(duration * 1000)}
@@ -653,14 +654,14 @@ export function Player({ itemId }: { itemId: string }) {
           <span className="spacer" />
           {castBase && !casting && (
             <button className="icon" onClick={() => void startCast()} aria-label="Cast to a Chromecast" title="Cast">
-              ⎚
+              <ScreencastIcon aria-hidden />
             </button>
           )}
           <button className="icon" onClick={() => setMenu(!menu)} aria-label="Settings" aria-expanded={menu}>
-            ⚙
+            <GearSixIcon aria-hidden />
           </button>
           <button className="icon" onClick={() => void toggleFullscreen()} aria-label="Full screen">
-            ⛶
+            <CornersOutIcon aria-hidden />
           </button>
         </div>
       </div>

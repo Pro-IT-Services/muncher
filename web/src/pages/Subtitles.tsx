@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type ItemDetail, type SubtitleResult, type SubtitleSettings } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Backdrop, Field } from "../components";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -162,7 +162,7 @@ export function SubtitleDialog({ item, onClose }: { item: ItemDetail; onClose: (
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <div className="card modal modal-wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Find subtitles">
         <h2>Find subtitles for {item.title}</h2>
         <form className="inline-form" onSubmit={search}>
@@ -181,7 +181,7 @@ export function SubtitleDialog({ item, onClose }: { item: ItemDetail; onClose: (
               <li key={r.fileId}>
                 <div className="grow">
                   <span className="badge muted-badge">{r.language.toUpperCase()}</span>{" "}
-                  {r.hashMatch && <span className="badge ok-badge">Made for this file</span>} <span className="path">{r.release || "—"}</span>
+                  {r.hashMatch && <span className="badge ok-badge">Made for this file</span>} <span className="path">{r.release || "No release name"}</span>
                   <div className="muted small">
                     {[`${r.downloads} downloads`, r.hearingImpaired ? "for the hard of hearing" : "", r.forced ? "foreign parts only" : ""]
                       .filter(Boolean)
@@ -200,6 +200,6 @@ export function SubtitleDialog({ item, onClose }: { item: ItemDetail; onClose: (
           <button onClick={onClose}>Close</button>
         </div>
       </div>
-    </div>
+    </Backdrop>
   );
 }

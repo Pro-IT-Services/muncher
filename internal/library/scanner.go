@@ -460,10 +460,19 @@ func intPtr(n int) *int {
 }
 
 // identify works out a file's item from its path. ok is false when a show
-// library file cannot be understood as an episode.
+// library file cannot be understood as an episode. In mixed libraries
+// (anime, documentaries) a file is an episode when its name says so
+// ("S01E02", "- 05", a season folder) and a movie otherwise, so a film can
+// sit next to a series, even inside the series' folder.
 func identify(lib *domain.Library, f found) (identity, bool) {
 	relNoExt := strings.TrimSuffix(f.rel, path.Ext(f.rel))
-	if lib.Kind == domain.LibraryMovies {
+	movie := lib.Kind == domain.LibraryMovies
+	if lib.Kind.Mixed() {
+		if _, ok := naming.ParseEpisode(f.rel); !ok {
+			movie = true
+		}
+	}
+	if movie {
 		m, ok := naming.ParseMovie(f.rel)
 		if !ok {
 			m = naming.Movie{Title: path.Base(relNoExt)}

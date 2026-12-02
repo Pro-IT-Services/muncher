@@ -94,6 +94,9 @@ func runSetupFlow(t *testing.T, database map[string]any) {
 	if info["mode"] != "setup" {
 		t.Fatalf("fresh server mode = %v", info["mode"])
 	}
+	if _, ok := info["builtInKeys"].(map[string]any); !ok {
+		t.Fatalf("setup info does not say which built-in keys exist: %v", info)
+	}
 	c.do("GET", "/api/v1/auth/me", nil, 503)
 	c.do("POST", "/api/v1/setup/token", map[string]any{"token": "wrong"}, 403)
 	c.do("POST", "/api/v1/setup/token", map[string]any{"token": setupToken}, 204)
@@ -106,7 +109,14 @@ func runSetupFlow(t *testing.T, database map[string]any) {
 	owner := map[string]any{"username": "Marko", "password": "short"}
 	c.do("POST", "/api/v1/setup/complete", map[string]any{"token": setupToken, "database": database, "owner": owner}, 422)
 	owner["password"] = "a good long phrase"
-	c.do("POST", "/api/v1/setup/complete", map[string]any{"token": setupToken, "database": database, "owner": owner}, 200)
+	// The metadata step: a bad language is refused before anything is set up.
+	meta := map[string]any{"language": "Slovak", "country": "SK", "useBuiltIn": false}
+	c.do("POST", "/api/v1/setup/metadata/check", map[string]any{"token": setupToken, "metadata": meta}, 422)
+	c.do("POST", "/api/v1/setup/metadata/check", map[string]any{"token": "wrong", "metadata": meta}, 403)
+	c.do("POST", "/api/v1/setup/complete", map[string]any{"token": setupToken, "database": database, "owner": owner, "metadata": meta}, 422)
+	meta["language"] = "sk-SK"
+	c.do("POST", "/api/v1/setup/metadata/check", map[string]any{"token": setupToken, "metadata": meta}, 204)
+	c.do("POST", "/api/v1/setup/complete", map[string]any{"token": setupToken, "database": database, "owner": owner, "metadata": meta}, 200)
 
 	// The same process switches to normal mode without a restart.
 	if c.do("GET", "/api/v1/system/info", nil, 200)["mode"] != "normal" {
@@ -128,6 +138,11 @@ func runSetupFlow(t *testing.T, database map[string]any) {
 		t.Fatalf("me = %v", me)
 	}
 	c.do("GET", "/api/v1/admin/activity", nil, 200)
+	// The wizard's metadata choice was kept.
+	ms := c.do("GET", "/api/v1/admin/settings/metadata", nil, 200)
+	if ms["language"] != "sk-SK" || ms["country"] != "SK" || ms["useBuiltIn"] != false {
+		t.Fatalf("metadata settings after setup = %v", ms)
+	}
 	c.do("GET", "/", nil, 200) // web interface (placeholder or built)
 	c.do("POST", "/api/v1/auth/logout", nil, 204)
 	c.do("GET", "/api/v1/auth/me", nil, 401)

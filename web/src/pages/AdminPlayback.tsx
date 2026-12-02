@@ -51,22 +51,8 @@ const NAMES: Record<string, string> = {
   copy: "Copy",
 };
 
-export function PlaybackPanels() {
-  return (
-    <>
-      <h2 className="section-title">Playback</h2>
-      <div className="columns">
-        <PlaybackSettings />
-        <div className="stack">
-          <Streams />
-          <History />
-        </div>
-      </div>
-    </>
-  );
-}
 
-function PlaybackSettings() {
+export function PlaybackSettings() {
   const [view, setView] = useState<View | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
   const [error, setError] = useState("");
@@ -200,7 +186,7 @@ function PlaybackSettings() {
   );
 }
 
-function Streams() {
+export function Streams() {
   const [list, setList] = useState<Session[]>([]);
   const [error, setError] = useState("");
   const load = useCallback(() => {
@@ -256,7 +242,7 @@ function Streams() {
   );
 }
 
-function History() {
+export function History() {
   const [list, setList] = useState<Play[]>([]);
   useEffect(() => {
     api
