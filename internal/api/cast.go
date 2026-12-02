@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
+
 	"muncher/internal/db"
 	"muncher/internal/playback/decision"
 	"muncher/internal/subtitle"
@@ -54,15 +56,16 @@ func newCastKey() {
 func init() { newCastKey() }
 
 // castEnded holds plays whose cast was stopped: their tokens stop working
-// at once instead of when they expire.
-var castEnded sync.Map // play id → expiry (Unix seconds)
+// at once instead of when they expire. Keyed by user and play, so a user
+// can only end their own casts.
+var castEnded sync.Map // "user:play" → expiry (Unix seconds)
 
-func endCast(playID string) {
-	if playID == "" {
-		return
+func endCast(userID, playID string) {
+	if !castOn.Load() || len(playID) != 36 || uuid.Validate(playID) != nil {
+		return // casting off (every cast has ended) or not a play id
 	}
 	now := time.Now().Unix()
-	castEnded.Store(playID, now+int64(castLifetime/time.Second))
+	castEnded.Store(userID+":"+playID, now+int64(castLifetime/time.Second))
 	castEnded.Range(func(k, v any) bool {
 		if v.(int64) < now {
 			castEnded.Delete(k)
@@ -112,7 +115,7 @@ func verifyCast(tok string) (castClaims, error) {
 	if err != nil || json.Unmarshal(b, &c) != nil || time.Now().Unix() > c.Expires {
 		return c, errCastToken
 	}
-	if _, ended := castEnded.Load(c.Play); ended {
+	if _, ended := castEnded.Load(c.User + ":" + c.Play); ended {
 		return c, errCastToken
 	}
 	return c, nil
