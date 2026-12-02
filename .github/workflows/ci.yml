@@ -1,5 +1,9 @@
 name: CI
 
+# Pushes to main run on the organization's self-hosted Linux runner (in a
+# container); pull requests run on GitHub's runners, so code from a pull
+# request never runs on the shared self-hosted machines.
+
 on:
   push:
     branches: [main]
@@ -10,7 +14,8 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-24.04' }}
+    container: ubuntu:24.04
     services:
       postgres:
         image: postgres:17
@@ -23,8 +28,18 @@ jobs:
           --health-cmd "pg_isready -U muncher"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      MUNCHER_TEST_PG_DSN: "host=localhost port=5432 user=muncher password=muncher dbname=postgres sslmode=disable"
+      # From inside the job's container the database is reached by its service name.
+      MUNCHER_TEST_PG_DSN: "host=postgres port=5432 user=muncher password=muncher dbname=postgres sslmode=disable"
     steps:
+      # The job runs in a container (on the self-hosted runner as on GitHub's):
+      # everything it needs is installed here, nothing on the runner itself.
+      - name: Container tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git curl xz-utils zip python3 make build-essential ffmpeg
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # Actions pinned to full commit hashes (tags noted alongside).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -35,9 +50,6 @@ jobs:
           node-version: "26.13.1"
           cache: npm
           cache-dependency-path: web/package-lock.json
-
-      - name: Install FFmpeg (media tests generate and probe real clips)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Install tools (pinned)
         run: |

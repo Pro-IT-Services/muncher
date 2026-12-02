@@ -8,6 +8,10 @@ name: Release
 # Release binaries carry Muncher's own TMDb and fanart.tv keys, from the
 # repository secrets THEMOVIEDB and FANART; they are never in the repository.
 # Pull requests and the CI workflow build without them.
+#
+# It runs on the organization's self-hosted runners: the build in a container
+# on the Linux runner, the image on that runner's Docker, the MSI on the
+# Windows runner (with the .NET SDK installed by the job).
 on:
   push:
     tags: ["v*"]
@@ -21,7 +25,8 @@ concurrency:
 
 jobs:
   release:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
+    container: ubuntu:24.04
     services:
       postgres:
         image: postgres:17
@@ -34,8 +39,18 @@ jobs:
           --health-cmd "pg_isready -U muncher"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      MUNCHER_TEST_PG_DSN: "host=localhost port=5432 user=muncher password=muncher dbname=postgres sslmode=disable"
+      # From inside the job's container the database is reached by its service name.
+      MUNCHER_TEST_PG_DSN: "host=postgres port=5432 user=muncher password=muncher dbname=postgres sslmode=disable"
     steps:
+      # The job runs in a container (on the self-hosted runner as on GitHub's):
+      # everything it needs is installed here, nothing on the runner itself.
+      - name: Container tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git curl xz-utils zip python3 make build-essential ffmpeg gh
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # Actions pinned to full commit hashes (tags noted alongside), as in CI.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,9 +64,6 @@ jobs:
           node-version: "26.13.1"
           cache: npm
           cache-dependency-path: web/package-lock.json
-
-      - name: Install FFmpeg (media tests generate and probe real clips)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Install tools (pinned)
         run: |
@@ -111,7 +123,7 @@ jobs:
   # The Windows installer (MSI with the service), built with WiX on Windows.
   windows:
     needs: release
-    runs-on: windows-2025
+    runs-on: [self-hosted, Windows, X64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,8 +132,12 @@ jobs:
         with:
           name: dist
           path: dist/
+      # WiX is a .NET tool: the SDK, installed for this job.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
       - name: Build the MSI
-        shell: pwsh
+        shell: powershell
         run: ./scripts/package-windows.ps1 -Version "$env:GITHUB_REF_NAME"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -132,7 +148,7 @@ jobs:
   # The container image, ghcr.io/pro-it-services/muncher, for amd64 and arm64.
   docker:
     needs: release
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     permissions:
       contents: read
       packages: write
@@ -172,8 +188,13 @@ jobs:
 
   publish:
     needs: [release, windows, docker]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
+    container: ubuntu:24.04
     steps:
+      - name: Tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates gh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist/
