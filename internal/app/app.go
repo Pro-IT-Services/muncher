@@ -28,6 +28,7 @@ import (
 	"muncher/internal/db"
 	"muncher/internal/db/sqlite"
 	"muncher/internal/domain"
+	"muncher/internal/downloads"
 	"muncher/internal/events"
 	"muncher/internal/images"
 	"muncher/internal/jobs"
@@ -44,6 +45,7 @@ import (
 	"muncher/internal/secrets"
 	"muncher/internal/setup"
 	"muncher/internal/subtitle"
+	"muncher/internal/together"
 	"muncher/internal/webui"
 )
 
@@ -360,6 +362,22 @@ func (a *App) enterNormal(store db.Store) {
 		}
 	}
 	reqs.Register(runner, sched)
+	dls := &downloads.Service{Store: store, FFmpeg: ffmpegPath, Dir: filepath.Join(a.paths.CacheDir, "downloads"), Log: a.log,
+		Bus: bus, Runner: runner}
+	dls.Register(runner, sched)
+	tog := &together.Service{Bus: bus}
+	go func() {
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-a.ctx.Done():
+				return
+			case <-t.C:
+				tog.Sweep()
+			}
+		}
+	}()
 	// Batches a crash interrupted carry on before anything else changes.
 	go mgr.Journal.Resume(a.ctx)
 
@@ -403,7 +421,7 @@ func (a *App) enterNormal(store db.Store) {
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
 		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb, Manager: mgr,
-		Requests: reqs,
+		Requests: reqs, Downloads: dls, Together: tog,
 	}
 	// The Jellyfin-compatible API, on its own port when switched on.
 	if h, err := api.NewJellyfinHandler(deps); err != nil {

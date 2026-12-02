@@ -1,0 +1,16 @@
+# Google Chromecast (3rd generation, and Chromecast with Google TV) running
+# Google's Default Media Receiver: MP4 and WebM files as they are, HLS with
+# fMP4 H.264 and AAC, WebVTT subtitles. 1080p, stereo.
+name: Chromecast
+containers: [mp4, webm]
+video:
+  h264: {profiles: [Constrained Baseline, Baseline, Main, High], maxLevel: 42, maxWidth: 1920, maxHeight: 1080}
+  vp8: {maxWidth: 1920, maxHeight: 1080}
+audio:
+  aac: {maxChannels: 2}
+  mp3: {maxChannels: 2}
+  opus: {maxChannels: 2}
+  vorbis: {maxChannels: 2}
+hlsVideo: [h264]
+hlsAudio: [aac]
+textSubtitles: true

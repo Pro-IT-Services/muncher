@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type HlsType from "hls.js";
-import { api, ApiError, type Card, type ItemDetail, type MediaFile, type MediaStream } from "../api";
+import { api, ApiError, type Card, type ItemDetail, type MediaFile, type MediaStream, type SystemInfo } from "../api";
+import { loadCast, loadMedia, pickDevice, remote, type CastStart } from "../cast";
 import { browserProfile, preferNativeHLS } from "../capabilities";
 import { clock, episodeCode } from "../media";
 import { navigate, useLocation } from "../router";
+import { TogetherBar, useTogether } from "./Together";
 
 const REPORT_EVERY_MS = 10_000;
 
@@ -176,6 +178,38 @@ export function Player({ itemId }: { itemId: string }) {
     return v ? Math.round(offsets[part] + v.currentTime * 1000) : 0;
   }, [offsets, part]);
 
+  // Watching together: moves within the current part follow the group.
+  const seekTo = useCallback(
+    (ms: number) => {
+      const v = videoRef.current;
+      const local = (ms - offsets[part]) / 1000;
+      if (v && local >= 0) v.currentTime = Math.min(local, v.duration || local);
+    },
+    [offsets, part],
+  );
+  // Casting to a Chromecast, when the server allows it and the browser can.
+  const [castBase, setCastBase] = useState("");
+  const [casting, setCasting] = useState<{ device: string; start: CastStart } | null>(null);
+  const [remoteState, setRemoteState] = useState({ time: 0, paused: false });
+  const [castError, setCastError] = useState("");
+  useEffect(() => {
+    api
+      .get<SystemInfo>("/api/v1/system/info")
+      .then(async (info) => {
+        if (info.cast && (await loadCast())) setCastBase(info.castAddress || window.location.origin);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const together = useTogether({
+    itemId,
+    initialGroup: params.get("together") ?? "",
+    videoRef,
+    position,
+    seekTo,
+    ready: !!item && !!file,
+  });
+
   const report = useCallback(
     (pos: number, beacon = false) => {
       if (!item || pos <= 0) return;
@@ -267,6 +301,57 @@ export function Player({ itemId }: { itemId: string }) {
       hlsRef.current = null;
     };
   }, [item, version, file, audioId, subId, quality, gen, offsets, part, stopStream]);
+
+  async function startCast() {
+    if (!item || !version || !file) return;
+    setCastError("");
+    const device = await pickDevice();
+    if (!device) return;
+    const pos = position();
+    try {
+      const s = await api.post<CastStart>(`/api/v1/items/${item.id}/cast`, {
+        versionId: version.id,
+        fileId: file.id,
+        audioStreamId: audioId,
+        subtitleStreamId: subId,
+        startMs: Math.max(0, pos - offsets[part]),
+      });
+      await loadMedia(castBase, s, item.title, Math.max(0, (pos - offsets[part]) / 1000));
+      videoRef.current?.pause();
+      setCasting({ device, start: s });
+    } catch (e) {
+      setCastError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  // While casting: follow the Chromecast, save progress, and come back here
+  // where it left off when casting ends.
+  useEffect(() => {
+    if (!casting) return;
+    const r = remote();
+    let last = 0;
+    let lastTime = 0;
+    const off = r.onChange(() => {
+      if (r.player.isConnected) {
+        lastTime = r.player.currentTime;
+        setRemoteState({ time: r.player.currentTime, paused: r.player.isPaused });
+        if (Date.now() - last > REPORT_EVERY_MS && lastTime > 0) {
+          last = Date.now();
+          report(Math.round(offsets[part] + lastTime * 1000));
+        }
+        return;
+      }
+      const posMs = Math.round(offsets[part] + lastTime * 1000);
+      const s = casting.start;
+      void api.post("/api/v1/playback/stop", { playId: s.playId, sessionId: s.sessionId ?? "", positionMs: posMs }).catch(() => undefined);
+      if (lastTime > 0) {
+        report(posMs);
+        seekTo(posMs);
+      }
+      setCasting(null);
+    });
+    return off;
+  }, [casting, offsets, part, report, seekTo]);
 
   // Leaving the page or closing the tab.
   useEffect(() => {
@@ -477,6 +562,24 @@ export function Player({ itemId }: { itemId: string }) {
         <span className="player-title">{title}</span>
         {parts.length > 1 && <span className="muted small">part {part + 1} of {parts.length}</span>}
       </div>
+      {together.group && <TogetherBar group={together.group} memberId={together.memberId} onLeave={together.leave} />}
+      {casting && (
+        <div className="cast-overlay" role="status">
+          <div className="muted small">Playing on</div>
+          <strong>{casting.device}</strong>
+          <div className="actions">
+            <button className="icon" onClick={() => remote().playOrPause()} aria-label={remoteState.paused ? "Play" : "Pause"}>
+              {remoteState.paused ? "▶" : "❚❚"}
+            </button>
+            <button onClick={() => remote().seek(Math.max(0, remoteState.time - 10))}>−10 s</button>
+            <span className="small">{clock(remoteState.time * 1000)}</span>
+            <button onClick={() => remote().seek(remoteState.time + 10)}>+10 s</button>
+            <button onClick={() => remote().stop()}>Stop casting</button>
+          </div>
+        </div>
+      )}
+      {castError && <div className="together-bar error">{castError}</div>}
+      {together.error && <div className="together-bar error">{together.error}</div>}
 
       {skippable && (
         <button
@@ -546,6 +649,11 @@ export function Player({ itemId }: { itemId: string }) {
             {clock(time * 1000)} / {clock(duration * 1000)}
           </span>
           <span className="spacer" />
+          {castBase && !casting && (
+            <button className="icon" onClick={() => void startCast()} aria-label="Cast to a Chromecast" title="Cast">
+              ⎚
+            </button>
+          )}
           <button className="icon" onClick={() => setMenu(!menu)} aria-label="Settings" aria-expanded={menu}>
             ⚙
           </button>
@@ -590,6 +698,11 @@ export function Player({ itemId }: { itemId: string }) {
               ))}
             </select>
           </label>
+          {!together.group && (
+            <button className="small" onClick={() => void together.start()}>
+              Watch together…
+            </button>
+          )}
           {started && (
             <p className="muted small method">
               {methodLabel(started)}

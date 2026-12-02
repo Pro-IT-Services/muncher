@@ -209,6 +209,7 @@ var NotBackedUp = map[string]string{
 	"goose_db_version": "migration bookkeeping; recreated by migrations",
 	"jobs":             "transient work queue",
 	"trickplay":        "describes thumbnails in the cache; rebuilt by the trickplay task",
+	"downloads":        "copies for offline viewing kept in the cache; made again on request",
 	// SQLite's full-text index and its internal tables: rebuilt from
 	// items.search_text by triggers as items are restored.
 	"items_fts":         "search index, rebuilt",

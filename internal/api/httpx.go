@@ -133,7 +133,12 @@ func Common(log *slog.Logger, next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: "+providerImages+"; "+
+		// Casting loads Google's Cast script, only when an admin turned it on.
+		scripts := "script-src 'self'; "
+		if castOn.Load() {
+			scripts = "script-src 'self' https://www.gstatic.com; "
+		}
+		h.Set("Content-Security-Policy", "default-src 'self'; "+scripts+"img-src 'self' data: blob: "+providerImages+"; "+
 			"media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "+
 			"frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 

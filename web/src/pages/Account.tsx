@@ -3,6 +3,7 @@ import { api, type Device, type User } from "../api";
 import { Alert, Field } from "../components";
 import { relative, when } from "../format";
 import { Link } from "../router";
+import { DownloadsPanel } from "./Downloads";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -22,6 +23,7 @@ export function AccountPage({ user, onChanged }: { user: User; onChanged: () => 
           <Devices />
         </div>
       </div>
+      <DownloadsPanel />
       <h2 className="section-title">What you watched</h2>
       <History />
     </>

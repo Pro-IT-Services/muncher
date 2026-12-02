@@ -3,6 +3,7 @@ package storetest
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"muncher/internal/db"
 	"muncher/internal/domain"
@@ -93,4 +94,48 @@ func testItemQuery(t *testing.T, s db.Store) {
 	if ids, _ := run(domain.ItemQuery{Sort: domain.QuerySortRandom}); len(ids) != 6 {
 		t.Fatalf("random order lost items: %v", ids)
 	}
+}
+
+func testDownloads(t *testing.T, s db.Store) {
+	alice := newUser("alice", domain.RoleUser)
+	must(t, s.Users().Create(ctx(), alice))
+	lib := newLibrary(t, s, domain.LibraryMovies, "/m")
+	it := newItem(lib, domain.ItemMovie, "alien", "Alien", "", "")
+	must(t, s.Items().Insert(ctx(), it))
+	v, _ := addFile(t, s, lib, it, "/m/alien.mkv", "h")
+	d := &domain.Download{UserID: alice.ID, ItemID: it.ID, VersionID: v.ID, Quality: "720p", FileName: "Alien (1979) 720p.mp4"}
+	must(t, s.Downloads().Insert(ctx(), d))
+	got, err := s.Downloads().Get(ctx(), d.ID)
+	must(t, err)
+	if got.State != domain.DownloadQueued || got.VersionID != v.ID || got.FileName != d.FileName || got.Size != nil {
+		t.Fatalf("download: %+v", got)
+	}
+	must(t, s.Downloads().SetProgress(ctx(), d.ID, 0.5))
+	if q, _ := s.Downloads().InState(ctx(), domain.DownloadQueued); len(q) != 1 || q[0].Progress != 0.5 {
+		t.Fatalf("queued: %+v", q)
+	}
+	now := db.Now()
+	past, size := now.Add(-time.Minute), int64(1234)
+	got.State, got.Progress, got.Size, got.FinishedAt, got.ExpiresAt = domain.DownloadReady, 1, &size, &now, &past
+	must(t, s.Downloads().SetState(ctx(), got))
+	if n, _ := s.Downloads().CountActive(ctx(), alice.ID); n != 1 {
+		t.Fatalf("active %d", n)
+	}
+	exp, err := s.Downloads().Expired(ctx(), now)
+	must(t, err)
+	if len(exp) != 1 || *exp[0].Size != 1234 || exp[0].ExpiresAt == nil {
+		t.Fatalf("expired: %+v", exp)
+	}
+	if l, _ := s.Downloads().ListByUser(ctx(), alice.ID); len(l) != 1 {
+		t.Fatalf("list: %+v", l)
+	}
+	// The version going away keeps the record; the item going away removes it.
+	must(t, s.Media().DeleteVersion(ctx(), v.ID))
+	if g, _ := s.Downloads().Get(ctx(), d.ID); g.VersionID != "" {
+		t.Fatal("version not cleared")
+	}
+	must(t, s.Items().Delete(ctx(), it.ID))
+	_, err = s.Downloads().Get(ctx(), d.ID)
+	wantErr(t, err, db.ErrNotFound)
+	wantErr(t, s.Downloads().Delete(ctx(), d.ID), db.ErrNotFound)
 }

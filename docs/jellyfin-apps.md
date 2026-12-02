@@ -48,5 +48,14 @@ so the server log (`jellyfin request` lines at debug level) can be matched.
 ## Known gaps
 
 Not answered (the apps carry on without them): live updates over WebSocket, remote control
-between apps, SyncPlay, trailers and extras, music, live TV, downloading for offline viewing,
-and editing metadata from an app. Images are served at their stored size.
+between apps, SyncPlay, trailers and extras, music, live TV, and editing metadata from an app.
+Images are served at their stored size. Downloading for offline viewing works when the user may
+download (Server → Downloads): try it in Findroid or Swiftfin.
+
+## Chromecast from the web player
+
+Server → Casting: switch it on, and set the address if the Chromecast cannot reach the address
+you open Muncher with. Open Muncher over https:// (or on the server itself as localhost) in
+Chrome, start a title, and use the cast button next to the settings. The title should play on the
+Chromecast with subtitles if they were on, the web page shows controls, stopping the cast
+carries on in the browser where it stopped, and the title's progress is saved.

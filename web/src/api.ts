@@ -40,6 +40,8 @@ export type SystemInfo = {
   version: string;
   mode: "setup" | "normal";
   setup?: { needsDatabase: boolean; needsOwner: boolean };
+  cast?: boolean; // casting to Chromecast is switched on
+  castAddress?: string; // where a Chromecast reaches the server, if set
 };
 
 export type User = {

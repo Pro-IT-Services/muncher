@@ -528,3 +528,7 @@ details.report ul { margin: 0.5rem 0 0 1.2rem; }
 .report-line { margin-top: 0.4rem; }
 textarea { width: 100%; font: inherit; color: inherit; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 0.55rem 0.7rem; resize: vertical; }
 .badges { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.together-bar { position: absolute; top: 3.4rem; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; background: rgb(0 0 0 / 0.7); border: 1px solid var(--border); border-radius: 10px; padding: 0.4rem 0.8rem; font-size: 0.9rem; z-index: 5; max-width: calc(100% - 2rem); }
+.player.idle .together-bar { opacity: 0.35; }
+.cast-overlay { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.4rem; background: rgb(0 0 0 / 0.85); z-index: 6; text-align: center; }
+.cast-overlay strong { font-size: 1.4rem; }

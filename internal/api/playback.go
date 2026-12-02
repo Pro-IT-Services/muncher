@@ -56,7 +56,6 @@ func (s *server) startPlayback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	p := principal(r)
 	item, err := s.Store.Items().Get(ctx, r.PathValue("id"))
 	if err != nil {
 		s.libraryError(w, "get item", err)
@@ -75,85 +74,11 @@ func (s *server) startPlayback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The version and the file (part) to play.
-	versions, err := s.Store.Media().ListVersions(ctx, item.ID)
-	if err != nil {
-		s.internalError(w, "versions", err)
+	run, ok := s.beginPlayback(w, r, item, req, prof)
+	if !ok {
 		return
 	}
-	var version *domain.Version
-	for _, v := range versions {
-		if req.VersionID == "" || v.ID == req.VersionID {
-			version = v
-			break
-		}
-	}
-	if version == nil {
-		writeError(w, http.StatusNotFound, "not_found", "no such version")
-		return
-	}
-	files, err := s.Store.Media().ListFilesByVersion(ctx, version.ID)
-	if err != nil {
-		s.internalError(w, "files", err)
-		return
-	}
-	var file *domain.MediaFile
-	for _, f := range files {
-		if f.MissingSince == nil && (req.FileID == "" || f.ID == req.FileID) {
-			file = f
-			break
-		}
-	}
-	if file == nil {
-		writeError(w, http.StatusNotFound, "not_found", "the file is missing")
-		return
-	}
-	input, _, err := s.safeFile(r, file.ID)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "file not available")
-		return
-	}
-
-	start := playback.StartRequest{
-		User: p.User, DeviceID: p.Token.DeviceID, Client: clientName(r), IP: clientIP(r),
-		Item: item, Version: version, File: file, Input: input, AudioID: req.AudioStreamID,
-		StartMs: req.StartMs, Profile: prof, MaxRate: req.MaxBitrate, Force: req.ForceTranscode, MaxWidth: req.MaxWidth,
-	}
-	if req.SubtitleStreamID != "" {
-		st, err := s.Store.Media().GetStream(ctx, req.SubtitleStreamID)
-		if err != nil || st.FileID != file.ID || st.Kind != "subtitle" {
-			writeError(w, http.StatusUnprocessableEntity, "invalid", "that subtitle does not belong to this file")
-			return
-		}
-		start.Subtitle = st
-		if st.External && !subtitle.IsText(st.Codec) {
-			// A picture subtitle in a file next to the video, to burn in.
-			if filepath.Dir(st.ExternalPath) != filepath.Dir(file.Path) {
-				writeError(w, http.StatusForbidden, "forbidden", "subtitle not allowed")
-				return
-			}
-			if start.SubPath, err = s.resolveInLibrary(r, file.LibraryID, st.ExternalPath); err != nil {
-				writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
-				return
-			}
-		}
-	}
-
-	started, err := s.Playback.Start(ctx, start)
-	switch {
-	case errors.Is(err, playback.ErrNoFFmpeg):
-		writeError(w, http.StatusServiceUnavailable, "no_ffmpeg", err.Error())
-		return
-	case errors.Is(err, hls.ErrBusy):
-		w.Header().Set("Retry-After", "30")
-		writeError(w, http.StatusServiceUnavailable, "busy", err.Error())
-		return
-	case err != nil:
-		s.Log.Error("start playback", "item", item.ID, "err", err)
-		writeError(w, http.StatusInternalServerError, "playback_failed", "playback could not start")
-		return
-	}
-
+	started, version, file, start := run.started, run.version, run.file, run.start
 	plan := started.Plan
 	out := map[string]any{
 		"playId": started.PlayID, "method": plan.Method, "reasons": nonNilStrings(plan.Reasons), "backend": started.Backend,
@@ -526,4 +451,99 @@ func (s *server) deleteMarker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// playbackRun is a started playback.
+type playbackRun struct {
+	started *playback.Started
+	version *domain.Version
+	file    *domain.MediaFile
+	start   playback.StartRequest
+}
+
+// beginPlayback picks the version and part, checks the tracks and starts
+// playback for the profile; ok is false after answering with an error.
+func (s *server) beginPlayback(w http.ResponseWriter, r *http.Request, item *domain.Item, req startPlaybackRequest, prof *decision.Profile) (*playbackRun, bool) {
+	ctx := r.Context()
+	p := principal(r)
+	// The version and the file (part) to play.
+	versions, err := s.Store.Media().ListVersions(ctx, item.ID)
+	if err != nil {
+		s.internalError(w, "versions", err)
+		return nil, false
+	}
+	var version *domain.Version
+	for _, v := range versions {
+		if req.VersionID == "" || v.ID == req.VersionID {
+			version = v
+			break
+		}
+	}
+	if version == nil {
+		writeError(w, http.StatusNotFound, "not_found", "no such version")
+		return nil, false
+	}
+	files, err := s.Store.Media().ListFilesByVersion(ctx, version.ID)
+	if err != nil {
+		s.internalError(w, "files", err)
+		return nil, false
+	}
+	var file *domain.MediaFile
+	for _, f := range files {
+		if f.MissingSince == nil && (req.FileID == "" || f.ID == req.FileID) {
+			file = f
+			break
+		}
+	}
+	if file == nil {
+		writeError(w, http.StatusNotFound, "not_found", "the file is missing")
+		return nil, false
+	}
+	input, _, err := s.safeFile(r, file.ID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "file not available")
+		return nil, false
+	}
+
+	start := playback.StartRequest{
+		User: principal(r).User, DeviceID: p.Token.DeviceID, Client: clientName(r), IP: clientIP(r),
+		Item: item, Version: version, File: file, Input: input, AudioID: req.AudioStreamID,
+		StartMs: req.StartMs, Profile: prof, MaxRate: req.MaxBitrate, Force: req.ForceTranscode, MaxWidth: req.MaxWidth,
+	}
+	if req.SubtitleStreamID != "" {
+		st, err := s.Store.Media().GetStream(ctx, req.SubtitleStreamID)
+		if err != nil || st.FileID != file.ID || st.Kind != "subtitle" {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", "that subtitle does not belong to this file")
+			return nil, false
+		}
+		start.Subtitle = st
+		if st.External && !subtitle.IsText(st.Codec) {
+			// A picture subtitle in a file next to the video, to burn in.
+			if filepath.Dir(st.ExternalPath) != filepath.Dir(file.Path) {
+				writeError(w, http.StatusForbidden, "forbidden", "subtitle not allowed")
+				return nil, false
+			}
+			if start.SubPath, err = s.resolveInLibrary(r, file.LibraryID, st.ExternalPath); err != nil {
+				writeError(w, http.StatusNotFound, "not_found", "subtitle not available")
+				return nil, false
+			}
+		}
+	}
+
+	started, err := s.Playback.Start(ctx, start)
+	switch {
+	case errors.Is(err, playback.ErrNoFFmpeg):
+		writeError(w, http.StatusServiceUnavailable, "no_ffmpeg", err.Error())
+		return nil, false
+	case errors.Is(err, hls.ErrBusy):
+		w.Header().Set("Retry-After", "30")
+		writeError(w, http.StatusServiceUnavailable, "busy", err.Error())
+		return nil, false
+	case err != nil:
+		s.Log.Error("start playback", "item", item.ID, "err", err)
+		writeError(w, http.StatusInternalServerError, "playback_failed", "playback could not start")
+		return nil, false
+	}
+
+	return &playbackRun{started: started, version: version, file: file, start: start}, true
 }
