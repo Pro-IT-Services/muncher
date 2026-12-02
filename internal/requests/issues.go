@@ -87,6 +87,12 @@ func (s *Service) ReportIssue(ctx context.Context, u *domain.User, itemID, kind,
 	if err != nil {
 		return nil, err
 	}
+	// The API checks this too; the service does not rely on its caller.
+	if vis, err := s.Store.Items().Visible(ctx, u.ID, itemID); err != nil {
+		return nil, err
+	} else if !vis {
+		return nil, db.ErrNotFound
+	}
 	i := &domain.Issue{ItemID: itemID, ReportedBy: u.ID, Kind: kind, Body: body}
 	if err := s.Store.Issues().Insert(ctx, i); err != nil {
 		return nil, err
