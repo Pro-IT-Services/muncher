@@ -65,6 +65,16 @@ jobs:
           persist-credentials: false
       - name: Build tools (pinned, checked)
         run: python3 -m pip install --require-hashes -r packaging/ffmpeg/build/tools.txt
+      # FFmpeg's x86 assembly needs NASM 2.15 or newer; Ubuntu 20.04 has 2.14.
+      # (The same SHA-256 as Debian's copy of this release.)
+      - name: NASM 2.16.03 (pinned, checked)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o nasm.tar.xz https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz
+          echo "1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148  nasm.tar.xz" | sha256sum -c -
+          tar -xJf nasm.tar.xz
+          cd nasm-2.16.03 && ./configure --prefix=/usr/local >/dev/null && make -j"$(nproc)" >/dev/null && make install >/dev/null
+          hash -r && nasm -v
       - name: Build FFmpeg
         run: packaging/ffmpeg/build/build.sh ${{ matrix.target }} "$RUNNER_TEMP/ffmpeg"
       - name: Check the build
