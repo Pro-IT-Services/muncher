@@ -61,11 +61,16 @@ type fanartImage struct {
 
 // Which fanart.tv sets become which kind of image, best set first.
 var fanartKinds = map[string][]string{
-	"logo":     {"hdmovielogo", "hdtvlogo", "movielogo", "clearlogo"},
-	"banner":   {"moviebanner", "tvbanner"},
+	"logo":     {"hdmovielogo", "hdtvlogo", "movielogo", "clearlogo", "hdmusiclogo", "musiclogo"},
+	"banner":   {"moviebanner", "tvbanner", "musicbanner"},
 	"thumb":    {"moviethumb", "tvthumb"},
-	"poster":   {"movieposter", "tvposter"},
-	"backdrop": {"moviebackground", "showbackground"},
+	"poster":   {"movieposter", "tvposter", "artistthumb"},
+	"backdrop": {"moviebackground", "showbackground", "artistbackground"},
+}
+
+// ArtistImages returns a music artist's artwork by MusicBrainz id.
+func (f *Fanart) ArtistImages(ctx context.Context, mbid string) ([]ImageMeta, error) {
+	return f.images(ctx, "music/"+url.PathEscape(mbid), "")
 }
 
 // MovieImages returns a movie's artwork by TMDb id; nothing found is not an error.

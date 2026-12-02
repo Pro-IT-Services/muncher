@@ -378,6 +378,22 @@ type PlayHistory struct {
 	Ip               string
 }
 
+type Playlist struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Name      string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+type PlaylistEntry struct {
+	ID         uuid.UUID
+	PlaylistID uuid.UUID
+	ItemID     uuid.UUID
+	Position   int32
+	AddedAt    int64
+}
+
 type Request struct {
 	ID            uuid.UUID
 	RequestedBy   *uuid.UUID

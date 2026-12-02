@@ -16,6 +16,8 @@ import { ManagePage } from "./Manage";
 import { DiscoverHome, DiscoverTitlePage, useRequestLimits } from "./Discover";
 import { RequestsPage } from "./Requests";
 import { IssuePage, IssuesPage } from "./Issues";
+import { MusicBar, PlaylistPage, PlaylistsPage } from "./Music";
+import { initMusic, resetMusic, useMusic } from "../music";
 
 export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => void; onUserChanged: () => void }) {
   const { user } = props;
@@ -26,6 +28,9 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   const limits = useRequestLimits();
   const requests = !!limits?.enabled;
   const discover = requests && !!limits?.canRequest;
+  useEffect(() => initMusic(user.id), [user.id]);
+  const music = useMusic();
+  const hasMusic = libraries.some((l) => l.kind === "music");
 
   const loadLibraries = useCallback(() => {
     api.get<Library[]>("/api/v1/libraries").then(setLibraries).catch(() => undefined);
@@ -36,6 +41,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
 
   async function signOut() {
     closeEvents();
+    resetMusic();
     await api.post("/api/v1/auth/logout").catch(() => undefined);
     navigate("/", true);
     props.onSignedOut();
@@ -48,7 +54,18 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   let page;
   let m: Record<string, string> | null;
   if ((m = match("/library/:id", path)))
-    page = <LibraryPage key={m.id} id={m.id} libraries={libraries} genre={params.get("genre") ?? ""} isAdmin={isAdmin} />;
+    page = (
+      <LibraryPage
+        key={m.id}
+        id={m.id}
+        libraries={libraries}
+        genre={params.get("genre") ?? ""}
+        view={params.get("view") ?? ""}
+        isAdmin={isAdmin}
+      />
+    );
+  else if (match("/playlists", path)) page = <PlaylistsPage />;
+  else if ((m = match("/playlist/:id", path))) page = <PlaylistPage key={m.id} id={m.id} />;
   else if ((m = match("/admin/library/:id", path)) && isAdmin) page = <ManagePage key={m.id} id={m.id} libraries={libraries} />;
   else if ((m = match("/item/:id", path))) page = <ItemPage key={m.id} id={m.id} isAdmin={isAdmin} />;
   else if ((m = match("/person/:id", path))) page = <PersonPage key={m.id} id={m.id} />;
@@ -68,7 +85,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   else page = <Home libraries={libraries} isAdmin={isAdmin} />;
 
   return (
-    <div className="shell">
+    <div className={music.index >= 0 ? "shell with-player" : "shell"}>
       <header className="topbar">
         <Link to="/" className="plain">
           <Logo size={28} />
@@ -82,6 +99,11 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
               {l.name}
             </Link>
           ))}
+          {hasMusic && (
+            <Link to="/playlists" className={path.startsWith("/playlist") ? "active" : ""}>
+              Playlists
+            </Link>
+          )}
           {discover && (
             <Link to="/discover" className={path.startsWith("/discover") ? "active" : ""}>
               Discover
@@ -112,12 +134,27 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
         <button onClick={() => void signOut()}>Sign out</button>
       </header>
       <main className="content">{page}</main>
+      <MusicBar />
       <footer className="muted footnote">
         Muncher {props.info.version} · Metadata and artwork from{" "}
         <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">
           TMDb
         </a>
         . This product uses the TMDb API but is not endorsed or certified by TMDb.
+        {hasMusic && (
+          <>
+            {" "}
+            Music data from{" "}
+            <a href="https://musicbrainz.org/" target="_blank" rel="noopener noreferrer">
+              MusicBrainz
+            </a>{" "}
+            and the{" "}
+            <a href="https://coverartarchive.org/" target="_blank" rel="noopener noreferrer">
+              Cover Art Archive
+            </a>
+            .
+          </>
+        )}
       </footer>
     </div>
   );

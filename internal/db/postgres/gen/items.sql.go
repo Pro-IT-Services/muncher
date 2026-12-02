@@ -80,7 +80,7 @@ func (q *Queries) DeleteItem(ctx context.Context, id uuid.UUID) error {
 
 const deleteUnavailableLeaves = `-- name: DeleteUnavailableLeaves :execrows
 DELETE FROM items
-WHERE library_id = $1 AND kind IN ('movie', 'episode') AND available = FALSE
+WHERE library_id = $1 AND kind IN ('movie', 'episode', 'track') AND available = FALSE
 `
 
 func (q *Queries) DeleteUnavailableLeaves(ctx context.Context, libraryID uuid.UUID) (int64, error) {
@@ -183,11 +183,12 @@ func (q *Queries) GetItemByGroupKey(ctx context.Context, arg GetItemByGroupKeyPa
 const insertItem = `-- name: InsertItem :exec
 INSERT INTO items (id, library_id, kind, parent_id, show_id, group_key, title, sort_title, original_title,
                    index_number, index_number_end, parent_index_number, year, premiere_date, runtime_ms,
-                   available, search_text, added_at, updated_at)
+                   available, search_text, added_at, updated_at, extra, content_age)
 VALUES ($1, $2, $3, $4, $5,
         $6, $7, $8, $9,
         $10, $11, $12, $13,
-        $14, $15, $16, $17, $18, $19)
+        $14, $15, $16, $17, $18, $19,
+        $20, $21)
 `
 
 type InsertItemParams struct {
@@ -210,6 +211,8 @@ type InsertItemParams struct {
 	SearchText        string
 	AddedAt           int64
 	UpdatedAt         int64
+	Extra             string
+	ContentAge        *int32
 }
 
 func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
@@ -233,6 +236,8 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 		arg.SearchText,
 		arg.AddedAt,
 		arg.UpdatedAt,
+		arg.Extra,
+		arg.ContentAge,
 	)
 	return err
 }
@@ -810,6 +815,18 @@ func (q *Queries) ListTopCards(ctx context.Context, arg ListTopCardsParams) ([]L
 	return items, nil
 }
 
+const refreshAlbumRuntimes = `-- name: RefreshAlbumRuntimes :exec
+UPDATE items SET runtime_ms = (
+    SELECT SUM(t.runtime_ms) FROM items t WHERE t.parent_id = items.id AND t.available = TRUE)
+WHERE items.library_id = $1 AND items.kind = 'album'
+`
+
+// An album runs as long as its available tracks together.
+func (q *Queries) RefreshAlbumRuntimes(ctx context.Context, libraryID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, refreshAlbumRuntimes, libraryID)
+	return err
+}
+
 const refreshContainerAvailability = `-- name: RefreshContainerAvailability :exec
 UPDATE items SET available = EXISTS (
     SELECT 1 FROM items c WHERE c.parent_id = items.id AND c.available = TRUE)
@@ -830,13 +847,29 @@ const refreshLeafAvailability = `-- name: RefreshLeafAvailability :exec
 UPDATE items SET available = EXISTS (
     SELECT 1 FROM media_versions v JOIN media_files f ON f.version_id = v.id
     WHERE v.item_id = items.id AND f.missing_since IS NULL)
-WHERE items.library_id = $1 AND items.kind IN ('movie', 'episode')
+WHERE items.library_id = $1 AND items.kind IN ('movie', 'episode', 'track')
 `
 
-// Availability: movies and episodes are available when one of their files is
-// present; seasons and shows when one of their children is.
+// Availability: movies, episodes and tracks are available when one of their
+// files is present; seasons, shows, albums and artists when one of their
+// children is.
 func (q *Queries) RefreshLeafAvailability(ctx context.Context, libraryID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, refreshLeafAvailability, libraryID)
+	return err
+}
+
+const setItemExtra = `-- name: SetItemExtra :exec
+UPDATE items SET extra = $1, updated_at = $2 WHERE id = $3
+`
+
+type SetItemExtraParams struct {
+	Extra     string
+	UpdatedAt int64
+	ID        uuid.UUID
+}
+
+func (q *Queries) SetItemExtra(ctx context.Context, arg SetItemExtraParams) error {
+	_, err := q.db.Exec(ctx, setItemExtra, arg.Extra, arg.UpdatedAt, arg.ID)
 	return err
 }
 

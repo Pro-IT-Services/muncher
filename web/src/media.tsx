@@ -35,7 +35,19 @@ function hue(s: string): number {
 
 /** A poster, or a placeholder. imageId is one of our images; src an outside
  *  address (TMDb posters on Discover). */
-export function Poster({ title, wide = false, imageId, src }: { title: string; wide?: boolean; imageId?: string; src?: string }) {
+export function Poster({
+  title,
+  wide = false,
+  square = false,
+  imageId,
+  src,
+}: {
+  title: string;
+  wide?: boolean;
+  square?: boolean;
+  imageId?: string;
+  src?: string;
+}) {
   const [failed, setFailed] = useState<string | null>(null);
   const url = src || (imageId ? imageUrl(imageId) : "");
   const h = hue(title);
@@ -48,7 +60,7 @@ export function Poster({ title, wide = false, imageId, src }: { title: string; w
     .toUpperCase();
   return (
     <div
-      className={wide ? "poster wide" : "poster"}
+      className={wide ? "poster wide" : square ? "poster square" : "poster"}
       style={{
         background: `linear-gradient(145deg, hsl(${h} 45% 28%), hsl(${(h + 40) % 360} 55% 14%))`,
       }}

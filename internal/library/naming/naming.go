@@ -21,6 +21,16 @@ var VideoExts = map[string]bool{
 	".3gp": true, ".vob": true, ".divx": true, ".asf": true,
 }
 
+// AudioExts are the file extensions scanned in music libraries.
+var AudioExts = map[string]bool{
+	".mp3": true, ".flac": true, ".m4a": true, ".aac": true, ".ogg": true, ".oga": true, ".opus": true,
+	".wav": true, ".wma": true, ".aif": true, ".aiff": true, ".alac": true, ".ape": true, ".wv": true,
+	".mka": true, ".dsf": true, ".mpc": true,
+}
+
+// IsAudio reports whether name has an audio extension.
+func IsAudio(name string) bool { return AudioExts[strings.ToLower(path.Ext(name))] }
+
 // SubtitleExts are external subtitle extensions recorded next to videos.
 var SubtitleExts = map[string]bool{".srt": true, ".vtt": true, ".ass": true, ".ssa": true, ".sub": true, ".sup": true}
 
@@ -38,6 +48,16 @@ var ignoredDirs = map[string]bool{
 	"extras": true, "featurettes": true, "behind the scenes": true, "deleted scenes": true,
 	"interviews": true, "scenes": true, "shorts": true, "trailers": true, "other": true, "samples": true,
 	"sample": true, "bonus": true,
+}
+
+// SystemDir reports whether a folder is a system, NAS or trash folder (as
+// opposed to extras, which music libraries keep).
+func SystemDir(name string) bool {
+	switch strings.ToLower(name) {
+	case "@eadir", "#recycle", "$recycle.bin", "system volume information", "lost+found":
+		return true
+	}
+	return strings.HasPrefix(name, ".")
 }
 
 // IgnoredDir reports whether a folder should be skipped.

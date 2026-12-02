@@ -45,10 +45,31 @@ the list.
 Notes for the report: the app and its version, the device, which step went wrong, and the time,
 so the server log (`jellyfin request` lines at debug level) can be matched.
 
+## Music apps
+
+Finamp and Symfonium (Android) are the music apps tested with Muncher. Have a music library with some tagged
+albums, at least one FLAC album, and one file a phone cannot play as it is (for example WMA or
+ALAC on Android) to see conversion.
+
+| Step | What should happen |
+|---|---|
+| Add the server and sign in | As above. Finamp asks which music library to use: pick Muncher's. |
+| Albums, artists, songs, genres | Lists fill with covers; an artist opens on their albums, an album on its songs in track and disc order. |
+| Guests and compilations | A song with a guest names both artists; a compilation is under Various Artists. |
+| Play an album | Plays as it is (Muncher's play history shows "direct"); seeking works; the next song follows. |
+| A file the phone cannot play | Plays converted (MP3); seeking restarts the conversion at the new place. |
+| Lower quality (Finamp: transcoding on; Symfonium: a bitrate limit) | Songs play converted at about that bitrate. |
+| Listen to most of a song | Its play count goes up in the app and on the web. |
+| Favourite a song or album | Shows as a favourite on the web too. |
+| Playlists | Make one, add an album and a song, move a song, remove one, delete the playlist; the web shows the same. |
+| Instant mix (from a song, album or artist) | A list of songs starting with the chosen one. |
+| Download for offline (Finamp, Symfonium cache) | Works when the user may download. |
+
 ## Known gaps
 
 Not answered (the apps carry on without them): live updates over WebSocket, remote control
-between apps, SyncPlay, trailers and extras, music, live TV, and editing metadata from an app.
+between apps, SyncPlay, trailers and extras, live TV, lyrics, and editing metadata from an app.
+Converted audio is sent as one HTTP stream, not HLS.
 Images are served at their stored size. Downloading for offline viewing works when the user may
 download (Server → Downloads): try it in Findroid or Swiftfin.
 

@@ -225,6 +225,15 @@ func (s *Server) fanart(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	case "music":
+		for _, a := range Artists {
+			if a.ID == parts[1] {
+				writeJSON(w, map[string]any{"name": a.Name, "mbid_id": a.ID,
+					"artistthumb": img("person-artist-" + a.ID[:8] + ".jpg"), "artistbackground": img("backdrop-artist-" + a.ID[:8] + ".jpg"),
+					"hdmusiclogo": img("logo-artist-" + a.ID[:8] + ".jpg")})
+				return
+			}
+		}
 	case "tv":
 		for _, sh := range Shows {
 			if sh.TVDB != 0 && sh.TVDB == id {

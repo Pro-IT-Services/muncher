@@ -101,15 +101,24 @@ export type BackupFile = { name: string; kind: string; size: number; createdAt: 
 export type Library = {
   id: string;
   name: string;
-  kind: "movie" | "show";
+  kind: "movie" | "show" | "music";
   paths?: string[];
   lastScanAt?: string;
-  counts: { movies: number; shows: number; episodes: number; files: number; missingFiles: number };
+  counts: {
+    movies: number;
+    shows: number;
+    episodes: number;
+    artists: number;
+    albums: number;
+    tracks: number;
+    files: number;
+    missingFiles: number;
+  };
 };
 
 export type Card = {
   id: string;
-  kind: "movie" | "show" | "season" | "episode";
+  kind: "movie" | "show" | "season" | "episode" | "artist" | "album" | "track";
   title: string;
   year?: number;
   indexNumber?: number;
@@ -247,7 +256,10 @@ export type ItemDetail = {
   addedAt: string;
   show?: { id: string; title: string; year?: number };
   season?: { id: string; title: string; indexNumber?: number };
-  userData: { played: boolean; playCount: number; positionMs: number; lastPlayedAt?: string };
+  artist?: { id: string; title: string };
+  album?: { id: string; title: string; year?: number };
+  artists?: string[];
+  userData: { played: boolean; playCount: number; positionMs: number; lastPlayedAt?: string; favorite?: boolean };
   versions?: Version[];
   children?: Card[];
   nextUp?: Card;
@@ -273,6 +285,41 @@ export type ItemDetail = {
   externalIds?: Record<string, string>;
   lockedFields?: EditableField[];
   metadataRefreshedAt?: string;
+};
+
+/** A song, with what the player needs to play it. */
+export type Track = {
+  id: string;
+  entryId?: string;
+  title: string;
+  artists: string[];
+  albumId: string;
+  albumTitle: string;
+  artistId: string;
+  artistName: string;
+  disc?: number;
+  number?: number;
+  year?: number;
+  runtimeMs?: number;
+  posterId?: string;
+  favorite: boolean;
+  playCount: number;
+  fileId?: string;
+  container?: string;
+  codec?: string;
+  bitrate?: number;
+  sampleRate?: number;
+  channels?: number;
+};
+
+export type Playlist = {
+  id: string;
+  name: string;
+  count: number;
+  durationMs: number;
+  updatedAt: string;
+  posterIds: string[];
+  tracks?: Track[];
 };
 
 export type DatabaseConfig =

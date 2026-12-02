@@ -108,6 +108,29 @@ func (s *jfServer) jfRoutes() []jfRoute {
 		{"POST", "/Sessions/Playing/Stopped", a(s.jfStopped)},
 		{"POST", "/Sessions/Playing/Ping", a(s.jfNoContent)},
 		{"GET", "/Items/{id}/Download", a(s.jfDownload)},
+
+		// Music.
+		{"GET", "/Audio/{id}/{file}", a(s.jfAudio)},
+		{"GET", "/Artists", a(s.jfArtists)},
+		{"GET", "/Artists/AlbumArtists", a(s.jfArtists)},
+		{"GET", "/Artists/{name}", a(s.jfArtistByName)},
+		{"GET", "/MusicGenres", a(s.jfGenres)},
+		{"GET", "/Items/{id}/InstantMix", a(s.jfInstantMix)},
+		{"GET", "/Songs/{id}/InstantMix", a(s.jfInstantMix)},
+		{"GET", "/Albums/{id}/InstantMix", a(s.jfInstantMix)},
+		{"GET", "/Artists/{id}/InstantMix", a(s.jfInstantMix)},
+		{"GET", "/Playlists/{id}/InstantMix", a(s.jfInstantMix)},
+		{"GET", "/MusicGenres/{id}/InstantMix", a(s.jfInstantMix)},
+		{"GET", "/Artists/InstantMix", a(s.jfInstantMix)},
+		{"GET", "/MusicGenres/InstantMix", a(s.jfInstantMix)},
+		{"POST", "/Playlists", a(s.jfCreatePlaylist)},
+		{"GET", "/Playlists/{id}", a(s.jfPlaylistInfo)},
+		{"POST", "/Playlists/{id}", a(s.jfUpdatePlaylist)},
+		{"GET", "/Playlists/{id}/Items", a(s.jfPlaylistItems)},
+		{"POST", "/Playlists/{id}/Items", a(s.jfAddToPlaylist)},
+		{"DELETE", "/Playlists/{id}/Items", a(s.jfRemoveFromPlaylist)},
+		{"POST", "/Playlists/{id}/Items/{item}/Move/{index}", a(s.jfMovePlaylistItem)},
+		{"DELETE", "/Items/{id}", a(s.jfDeleteItem)},
 	}
 }
 

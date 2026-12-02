@@ -489,6 +489,10 @@ func (s *jfServer) jfPlaybackInfo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if it.Kind == domain.ItemTrack {
+		s.audioPlaybackInfo(w, r, it)
+		return
+	}
 	if !it.Kind.Playable() {
 		jfError(w, http.StatusBadRequest, "Not playable")
 		return
@@ -939,6 +943,12 @@ func (s *jfServer) jfStopped(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.Playback.Stop(r.Context(), p.userID, p.playID, p.sessionID, pos); err != nil {
 		s.Log.Warn("jellyfin stop", "err", err)
+	}
+	// A song counts as played when enough of it was heard.
+	if it, err := s.Store.Items().Get(r.Context(), p.itemID); err == nil && it.Kind == domain.ItemTrack && pos != nil {
+		if _, err := library.Listened(r.Context(), s.Store, p.userID, p.itemID, *pos, 0); err != nil {
+			s.Log.Warn("jellyfin listened", "err", err)
+		}
 	}
 	s.mu.Lock()
 	delete(s.plays, p.id)

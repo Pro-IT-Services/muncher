@@ -31,7 +31,7 @@ func (x metadataRepo) UpdateItem(ctx context.Context, it *domain.Item) error {
 	}
 	return mapErr(x.q.UpdateItemMetadata(ctx, gen.UpdateItemMetadataParams{
 		Title: it.Title, SortTitle: it.SortTitle, OriginalTitle: it.OriginalTitle, Year: i32(it.Year),
-		PremiereDate: it.PremiereDate, Overview: it.Overview, Tagline: it.Tagline, ContentRating: it.ContentRating, ContentAge: i32(db.ContentAge(it.ContentRating)),
+		PremiereDate: it.PremiereDate, Overview: it.Overview, Tagline: it.Tagline, ContentRating: it.ContentRating, ContentAge: i32(db.ItemContentAge(it.Kind, it.ContentRating)),
 		CommunityRating: it.CommunityRating, Status: it.Status, OriginalLanguage: it.OriginalLanguage,
 		RuntimeMs: it.RuntimeMs, LockedFields: it.LockedFields, MatchState: it.MatchState,
 		SearchText: it.SearchText, MetadataRefreshedAt: optMs(it.MetadataRefreshedAt),
@@ -650,9 +650,9 @@ func (x metadataRepo) Search(ctx context.Context, userID, query string, limit in
 	}
 	rows, err := x.raw.Query(ctx, `
 		SELECT i.id FROM items i
-		WHERE i.available AND i.kind IN ('movie', 'show', 'episode')
+		WHERE i.available AND i.kind IN ('movie', 'show', 'episode', 'artist', 'album', 'track')
 		  AND to_tsvector('simple', i.search_text) @@ to_tsquery('simple', $1)
-		ORDER BY CASE i.kind WHEN 'episode' THEN 1 ELSE 0 END,
+		ORDER BY CASE i.kind WHEN 'episode' THEN 1 WHEN 'track' THEN 1 ELSE 0 END,
 		         ts_rank(to_tsvector('simple', i.search_text), to_tsquery('simple', $1)) DESC, i.sort_title
 		LIMIT $2`, tq, limit)
 	if err != nil {

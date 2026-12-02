@@ -64,6 +64,9 @@ type Result struct {
 	Bitrate    *int64
 	Streams    []*domain.Stream
 	Chapters   []*domain.Chapter
+	// Tags are the file's own tags (artist, album, title …). Ogg and Opus
+	// keep them on the audio stream; those are merged in.
+	Tags map[string]string
 }
 
 // Probe inspects a file. The path is passed as a separate argument after
@@ -100,9 +103,10 @@ type ffOutput struct {
 }
 
 type ffFormat struct {
-	FormatName string `json:"format_name"`
-	Duration   string `json:"duration"`
-	BitRate    string `json:"bit_rate"`
+	FormatName string            `json:"format_name"`
+	Duration   string            `json:"duration"`
+	BitRate    string            `json:"bit_rate"`
+	Tags       map[string]string `json:"tags"`
 }
 
 type ffStream struct {
@@ -226,6 +230,20 @@ func Parse(raw []byte, ext string) (*Result, error) {
 		Container:  Container(out.Format.FormatName, ext),
 		DurationMs: secondsToMs(out.Format.Duration),
 		Bitrate:    parseInt64(out.Format.BitRate),
+		Tags:       map[string]string{},
+	}
+	for k, v := range out.Format.Tags {
+		r.Tags[k] = v
+	}
+	for _, s := range out.Streams {
+		if s.CodecType == "audio" && s.Disposition["attached_pic"] != 1 {
+			for k, v := range s.Tags {
+				if tag(r.Tags, k) == "" {
+					r.Tags[k] = v
+				}
+			}
+			break
+		}
 	}
 	for _, s := range out.Streams {
 		kind := s.CodecType

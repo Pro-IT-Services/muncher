@@ -170,6 +170,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/fanart/"):
 		s.fanart(w, r)
 		return
+	case strings.HasPrefix(r.URL.Path, "/mb/"):
+		s.musicBrainz(w, r)
+		return
+	case strings.HasPrefix(r.URL.Path, "/caa/"):
+		s.coverArt(w, r)
+		return
 	}
 	s.Requests.Add(1)
 	if s.RateLimitNext.Load() > 0 {

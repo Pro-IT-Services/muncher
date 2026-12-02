@@ -125,7 +125,7 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 	var files []found
 	safeRoots := []string{}
 	for _, root := range lib.Paths {
-		got, err := walkRoot(ctx, root)
+		got, err := walkRoot(ctx, root, lib.Kind == domain.LibraryMusic)
 		if err != nil {
 			if ctx.Err() != nil {
 				return res, ctx.Err()
@@ -170,6 +170,7 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 
 	// 3. New, changed and returning files.
 	var probes []probeTask
+	var tracks []musicTask // music: probed before they are filed
 	for i, f := range files {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -215,8 +216,14 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 				continue
 			}
 			ex.Size, ex.Mtime, ex.ContentHash = f.size, f.mtime, hash
+			if lib.Kind == domain.LibraryMusic {
+				tracks = append(tracks, musicTask{f: f, ex: ex})
+				continue
+			}
 			probes = append(probes, probeTask{file: ex, subs: f.subs})
 			res.Changed++
+		case lib.Kind == domain.LibraryMusic:
+			tracks = append(tracks, musicTask{f: f})
 		default:
 			task, moved, err := s.addOrMove(ctx, lib, f)
 			if err != nil {
@@ -244,6 +251,11 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 	}
 
 	// 4. Probe new and changed files.
+	if len(tracks) > 0 {
+		if err := s.scanMusic(ctx, lib, tracks, &res, func(p float64) { progress(0.5 + 0.5*p) }); err != nil {
+			return res, err
+		}
+	}
 	if s.Prober != nil && len(probes) > 0 {
 		s.probeAll(ctx, probes, &res, func(done int) {
 			progress(0.5 + 0.5*float64(done)/float64(len(probes)))
@@ -263,8 +275,9 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 	return res, nil
 }
 
-// walkRoot lists the video files under root with their subtitle neighbours.
-func walkRoot(ctx context.Context, root string) ([]found, error) {
+// walkRoot lists the video files under root with their subtitle neighbours,
+// or for music the audio files.
+func walkRoot(ctx context.Context, root string, audio bool) ([]found, error) {
 	st, err := os.Stat(root)
 	if err != nil {
 		return nil, err
@@ -289,7 +302,8 @@ func walkRoot(ctx context.Context, root string) ([]found, error) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if p != root && naming.IgnoredDir(name) {
+			// Music keeps "Bonus" and "Extras" folders: they hold real tracks.
+			if p != root && ((audio && naming.SystemDir(name)) || (!audio && naming.IgnoredDir(name))) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -298,6 +312,19 @@ func walkRoot(ctx context.Context, root string) ([]found, error) {
 			return nil
 		}
 		switch {
+		case audio:
+			if !naming.IsAudio(name) || strings.HasPrefix(name, ".") {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return nil
+			}
+			out = append(out, found{path: p, rel: filepath.ToSlash(rel), size: info.Size(), mtime: info.ModTime()})
 		case naming.IsSubtitle(name):
 			subsByDir[filepath.Dir(p)] = append(subsByDir[filepath.Dir(p)], name)
 		case naming.IsVideo(name) && !strings.HasPrefix(name, "."):

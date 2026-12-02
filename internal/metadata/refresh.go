@@ -35,6 +35,7 @@ type Refresher struct {
 	mu        sync.Mutex
 	client    *TMDb
 	clientFor string // settings the cached client was built for
+	mb        *MusicBrainz
 }
 
 // Options change how one refresh behaves.
@@ -83,6 +84,15 @@ func (r *Refresher) RefreshItem(ctx context.Context, itemID string, opt Options)
 		return r.refreshMovie(ctx, it, opt)
 	case domain.ItemShow:
 		return r.refreshShow(ctx, it, opt)
+	case domain.ItemTrack:
+		if it.ParentID == "" {
+			return nil
+		}
+		return r.RefreshItem(ctx, it.ParentID, opt)
+	case domain.ItemAlbum:
+		return r.refreshAlbum(ctx, it, opt)
+	case domain.ItemArtist:
+		return r.refreshArtist(ctx, it, opt)
 	}
 	return nil
 }

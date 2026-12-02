@@ -383,6 +383,22 @@ type PlayHistory struct {
 	Ip               string
 }
 
+type Playlist struct {
+	ID        string
+	UserID    string
+	Name      string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+type PlaylistEntry struct {
+	ID         string
+	PlaylistID string
+	ItemID     string
+	Position   int64
+	AddedAt    int64
+}
+
 type Request struct {
 	ID            string
 	RequestedBy   sql.NullString

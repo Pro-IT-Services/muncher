@@ -105,6 +105,43 @@ func EpisodeThumb(videoPath string) string {
 	return findImage(dir, dirListing(dir), stem+"-thumb", stem)
 }
 
+// AlbumArtwork finds an album cover in the album's folder ("cover.jpg",
+// "folder.jpg", "front.jpg", "album.jpg") or, for multi-disc albums kept in
+// "CD1" folders, in the folder above.
+func AlbumArtwork(dirs ...string) []ImageMeta {
+	for _, dir := range dirs {
+		if dir == "" {
+			continue
+		}
+		if p := findImage(dir, dirListing(dir), "cover", "folder", "front", "album", "albumart", "poster"); p != "" {
+			return []ImageMeta{{Kind: "poster", Path: p}}
+		}
+	}
+	return nil
+}
+
+// ArtistArtwork finds an artist's pictures in their folder.
+func ArtistArtwork(dir string) []ImageMeta {
+	if dir == "" {
+		return nil
+	}
+	l := dirListing(dir)
+	var out []ImageMeta
+	for _, k := range []struct {
+		kind  string
+		bases []string
+	}{
+		{"poster", []string{"artist", "folder", "poster", "photo"}},
+		{"backdrop", []string{"fanart", "backdrop", "background"}},
+		{"logo", []string{"logo", "clearlogo"}},
+	} {
+		if p := findImage(dir, l, k.bases...); p != "" {
+			out = append(out, ImageMeta{Kind: k.kind, Path: p})
+		}
+	}
+	return out
+}
+
 func pad2(n int) string {
 	if n < 10 {
 		return "0" + strconv.Itoa(n)

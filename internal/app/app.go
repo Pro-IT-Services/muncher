@@ -342,9 +342,9 @@ func (a *App) enterNormal(store db.Store) {
 	}()
 
 	imageHost := metadata.NewTMDb("", "", "").ImageHost()
-	imageHosts := append([]string{imageHost}, metadata.FanartHosts()...)
+	imageHosts := append(append([]string{imageHost}, metadata.FanartHosts()...), metadata.CoverArtHosts()...)
 	imgs := &images.Cache{Store: store, Dir: filepath.Join(a.paths.CacheDir, "images"),
-		Hosts: func() []string { return imageHosts }}
+		Hosts: func() []string { return imageHosts }, FFmpeg: ffmpegPath}
 	// The manager: renames, exports and subtitles as journaled batches.
 	mgr := &manager.Service{
 		Store: store, Log: a.log, Journal: &manager.Journal{Store: store, Log: a.log}, Box: a.box, Images: imgs,

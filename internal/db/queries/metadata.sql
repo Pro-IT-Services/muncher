@@ -17,15 +17,16 @@ UPDATE items SET search_text = sqlc.arg(search_text) WHERE id = sqlc.arg(id);
 SELECT id, title, original_title FROM items WHERE search_text = '' ORDER BY id LIMIT sqlc.arg(row_limit);
 
 -- Items whose metadata should be fetched: never refreshed, or refreshed
--- before the cutoff. Seasons and episodes come with their show.
+-- before the cutoff. Seasons and episodes come with their show. Albums come
+-- before artists, so an artist can use what its albums' lookups found.
 -- name: ListItemsNeedingMetadata :many
 SELECT i.id FROM items i
-WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show')
+WHERE i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show', 'album', 'artist')
   AND (i.metadata_refreshed_at IS NULL OR i.metadata_refreshed_at < sqlc.arg(before)
     -- a show with new episodes
     OR (i.kind = 'show' AND EXISTS (SELECT 1 FROM items e WHERE e.show_id = i.id AND e.kind = 'episode'
         AND e.parent_index_number IS NOT NULL AND e.metadata_refreshed_at IS NULL)))
-ORDER BY i.added_at DESC, i.id
+ORDER BY CASE WHEN i.kind = 'artist' THEN 1 ELSE 0 END, i.added_at DESC, i.id
 LIMIT sqlc.arg(row_limit);
 
 -- name: ListItemChildrenByKind :many
@@ -115,11 +116,12 @@ INSERT INTO item_tags (item_id, tag_id) VALUES (sqlc.arg(item_id), sqlc.arg(tag_
 SELECT t.kind, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id
 WHERE it.item_id = sqlc.arg(item_id) ORDER BY t.kind, t.name;
 
+-- Genres counted by title: movies, shows and albums.
 -- name: ListLibraryGenres :many
 SELECT t.name, COUNT(*) AS items FROM tags t
 JOIN item_tags it ON it.tag_id = t.id
 JOIN items i ON i.id = it.item_id
-WHERE t.kind = 'genre' AND i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show') AND i.available = TRUE
+WHERE t.kind = 'genre' AND i.library_id = sqlc.arg(library_id) AND i.kind IN ('movie', 'show', 'album') AND i.available = TRUE
   -- Viewer access: admins see everything; others their libraries, within their age limit.
   AND EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
         AND (v.role IN ('owner', 'admin') OR (

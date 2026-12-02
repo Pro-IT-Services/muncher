@@ -109,10 +109,23 @@ type jfItemDto struct {
 	MediaStreams            []*jfMediaStream  `json:"MediaStreams,omitempty"`
 	Chapters                []any             `json:"Chapters,omitempty"`
 	LockData                bool              `json:"LockData"`
+
+	// Music.
+	Album                string     `json:"Album,omitempty"`
+	AlbumID              string     `json:"AlbumId,omitempty"`
+	AlbumPrimaryImageTag string     `json:"AlbumPrimaryImageTag,omitempty"`
+	AlbumArtist          string     `json:"AlbumArtist,omitempty"`
+	AlbumArtists         []jfNameID `json:"AlbumArtists,omitempty"`
+	Artists              []string   `json:"Artists,omitempty"`
+	ArtistItems          []jfNameID `json:"ArtistItems,omitempty"`
+	AlbumCount           *int       `json:"AlbumCount,omitempty"`
+	SongCount            *int       `json:"SongCount,omitempty"`
+	PlaylistItemID       string     `json:"PlaylistItemId,omitempty"`
 }
 
 var jfTypes = map[domain.ItemKind]string{
 	domain.ItemMovie: "Movie", domain.ItemShow: "Series", domain.ItemSeason: "Season", domain.ItemEpisode: "Episode",
+	domain.ItemArtist: "MusicArtist", domain.ItemAlbum: "MusicAlbum", domain.ItemTrack: "Audio",
 }
 
 // jfKinds turns IncludeItemTypes into item kinds; ok is false when only
@@ -134,6 +147,12 @@ func jfKinds(types []string) (kinds []domain.ItemKind, ok bool) {
 			if strings.EqualFold(t, "video") {
 				kinds = append(kinds, domain.ItemMovie)
 			}
+		case "musicartist":
+			kinds = append(kinds, domain.ItemArtist)
+		case "musicalbum":
+			kinds = append(kinds, domain.ItemAlbum)
+		case "audio":
+			kinds = append(kinds, domain.ItemTrack)
 		}
 	}
 	return kinds, len(kinds) > 0
@@ -258,6 +277,8 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 	switch it.Kind {
 	case domain.ItemMovie, domain.ItemEpisode:
 		d.MediaType, d.VideoType = "Video", "VideoFile"
+	case domain.ItemTrack:
+		d.MediaType = "Audio"
 	default:
 		d.IsFolder = true
 	}
@@ -271,6 +292,19 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 				d.ProviderIds["Imdb"] = v
 			case domain.ProviderTVDB:
 				d.ProviderIds["Tvdb"] = v
+			case domain.ProviderMusicBrainz:
+				switch it.Kind {
+				case domain.ItemArtist:
+					d.ProviderIds["MusicBrainzArtist"] = v
+				case domain.ItemTrack:
+					d.ProviderIds["MusicBrainzRecording"] = v
+				}
+			case domain.ProviderMusicBrainzAlbum:
+				d.ProviderIds["MusicBrainzAlbum"] = v
+			case domain.ProviderMusicBrainzGroup:
+				d.ProviderIds["MusicBrainzReleaseGroup"] = v
+			case domain.ProviderMusicBrainzAlbumArt:
+				d.ProviderIds["MusicBrainzAlbumArtist"] = v
 			}
 		}
 	}
@@ -305,9 +339,14 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 		if it.Kind == domain.ItemEpisode {
 			ratio = 16.0 / 9.0
 		}
+		if it.Kind.Music() {
+			ratio = 1
+		}
 		d.PrimaryImageAspectRatio = &ratio
 	}
-	if it.ShowID != "" {
+	if it.Kind.Music() {
+		s.musicFields(c, it, d)
+	} else if it.ShowID != "" {
 		show := c.item(s, it.ShowID)
 		d.SeriesID = jfID(it.ShowID)
 		if show != nil {
@@ -336,6 +375,8 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 		if d.ImageTags["Primary"] == "" && d.SeriesPrimaryImageTag != "" {
 			d.ImageTags["Primary"] = d.SeriesPrimaryImageTag
 		}
+	case domain.ItemAlbum, domain.ItemTrack:
+		d.ParentID = jfID(it.ParentID)
 	default:
 		d.ParentID = jfID(it.LibraryID)
 	}
@@ -378,7 +419,7 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 			}
 		}
 	}
-	if full && it.Kind.Playable() {
+	if full && it.Kind.HasFiles() {
 		srcs, err := s.mediaSources(c.ctx, it, nil)
 		if err == nil && len(srcs) > 0 {
 			d.MediaSources = srcs
@@ -484,8 +525,11 @@ func (s *jfServer) views(ctx context.Context, u *domain.User) ([]*domain.Library
 
 func (s *jfServer) viewDto(l *domain.Library) *jfItemDto {
 	ct := "movies"
-	if l.Kind == domain.LibraryShows {
+	switch l.Kind {
+	case domain.LibraryShows:
 		ct = "tvshows"
+	case domain.LibraryMusic:
+		ct = "music"
 	}
 	return &jfItemDto{Name: l.Name, ServerID: s.serverID, ID: jfID(l.ID), Etag: jfID(l.ID)[:16], DateCreated: jfTime(l.CreatedAt),
 		SortName: strings.ToLower(l.Name), ProviderIds: map[string]string{}, IsFolder: true, Type: "CollectionFolder",
@@ -501,8 +545,13 @@ func (s *jfServer) jfViews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := jfItemsResult{Items: []*jfItemDto{}}
+	music := false
 	for _, l := range libs {
 		out.Items = append(out.Items, s.viewDto(l))
+		music = music || l.Kind == domain.LibraryMusic
+	}
+	if music {
+		out.Items = append(out.Items, s.playlistsViewDto())
 	}
 	out.TotalRecordCount = len(out.Items)
 	jfJSON(w, http.StatusOK, out)
@@ -595,6 +644,9 @@ func (s *jfServer) itemQuery(r *http.Request, c *jfCtx) (q domain.ItemQuery, emp
 	} else if !q.Recursive && len(q.Kinds) == 0 && jfQuery(r, "Ids") == "" && jfQuery(r, "SearchTerm") == "" {
 		return q, false, true
 	}
+	if s.musicFilters(r, c, &q) {
+		return q, true, false
+	}
 	if ids := jfList(r, "Ids"); len(ids) > 0 {
 		q.IDs = make([]string, len(ids))
 		for i, id := range ids {
@@ -686,6 +738,9 @@ func wantsMediaSources(r *http.Request) bool {
 
 func (s *jfServer) jfItems(w http.ResponseWriter, r *http.Request) {
 	c := s.newCtx(r)
+	if s.jfPlaylistQuery(w, r, c) {
+		return
+	}
 	q, empty, viewsOnly := s.itemQuery(r, c)
 	if viewsOnly {
 		s.jfViews(w, r)
@@ -709,6 +764,14 @@ func (s *jfServer) jfItem(w http.ResponseWriter, r *http.Request) {
 	c := s.newCtx(r)
 	if l := s.libraryOf(c.ctx, c.user, id); l != nil {
 		jfJSON(w, http.StatusOK, s.viewDto(l))
+		return
+	}
+	if jfID(id) == playlistsViewID {
+		jfJSON(w, http.StatusOK, s.playlistsViewDto())
+		return
+	}
+	if p := s.ownPlaylist(r, id); p != nil {
+		jfJSON(w, http.StatusOK, s.playlistDto(c, p))
 		return
 	}
 	it, ok := s.visibleItem(w, r, id)
@@ -764,6 +827,8 @@ func (s *jfServer) jfLatest(w http.ResponseWriter, r *http.Request) {
 		if group == nil || *group {
 			if it := c.item(s, id); it != nil && it.Kind == domain.ItemEpisode && it.ShowID != "" {
 				id = it.ShowID
+			} else if it != nil && it.Kind == domain.ItemTrack && it.ParentID != "" {
+				id = it.ParentID // new songs show as their album
 			}
 		}
 		if !seen[id] {
@@ -1103,9 +1168,21 @@ func (s *jfServer) jfImage(w http.ResponseWriter, r *http.Request) {
 		}
 		kind = it.Kind
 		list, _ = s.Store.Metadata().ItemImages(ctx, it.ID)
+		// A song shows its album's cover.
+		if it.Kind == domain.ItemTrack && pickImages(list, kind).primary == "" && it.ParentID != "" {
+			list, kind = nil, domain.ItemAlbum
+			list, _ = s.Store.Metadata().ItemImages(ctx, it.ParentID)
+		}
 	} else if p, err := s.Store.Metadata().GetPerson(ctx, id); err == nil {
 		list, _ = s.Store.Metadata().PersonImages(ctx, p.ID)
 		kind = ""
+	} else if pl, err := s.Store.Playlists().Get(ctx, id); err == nil && (viewer == nil || viewer.ID == pl.UserID) {
+		kind = ""
+		if cover := s.playlistCover(&jfCtx{ctx: ctx}, pl); cover != "" {
+			if img, err := s.Store.Metadata().GetImage(ctx, cover); err == nil {
+				list = []*domain.Image{img}
+			}
+		}
 	} else {
 		jfError(w, http.StatusNotFound, "Not found")
 		return

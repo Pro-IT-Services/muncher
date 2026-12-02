@@ -9,6 +9,8 @@
 //
 // It also stands in for OMDb (MUNCHER_OMDB_URL=http://127.0.0.1:8999/omdb)
 // and fanart.tv (MUNCHER_FANART_URL=http://127.0.0.1:8999/fanart/v3), and,
+// for MusicBrainz (MUNCHER_MUSICBRAINZ_URL=http://127.0.0.1:8999/mb/ws/2) and
+// the Cover Art Archive (MUNCHER_COVERART_URL=http://127.0.0.1:8999/caa), and,
 // for trying requests, for a Radarr (http://127.0.0.1:8999/radarr) and a
 // Sonarr (http://127.0.0.1:8999/sonarr) whose API key is "dev".
 package main

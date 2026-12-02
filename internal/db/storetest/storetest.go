@@ -55,6 +55,7 @@ func Run(t *testing.T, open Opener) {
 		{"Issues", testIssues},
 		{"ItemQuery", testItemQuery},
 		{"Downloads", testDownloads},
+		{"Music", testMusic},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

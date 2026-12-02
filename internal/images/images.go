@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -39,6 +40,9 @@ type Cache struct {
 	// Hosts returns the hosts remote images may be downloaded from.
 	Hosts  func() []string
 	Client *http.Client
+	// FFmpeg takes pictures out of audio files (album covers inside the
+	// tags); empty leaves them out.
+	FFmpeg string
 	group  singleflight.Group
 }
 
@@ -52,6 +56,13 @@ func (c *Cache) File(ctx context.Context, img *domain.Image) (string, error) {
 			return img.Path, nil
 		}
 	}
+	if fileID, ok := strings.CutPrefix(img.URL, "embedded:"); ok {
+		v, err, _ := c.group.Do(img.URL, func() (any, error) { return c.embedded(ctx, img, fileID) })
+		if err != nil {
+			return "", err
+		}
+		return v.(string), nil
+	}
 	v, err, _ := c.group.Do(img.URL, func() (any, error) { return c.download(ctx, img) })
 	if err != nil {
 		return "", err
@@ -64,6 +75,10 @@ func (c *Cache) allowed(u *url.URL) bool {
 		return false
 	}
 	for _, h := range c.Hosts() {
+		// ".archive.org" allows every subdomain, over HTTPS only.
+		if strings.HasPrefix(h, ".") && len(h) > 1 && strings.HasSuffix(strings.ToLower(u.Hostname()), strings.ToLower(h)) && u.Port() == "" {
+			return u.Scheme == "https"
+		}
 		if h != "" && strings.EqualFold(u.Host, h) {
 			// Plain HTTP only for a local stand-in server.
 			return u.Scheme == "https" || strings.HasPrefix(u.Hostname(), "127.") || u.Hostname() == "localhost"
@@ -147,6 +162,66 @@ func (c *Cache) download(ctx context.Context, img *domain.Image) (string, error)
 		return "", err
 	}
 	if err := os.Rename(tmp.Name(), final); err != nil {
+		return "", err
+	}
+	if err := c.Store.Metadata().SetImagePath(ctx, img.ID, final); err != nil {
+		return "", err
+	}
+	return final, nil
+}
+
+// embedded takes the picture out of a media file with FFmpeg and keeps it
+// in the cache, named after the file's content so a retagged file gets a
+// fresh copy.
+func (c *Cache) embedded(ctx context.Context, img *domain.Image, fileID string) (string, error) {
+	if c.FFmpeg == "" {
+		return "", ErrNotAllowed
+	}
+	f, err := c.Store.Media().GetFile(ctx, fileID)
+	if err != nil {
+		return "", err
+	}
+	if f.MissingSince != nil {
+		return "", db.ErrNotFound
+	}
+	sum := sha256.Sum256([]byte(f.ID + ":" + f.ContentHash))
+	name := hex.EncodeToString(sum[:])
+	dir := filepath.Join(c.Dir, "embedded", name[:2])
+	final := filepath.Join(dir, name)
+	if st, err := os.Stat(final); err == nil && st.Mode().IsRegular() {
+		_ = c.Store.Metadata().SetImagePath(ctx, img.ID, final)
+		return final, nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	tmp := filepath.Join(dir, ".x-"+name)
+	defer os.Remove(tmp)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	// The path is an argument of its own, never through a shell; "file:"
+	// keeps a name starting with "-" or holding ":" from being read as an
+	// option or protocol.
+	cmd := exec.CommandContext(ctx, c.FFmpeg, "-v", "error", "-nostdin", "-y", "-i", "file:"+f.Path,
+		"-map", "0:v:0", "-frames:v", "1", "-c:v", "copy", "-f", "image2", tmp)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("embedded picture: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	st, err := os.Stat(tmp)
+	if err != nil || st.Size() == 0 || st.Size() > MaxBytes {
+		return "", errors.New("embedded picture: none or too large")
+	}
+	head := make([]byte, 512)
+	fh, err := os.Open(tmp)
+	if err != nil {
+		return "", err
+	}
+	n, _ := io.ReadFull(fh, head)
+	fh.Close()
+	if !strings.HasPrefix(http.DetectContentType(head[:n]), "image/") {
+		return "", errors.New("embedded picture is not an image")
+	}
+	if err := os.Rename(tmp, final); err != nil {
 		return "", err
 	}
 	if err := c.Store.Metadata().SetImagePath(ctx, img.ID, final); err != nil {

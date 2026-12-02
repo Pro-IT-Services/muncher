@@ -16,8 +16,45 @@ const (
 	MinResumeMs = 30_000
 )
 
-// ErrNotPlayable is returned for progress on a show or season.
-var ErrNotPlayable = errors.New("only movies and episodes can be played")
+// ErrNotPlayable is returned for progress on a show, season, album or artist.
+var ErrNotPlayable = errors.New("only movies, episodes and tracks can be played")
+
+// A track counts as listened to after half of it or four minutes, whichever
+// comes first (the usual scrobbling rule).
+const listenedMs = 4 * 60_000
+
+// Listened records that a user played a track up to positionMs: a play when
+// that is far enough in. Songs are not resumed, so no position is kept.
+func Listened(ctx context.Context, store db.Store, userID, itemID string, positionMs, durationMs int64) (*domain.UserItemData, error) {
+	it, err := store.Items().Get(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	if it.Kind != domain.ItemTrack {
+		return nil, ErrNotPlayable
+	}
+	dur := durationMs
+	if it.RuntimeMs != nil && *it.RuntimeMs > 0 {
+		dur = *it.RuntimeMs
+	}
+	var out *domain.UserItemData
+	err = store.InTx(ctx, func(r db.Repos) error {
+		d, err := loadUserData(ctx, r, userID, itemID)
+		if err != nil {
+			return err
+		}
+		now := db.Now()
+		if positionMs >= listenedMs || (dur > 0 && positionMs*2 >= dur) {
+			d.PlayCount++
+			d.Played = true
+			d.LastPlayedAt = &now
+		}
+		d.PositionMs, d.UpdatedAt = 0, now
+		out = d
+		return r.UserData().Upsert(ctx, d)
+	})
+	return out, err
+}
 
 func loadUserData(ctx context.Context, r db.Repos, userID, itemID string) (*domain.UserItemData, error) {
 	d, err := r.UserData().Get(ctx, userID, itemID)
@@ -33,6 +70,10 @@ func ReportProgress(ctx context.Context, store db.Store, userID, itemID string, 
 	it, err := store.Items().Get(ctx, itemID)
 	if err != nil {
 		return nil, err
+	}
+	if it.Kind == domain.ItemTrack {
+		// Progress on a song changes nothing: plays count when it stops.
+		return loadUserData(ctx, store, userID, itemID)
 	}
 	if !it.Kind.Playable() {
 		return nil, ErrNotPlayable
@@ -75,7 +116,7 @@ func SetPlayed(ctx context.Context, store db.Store, userID, itemID string, playe
 		return err
 	}
 	targets := []string{it.ID}
-	if !it.Kind.Playable() {
+	if !it.Kind.HasFiles() {
 		targets, err = episodesUnder(ctx, store, userID, it)
 		if err != nil {
 			return err
@@ -121,25 +162,10 @@ func SetFavorite(ctx context.Context, store db.Store, userID, itemID string, fav
 	return out, err
 }
 
+// episodesUnder lists the available episodes of a show or season, or the
+// tracks of an artist or album.
 func episodesUnder(ctx context.Context, store db.Store, userID string, it *domain.Item) ([]string, error) {
-	children, err := store.Items().ChildCards(ctx, userID, it.ID)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, c := range children {
-		switch c.Kind {
-		case domain.ItemEpisode:
-			out = append(out, c.ID)
-		case domain.ItemSeason:
-			eps, err := store.Items().ChildCards(ctx, userID, c.ID)
-			if err != nil {
-				return nil, err
-			}
-			for _, e := range eps {
-				out = append(out, e.ID)
-			}
-		}
-	}
-	return out, nil
+	ids, _, err := store.Items().Query(ctx, domain.ItemQuery{UserID: userID, ParentID: it.ID, Recursive: true,
+		Kinds: []domain.ItemKind{domain.ItemEpisode, domain.ItemTrack}})
+	return ids, err
 }
