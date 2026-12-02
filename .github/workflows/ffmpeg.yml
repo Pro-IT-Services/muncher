@@ -151,11 +151,14 @@ jobs:
         with:
           persist-credentials: false
       - name: Build tools
-        run: brew install meson ninja cmake nasm pkg-config autoconf automake libtool gperf
+        # bash: macOS ships bash 3.2, too old for the build script.
+        run: brew install bash meson ninja cmake nasm pkg-config autoconf automake libtool gperf
       - name: Build FFmpeg
-        run: packaging/ffmpeg/build/build.sh darwin-arm64 "$RUNNER_TEMP/ffmpeg"
+        run: |
+          "$(brew --prefix)/bin/bash" packaging/ffmpeg/build/build.sh darwin-arm64 "$RUNNER_TEMP/ffmpeg"
       - name: Check the build
-        run: packaging/ffmpeg/build/check.sh "$RUNNER_TEMP/ffmpeg/out/muncher-ffmpeg-darwin-arm64.tar.xz"
+        run: |
+          "$(brew --prefix)/bin/bash" packaging/ffmpeg/build/check.sh "$RUNNER_TEMP/ffmpeg/out/muncher-ffmpeg-darwin-arm64.tar.xz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ffmpeg-darwin-arm64
