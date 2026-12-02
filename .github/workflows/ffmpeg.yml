@@ -1,0 +1,197 @@
+name: FFmpeg
+
+# Muncher's own FFmpeg, built from the official sources by
+# packaging/ffmpeg/build/build.sh (every source pinned in sources.lock).
+# Run by hand when the FFmpeg build changes (Actions → FFmpeg → Run workflow);
+# it publishes a release ffmpeg-<version>-<build> with the builds, their
+# checksums and the complete sources. Muncher's release workflow then takes
+# the builds named in packaging/ffmpeg/ffmpeg.lock.
+#
+# Linux builds run on Ubuntu 20.04 (glibc 2.31), so they work on every
+# distribution Muncher supports (Debian 11+, Ubuntu 20.04+, RHEL 9+).
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build number of this FFmpeg version (1 for the first build of a new version)"
+        required: true
+        default: "1"
+      publish:
+        description: "Publish the release (off: only build and test)"
+        type: boolean
+        default: true
+      macos:
+        description: "Also build macOS (Muncher's downloads do not bundle FFmpeg on macOS)"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - packaging/ffmpeg/build/**
+      - .github/workflows/ffmpeg.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffmpeg-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-amd64, linux-arm64]
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 120
+    steps:
+      - name: Build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git xz-utils bzip2 zip python3 python3-pip \
+            make gcc-10 g++-10 clang-12 llvm-12 nasm pkg-config autoconf automake autopoint libtool gperf gettext patch \
+            gcc-10-aarch64-linux-gnu g++-10-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          for t in gcc g++; do
+            update-alternatives --install /usr/bin/$t $t /usr/bin/$t-10 10
+            update-alternatives --install /usr/bin/aarch64-linux-gnu-$t aarch64-linux-gnu-$t /usr/bin/aarch64-linux-gnu-$t-10 10
+          done
+          update-alternatives --install /usr/bin/clang clang /usr/bin/clang-12 12
+          update-alternatives --install /usr/bin/llc llc /usr/bin/llc-12 12
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build tools (pinned, checked)
+        run: python3 -m pip install --require-hashes -r packaging/ffmpeg/build/tools.txt
+      - name: Build FFmpeg
+        run: packaging/ffmpeg/build/build.sh ${{ matrix.target }} "$RUNNER_TEMP/ffmpeg"
+      - name: Check the build
+        if: matrix.target == 'linux-amd64'
+        run: packaging/ffmpeg/build/check.sh "$RUNNER_TEMP/ffmpeg/out/muncher-ffmpeg-linux-amd64.tar.xz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: ${{ runner.temp }}/ffmpeg/out/muncher-ffmpeg-*
+          retention-days: 7
+          compression-level: 0
+
+  windows:
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 120
+    steps:
+      - name: Build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git xz-utils bzip2 zip python3 \
+            make gcc g++ clang llvm nasm pkg-config autoconf automake autopoint libtool gperf gettext patch \
+            meson ninja-build cmake mingw-w64
+          # FFmpeg's threads: the POSIX-threads variant of MinGW's compilers.
+          update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build FFmpeg
+        run: packaging/ffmpeg/build/build.sh windows-amd64 "$RUNNER_TEMP/ffmpeg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-windows-amd64
+          path: ${{ runner.temp }}/ffmpeg/out/muncher-ffmpeg-*
+          retention-days: 7
+          compression-level: 0
+
+  # The Windows build, run on Windows.
+  windows-check:
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-windows-amd64
+      - name: Run it
+        shell: pwsh
+        run: |
+          Expand-Archive muncher-ffmpeg-windows-amd64.zip -DestinationPath .
+          ./ffmpeg/ffmpeg.exe -hide_banner -version
+          $enc = ./ffmpeg/ffmpeg.exe -hide_banner -encoders | Out-String
+          foreach ($e in "libx264", "libx265", "libsvtav1", "h264_nvenc", "h264_qsv", "h264_amf", "libopus", "libmp3lame") {
+            if ($enc -notmatch $e) { throw "encoder $e is missing" }
+          }
+          ./ffmpeg/ffmpeg.exe -hide_banner -f lavfi -i testsrc2=size=320x240:duration=1 -c:v libx265 -pix_fmt yuv420p10le -f null -
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build tools
+        run: brew install meson ninja cmake nasm pkg-config autoconf automake libtool gperf
+      - name: Build FFmpeg
+        run: packaging/ffmpeg/build/build.sh darwin-arm64 "$RUNNER_TEMP/ffmpeg"
+      - name: Check the build
+        run: packaging/ffmpeg/build/check.sh "$RUNNER_TEMP/ffmpeg/out/muncher-ffmpeg-darwin-arm64.tar.xz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-darwin-arm64
+          path: ${{ runner.temp }}/ffmpeg/out/muncher-ffmpeg-*
+          retention-days: 7
+          compression-level: 0
+
+  sources:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect every source
+        run: packaging/ffmpeg/build/build.sh sources "$RUNNER_TEMP/ffmpeg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-sources
+          path: ${{ runner.temp }}/ffmpeg/out/muncher-ffmpeg-sources.tar
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && !cancelled() && needs.linux.result == 'success' && needs.windows-check.result == 'success' && needs.sources.result == 'success' && needs.macos.result != 'failure'
+    needs: [linux, windows-check, macos, sources]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist/
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          case $BUILD in ''|*[!0-9]*) echo "::error::build must be a number"; exit 1 ;; esac
+          v=$(awk '$1 == "ffmpeg" { print $2 }' packaging/ffmpeg/build/sources.lock)
+          tag=ffmpeg-$v-$BUILD
+          cd dist && sha256sum muncher-ffmpeg-* > SHA256SUMS && cd ..
+          {
+            echo "FFmpeg $v built for Muncher from the official sources, with every library pinned in"
+            echo "[sources.lock](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/packaging/ffmpeg/build/sources.lock)."
+            echo
+            echo "Muncher's downloads bundle these builds; they are not Muncher releases."
+            echo "\`muncher-ffmpeg-sources.tar\` holds the complete sources and the build script (GPL)."
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } > notes.md
+          gh release create "$tag" dist/muncher-ffmpeg-* dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "FFmpeg $v for Muncher (build $BUILD)" --notes-file notes.md --latest=false

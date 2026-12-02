@@ -1,6 +1,6 @@
 # Muncher's container image (ghcr.io/pro-it-services/muncher), built by the
 # release workflow from the release downloads, so it holds exactly what they
-# hold: Muncher and jellyfin-ffmpeg.
+# hold: Muncher and its FFmpeg build.
 #
 #   docker buildx build -f packaging/docker/Dockerfile --platform linux/amd64,linux/arm64 .
 #

@@ -2,7 +2,7 @@ name: Release
 
 # A release is made by pushing a version tag (git tag v0.1.0 && git push origin v0.1.0).
 # Its downloads: installers that set Muncher up as a service (Windows .msi,
-# Linux .deb and .rpm), each with FFmpeg (jellyfin-ffmpeg) bundled, the
+# Linux .deb and .rpm), each with Muncher's FFmpeg build bundled, the
 # container image ghcr.io/pro-it-services/muncher, and the plain
 # muncher-<platform> binaries (macOS, and systems with their own FFmpeg).
 # Release binaries carry Muncher's own TMDb and fanart.tv keys, from the
@@ -87,12 +87,15 @@ jobs:
           fi
           make -s cross
 
-      # Downloads with jellyfin-ffmpeg bundled, each file checked against the
+      # Downloads with Muncher's FFmpeg build bundled (its release is named in
+      # packaging/ffmpeg/ffmpeg.lock), each file checked against the
       # checksums pinned in packaging/ffmpeg/ffmpeg.lock, and the Linux
       # packages (.deb, .rpm) with a systemd service.
       - name: Install nfpm (pinned)
         run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
       - name: Package downloads with FFmpeg
+        env:
+          GH_TOKEN: ${{ github.token }} # the FFmpeg release of this (private) repository
         run: |
           scripts/package.sh
           cp bin/muncher-* dist/

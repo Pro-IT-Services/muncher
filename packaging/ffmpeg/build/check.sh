@@ -23,7 +23,8 @@ fail() { echo "check.sh: $*" >&2; exit 1; }
 # Only the system's own libraries.
 case $(uname -s) in
 Linux)
-	bad=$(ldd "$ff" | grep -vE 'linux-vdso|ld-linux|lib(c|m|dl|pthread|rt)\.so' || true)
+	# libmvec is glibc's own vector maths library (x86-64).
+	bad=$(ldd "$ff" | grep -vE 'linux-vdso|ld-linux|lib(c|m|mvec|dl|pthread|rt)\.so' || true)
 	[ -z "$bad" ] || fail "linked to libraries a system may not have: $bad"
 	echo "glibc needed: $(objdump -T "$ff" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
 	;;
@@ -85,7 +86,7 @@ EOF
 run "${src[@]}" -vf "subtitles=$t/s.ass" -c:v libx264 "$t/subs.mp4"
 
 echo "HDR to SDR"
-run "${src[@]}" -vf "zscale=t=smpte2084:m=bt2020nc:p=bt2020:r=tv,format=yuv420p10le" -c:v libx265 -pix_fmt yuv420p10le \
+run "${src[@]}" -vf "zscale=tin=bt709:min=bt709:pin=bt709:rin=tv:t=smpte2084:m=bt2020nc:p=bt2020:r=tv,format=yuv420p10le" -c:v libx265 -pix_fmt yuv420p10le \
 	-x265-params "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc" "$t/hdr.mp4"
 run -i "$t/hdr.mp4" -vf "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p" \
 	-c:v libx264 "$t/sdr.mp4"

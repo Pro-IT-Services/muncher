@@ -2,7 +2,7 @@
 
 Your own server for movies, shows, music, books and photos: streams to the web
 app, Jellyfin apps and Chromecast, takes requests and keeps the files tidy.
-FFmpeg (jellyfin-ffmpeg) is included.
+FFmpeg is included, built by the project from the official FFmpeg sources.
 
 ## Install
 

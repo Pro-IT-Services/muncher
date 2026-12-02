@@ -168,12 +168,19 @@ Implementation notes (Phase 2):
   key. The setup wizard's Metadata step offers "Use Muncher's keys" or "Use my own keys" (checked
   with the providers there) plus language and country; Server, Metadata can switch built-in keys off.
   A built-in key is never stored. OMDb has no built-in key (1,000 requests a day per key).
-- Bundled FFmpeg (2026-12-02): release downloads (muncher-<platform>.tar.xz, .zip for Windows) carry
-  jellyfin-ffmpeg's portable ffmpeg and ffprobe in an ffmpeg folder next to Muncher, with the GPL
-  text and a notice saying where the source is. Muncher looks there after MUNCHER_FFMPEG and
-  MUNCHER_FFPROBE and before PATH; the Server page says which FFmpeg is in use. The version and the
-  SHA-256 of every archive are pinned in packaging/ffmpeg/ffmpeg.lock (scripts/package.sh refuses a
-  mismatch). The plain binaries stay in each release for systems with their own FFmpeg.
+- Bundled FFmpeg (2026-12-02): release downloads carry Muncher's own build of FFmpeg in an ffmpeg
+  folder next to Muncher, with its licence (GPL-2.0-or-later) and a notice saying where the sources
+  are. Muncher looks there after MUNCHER_FFMPEG and MUNCHER_FFPROBE and before PATH; the Server page
+  says which FFmpeg is in use. The build (packaging/ffmpeg/build) compiles the official FFmpeg
+  release and every library it uses (x264, x265 8+10-bit, SVT-AV1, dav1d, Opus, LAME, zimg, libass
+  with FreeType/FriBidi/HarfBuzz/fontconfig, Chromaprint, NVENC/NVDEC headers, oneVPL for Quick Sync,
+  libva for VA-API, AMF headers) from sources pinned by checksum or commit in sources.lock, linked
+  statically: only the system's C library is needed. Linux builds run on Ubuntu 20.04 (glibc 2.31) so
+  they work on Debian 11+, Ubuntu 20.04+ and RHEL 9+; Windows is cross-built with MinGW. The FFmpeg
+  workflow publishes each build as a release of this repository (ffmpeg-<version>-<n>, not marked
+  latest) with the complete sources; packaging/ffmpeg/ffmpeg.lock names the release and pins each
+  file's SHA-256 (scripts/package.sh refuses a mismatch). The plain binaries stay in each release for
+  systems with their own FFmpeg.
 - Installers (2026-12-02): each release also has a Windows MSI (WiX 5, packaging/windows: Program
   Files, the "muncher" service as LocalSystem with data in C:\ProgramData\Muncher and restart on
   failure, firewall rules for ports 8585 and 8096 on private and domain networks, a Start menu
@@ -885,6 +892,16 @@ Switching backend later: `muncher backup` produces a dialect-neutral archive; `m
 - Delivery: direct play uses HTTP range requests; everything else uses HLS with fMP4 segments, started on demand and seekable by restarting FFmpeg at the requested segment.
 - Transcode supervisor: limits concurrent transcodes, throttles when the client buffer is ahead, kills idle sessions, cleans temp files, falls back from hardware to software on failure.
 - Hardware backends targeted: Quick Sync, VA-API, NVENC, AMF, VideoToolbox, RKMPP. HDR to SDR tone mapping where the backend supports it.
+- Several graphics devices (2026-12-02): every GPU is found by itself (Linux: render nodes in /sys
+  with their PCI names, NVIDIA cards through nvidia-smi or /proc; Windows: each display adapter
+  through FFmpeg's D3D11 device; macOS: VideoToolbox) and tested at startup for each way to use it
+  (NVENC; Quick Sync and VA-API; VA-API on AMD; AMF on Windows AMD): H.264/HEVC/AV1 encoding,
+  H.264/HEVC/HEVC 10-bit/AV1 decoding, HDR to SDR on the device, and a 1080p conversion speed test.
+  Devices are tried in the admin's order (Server, Playback), else automatically: cards before
+  built-in graphics, faster first. Each stream goes to the first device that decodes and encodes
+  its source and has room (per-device stream limit), then to devices that only encode (the
+  processor decodes), the processor last; a device that fails to start hands the stream to the
+  next. CUDA numbers follow PCI order (CUDA_DEVICE_ORDER=PCI_BUS_ID) so they match discovery.
 - Subtitles: text formats converted to WebVTT; image formats (PGS, VobSub) burned in unless the client renders them.
 - Analysis jobs: trickplay tiles, chapter images, intro and credits detection (audio fingerprint comparison across a season), loudness.
 

@@ -7,7 +7,7 @@ import (
 )
 
 // BundledDir is the folder, next to Muncher's own executable, that release
-// downloads ship FFmpeg in (jellyfin-ffmpeg: ffmpeg and ffprobe).
+// downloads ship FFmpeg in (Muncher's own build: ffmpeg and ffprobe).
 const BundledDir = "ffmpeg"
 
 // bundledRoot returns the folder the bundled tools would be in.

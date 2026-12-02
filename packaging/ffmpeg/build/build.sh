@@ -318,8 +318,16 @@ build_expat() {
 
 # fontconfig reads the system's own configuration and fonts (/etc/fonts).
 build_fontconfig() {
-	meson_build fontconfig -Ddoc=disabled -Dtests=disabled -Dtools=disabled -Dcache-build=disabled -Dnls=disabled \
+	local b=$SRC/fontconfig/_build dest=$WORK/stage/fontconfig-$TARGET
+	rm -rf "$b" "$dest"
+	meson setup "$b" "$SRC/fontconfig" --cross-file="$MESON_CROSS" --prefix="$PREFIX" --libdir=lib \
+		--buildtype=release --default-library=static --wrap-mode=nodownload \
+		-Ddoc=disabled -Dtests=disabled -Dtools=disabled -Dcache-build=disabled -Dnls=disabled \
 		-Dxml-backend=expat --sysconfdir=/etc --localstatedir=/var
+	meson compile -C "$b" -j "$JOBS"
+	# Installed into a staging folder: only the library is wanted, not files for /etc.
+	meson install -C "$b" --destdir "$dest"
+	cp -a "$dest$PREFIX/." "$PREFIX/"
 }
 
 build_libass() {
@@ -333,7 +341,8 @@ build_libass() {
 }
 
 build_chromaprint() {
-	cmake_build chromaprint . -DBUILD_TOOLS=OFF -DBUILD_TESTS=OFF -DFFT_LIB=kissfft
+	# Its own copy of KissFFT (outside the prefix, where the toolchain file lets CMake look).
+	cmake_build chromaprint . -DBUILD_TOOLS=OFF -DBUILD_TESTS=OFF -DFFT_LIB=kissfft -DKISSFFT_SOURCE_DIR="$SRC/chromaprint/src/3rdparty/kissfft"
 	local cxx=-lstdc++
 	[ "$OS" = darwin ] && cxx=-lc++
 	grep -q '^Libs.private' "$PREFIX/lib/pkgconfig/libchromaprint.pc" ||
@@ -370,6 +379,8 @@ build_libva() {
 	x86_64) dirs=/usr/lib/x86_64-linux-gnu/dri:/usr/lib64/dri:/usr/lib/dri ;;
 	aarch64) dirs=/usr/lib/aarch64-linux-gnu/dri:/usr/lib64/dri:/usr/lib/dri ;;
 	esac
+	# libva always builds shared libraries; static ones are wanted here.
+	sed -i.bak -e 's/^libva = shared_library(/libva = library(/' -e 's/^  libva_drm = shared_library(/  libva_drm = library(/' 		"$SRC/libva/va/meson.build"
 	meson_build libva -Ddriverdir="$dirs" -Dwith_x11=no -Dwith_glx=no -Dwith_wayland=no -Denable_docs=false -Ddisable_drm=false
 	# libva loads drivers with dlopen.
 	sed -i.bak -e "s|^Libs:.*|& -ldl|" "$PREFIX/lib/pkgconfig/libva.pc"

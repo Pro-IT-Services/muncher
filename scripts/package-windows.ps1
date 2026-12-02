@@ -5,7 +5,7 @@
 .DESCRIPTION
   Runs on Windows (the release workflow's windows job, or by hand). Takes the
   download scripts/package.sh made, dist\muncher-windows-amd64.zip (Muncher
-  and jellyfin-ffmpeg), and builds packaging\windows\muncher.wxs with the WiX
+  and its FFmpeg build), and builds packaging\windows\muncher.wxs with the WiX
   Toolset 5.0.2, installed as a local .NET tool under .tools\wix (needs the
   .NET SDK 8 or newer).
 
