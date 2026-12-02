@@ -65,7 +65,7 @@ cross:
 	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/muncher-windows-amd64.exe ./cmd/muncher
 	GOOS=darwin  GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/muncher-darwin-arm64 ./cmd/muncher
 
-## package: release downloads with jellyfin-ffmpeg bundled (dist/*.tar.xz, dist/*.zip; run make web and make cross first)
+## package: release downloads with Muncher's FFmpeg build bundled (dist/*.tar.xz, dist/*.zip; run make web and make cross first)
 package:
 	scripts/package.sh
 

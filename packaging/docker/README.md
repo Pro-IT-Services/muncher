@@ -1,7 +1,7 @@
 # Muncher in Docker
 
 The image is `ghcr.io/pro-it-services/muncher` (`latest` and each version, for
-amd64 and arm64). It holds Muncher and jellyfin-ffmpeg and runs as user 1000.
+amd64 and arm64). It holds Muncher and its FFmpeg build and runs as user 1000.
 
 ```yaml
 # docker-compose.yml

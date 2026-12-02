@@ -1,7 +1,7 @@
 <!--
   Muncher's Windows installer (WiX Toolset 5; built by scripts/package-windows.ps1).
 
-  Installs to C:\Program Files\Muncher: muncher.exe and jellyfin-ffmpeg in
+  Installs to C:\Program Files\Muncher: muncher.exe and its FFmpeg build in
   ffmpeg\, found next to it. Sets up:
     - the "muncher" Windows service (Muncher Media Server), automatic start, running as LocalSystem, data in C:\ProgramData\Muncher,
       restarted when it fails;
@@ -86,7 +86,7 @@
         <File Id="ffprobe.exe" Source="$(StageDir)\ffmpeg\ffprobe.exe" KeyPath="yes" />
       </Component>
       <Component Directory="FFMPEGFOLDER">
-        <File Id="COPYING.GPLv3" Source="$(StageDir)\ffmpeg\COPYING.GPLv3" KeyPath="yes" />
+        <File Id="LICENSE.txt" Source="$(StageDir)\ffmpeg\LICENSE.txt" KeyPath="yes" />
       </Component>
       <Component Directory="FFMPEGFOLDER">
         <File Id="NOTICE.txt" Source="$(StageDir)\ffmpeg\NOTICE.txt" KeyPath="yes" />

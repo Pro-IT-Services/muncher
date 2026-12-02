@@ -4,7 +4,7 @@
 #
 # Installed layout:
 #   /usr/lib/muncher/muncher            the server
-#   /usr/lib/muncher/ffmpeg/            jellyfin-ffmpeg's ffmpeg and ffprobe (found next to Muncher)
+#   /usr/lib/muncher/ffmpeg/            Muncher's FFmpeg build: ffmpeg and ffprobe (found next to Muncher)
 #   /usr/bin/muncher                    a link, for "muncher backup" and the like
 #   /usr/lib/systemd/system/muncher.service
 #   /etc/default/muncher (deb), /etc/sysconfig/muncher (rpm)   optional settings
@@ -20,11 +20,11 @@ maintainer: Pro IT Services
 description: |-
   Media server for movies, shows, music, books and photos.
   Muncher streams your own media to the web app, Jellyfin apps and
-  Chromecast, takes requests and keeps the files tidy. FFmpeg
-  (jellyfin-ffmpeg) is included.
+  Chromecast, takes requests and keeps the files tidy. FFmpeg is
+  included.
 vendor: Pro IT Services
 homepage: https://github.com/Pro-IT-Services/muncher
-license: All rights reserved; the bundled FFmpeg is GPL-3.0-or-later
+license: All rights reserved; the bundled FFmpeg is GPL-2.0-or-later
 
 contents:
   - src: ${STAGE}/muncher
@@ -36,8 +36,8 @@ contents:
   - src: ${STAGE}/ffmpeg/ffprobe
     dst: /usr/lib/muncher/ffmpeg/ffprobe
     file_info: { mode: 0755 }
-  - src: ${STAGE}/ffmpeg/COPYING.GPLv3
-    dst: /usr/lib/muncher/ffmpeg/COPYING.GPLv3
+  - src: ${STAGE}/ffmpeg/LICENSE.txt
+    dst: /usr/lib/muncher/ffmpeg/LICENSE.txt
     file_info: { mode: 0644 }
   - src: ${STAGE}/ffmpeg/NOTICE.txt
     dst: /usr/lib/muncher/ffmpeg/NOTICE.txt

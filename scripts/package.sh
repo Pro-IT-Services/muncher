@@ -10,16 +10,19 @@
 # packaging/linux/nfpm.yaml; needs nfpm). The archives hold
 #
 #   muncher-<platform>/muncher[.exe]
-#   muncher-<platform>/ffmpeg/ffmpeg[.exe], ffprobe[.exe], COPYING.GPLv3, NOTICE.txt
+#   muncher-<platform>/ffmpeg/ffmpeg[.exe], ffprobe[.exe], LICENSE.txt, NOTICE.txt
 #
-# jellyfin-ffmpeg's archives are downloaded once into $FFMPEG_CACHE and every
-# file is checked against the SHA-256 pinned in the lock file; a mismatch
-# stops the build.
+# Muncher's own FFmpeg builds (a release of this repository named in the lock
+# file) are downloaded once into $FFMPEG_CACHE and every file is checked
+# against the SHA-256 pinned in the lock file; a mismatch stops the build.
+# While the repository is private, the download needs the GitHub CLI signed
+# in (or GH_TOKEN, as in the release workflow).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 LOCK=packaging/ffmpeg/ffmpeg.lock
-VERSION=$(awk '$1 == "version" { print $2 }' "$LOCK")
+RELEASE=$(awk '$1 == "release" { print $2 }' "$LOCK")
+REPO=${FFMPEG_REPO:-Pro-IT-Services/muncher}
 CACHE=${FFMPEG_CACHE:-$HOME/.cache/muncher-ffmpeg}
 OUT=dist
 WORK=$(mktemp -d)
@@ -36,7 +39,7 @@ wanted() { [ $# -eq 0 ] && return 0; local p; for p in "${@:2}"; do [ "$p" = "$1
 
 made=0
 while read -r plat file sum; do
-  case "$plat" in "" | \#* | version) continue ;; esac
+  case "$plat" in "" | \#* | release) continue ;; esac
   if [ $# -gt 0 ] && ! wanted "$plat" "$@"; then continue; fi
 
   exe=""
@@ -44,12 +47,17 @@ while read -r plat file sum; do
   bin="bin/muncher-$plat$exe"
   [ -f "$bin" ] || { echo "missing $bin: run make cross first" >&2; exit 1; }
 
-  # jellyfin-ffmpeg's archive, checked against the pinned checksum.
-  archive="$CACHE/$file"
+  # Muncher's FFmpeg build, checked against the pinned checksum.
+  archive="$CACHE/$RELEASE-$file"
   if ! echo "$sum  $archive" | sha256sum --check --status 2>/dev/null; then
-    echo "downloading $file"
-    curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 -o "$archive.part" \
-      "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v$VERSION/$file"
+    echo "downloading $file ($RELEASE)"
+    rm -f "$archive.part"
+    if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+      gh release download "$RELEASE" --repo "$REPO" --pattern "$file" --output "$archive.part"
+    else
+      curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 -o "$archive.part" \
+        "https://github.com/$REPO/releases/download/$RELEASE/$file"
+    fi
     if ! echo "$sum  $archive.part" | sha256sum --check --status; then
       rm -f "$archive.part"
       echo "checksum mismatch for $file: refusing it" >&2
@@ -72,9 +80,13 @@ while read -r plat file sum; do
     install -m 0755 "$src" "$stage/ffmpeg/$tool$exe"
   done
   install -m 0755 "$bin" "$stage/muncher$exe"
-  install -m 0644 packaging/ffmpeg/COPYING.GPLv3 "$stage/ffmpeg/COPYING.GPLv3"
-  sed "s/@VERSION@/$VERSION/g" packaging/ffmpeg/NOTICE.txt > "$stage/ffmpeg/NOTICE.txt"
-  chmod 0644 "$stage/ffmpeg/NOTICE.txt"
+  # The build's licence, and its notice with where the sources are.
+  for doc in LICENSE.txt NOTICE.txt; do
+    src=$(find "$unpacked" -type f -name "$doc" | head -n 1)
+    [ -n "$src" ] || { echo "$file has no $doc" >&2; exit 1; }
+    install -m 0644 "$src" "$stage/ffmpeg/$doc"
+  done
+  sed "s/@RELEASE@/$RELEASE/g" packaging/ffmpeg/NOTICE.txt >> "$stage/ffmpeg/NOTICE.txt"
 
   # Linux: .deb and .rpm packages with a systemd service (packaging/linux).
   if [[ $plat == linux-* ]]; then
