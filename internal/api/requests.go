@@ -551,3 +551,44 @@ func (s *server) deleteIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// ── the Jellyfin-compatible API ──────────────────────────────────────────
+
+func (s *server) getJellyfinSettings(w http.ResponseWriter, r *http.Request) {
+	if s.Jellyfin == nil {
+		writeError(w, http.StatusNotFound, "not_found", "not available")
+		return
+	}
+	st, err := s.Jellyfin.Settings(r.Context())
+	if err != nil {
+		s.internalError(w, "jellyfin settings", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *server) putJellyfinSettings(w http.ResponseWriter, r *http.Request) {
+	if s.Jellyfin == nil {
+		writeError(w, http.StatusNotFound, "not_found", "not available")
+		return
+	}
+	var in struct {
+		Enabled bool `json:"enabled"`
+		Port    int  `json:"port"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	st, err := s.Jellyfin.Apply(r.Context(), JellyfinSettings{Enabled: in.Enabled, Port: in.Port})
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		return
+	}
+	p := principal(r)
+	what := "switched off"
+	if in.Enabled {
+		what = "switched on, port " + strconv.Itoa(in.Port)
+	}
+	s.Activity.Add(r.Context(), p.User.ID, "info", "settings.jellyfin", "Jellyfin-compatible API "+what+" by "+p.User.Username, nil)
+	writeJSON(w, http.StatusOK, st)
+}

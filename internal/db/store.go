@@ -270,6 +270,12 @@ type ItemRepo interface {
 	ViewersOf(ctx context.Context, itemID string) ([]string, error)
 	// AddedSince lists movies and episodes of a library added from since on.
 	AddedSince(ctx context.Context, libraryID string, since time.Time) ([]*domain.NewItem, error)
+	// Query lists the ids of available items the user may see that match q,
+	// in q's order, with the number of matches without the limit.
+	Query(ctx context.Context, q domain.ItemQuery) ([]string, int64, error)
+	// Cards returns the cards of available items the user may see, in the
+	// order of ids (others are left out).
+	Cards(ctx context.Context, userID string, ids []string) ([]*domain.ItemCard, error)
 }
 
 // MediaRepo stores versions, files, streams and chapters.

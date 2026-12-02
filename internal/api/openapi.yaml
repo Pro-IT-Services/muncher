@@ -1958,6 +1958,39 @@ paths:
         "204": { description: Removed }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/v1/admin/settings/jellyfin:
+    get:
+      summary: Whether the Jellyfin-compatible API runs, and on which port (admins)
+      description: >
+        Apps made for Jellyfin (Findroid, Swiftfin, Infuse, Jellyfin for Android TV) sign in and play through
+        it. It answers as the Jellyfin release in version, on its own port, because the apps expect the API
+        at the server's root. MUNCHER_JELLYFIN_LISTEN overrides the setting.
+      responses:
+        "200":
+          description: Settings and state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JellyfinSettings" }
+    put:
+      summary: Switch the Jellyfin-compatible API on or off, or move it to another port (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, port]
+              properties:
+                enabled: { type: boolean }
+                port: { type: integer, minimum: 1, maximum: 65535 }
+      responses:
+        "200":
+          description: Applied; error says why it could not listen, if so
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JellyfinSettings" }
+        "422": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -1972,6 +2005,17 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    JellyfinSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        port: { type: integer }
+        running: { type: boolean }
+        address: { type: string }
+        error: { type: string }
+        fromEnv: { type: boolean }
+        version: { type: string, description: The Jellyfin release the API answers as }
+
     DiscoverCard:
       type: object
       properties:

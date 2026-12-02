@@ -48,6 +48,25 @@ type Deps struct {
 	Playback *playback.Service
 	Manager  *manager.Service
 	Requests *requests.Service
+	// Jellyfin controls the Jellyfin-compatible API's listener (optional).
+	Jellyfin JellyfinControl
+}
+
+// JellyfinSettings are whether the Jellyfin-compatible API runs, and where.
+type JellyfinSettings struct {
+	Enabled bool   `json:"enabled"`
+	Port    int    `json:"port"`
+	Running bool   `json:"running"`
+	Address string `json:"address,omitempty"`
+	Error   string `json:"error,omitempty"`
+	FromEnv bool   `json:"fromEnv"` // MUNCHER_JELLYFIN_LISTEN decides
+	Version string `json:"version"` // the Jellyfin release it answers as
+}
+
+// JellyfinControl starts and stops the Jellyfin-compatible API.
+type JellyfinControl interface {
+	Settings(ctx context.Context) (JellyfinSettings, error)
+	Apply(ctx context.Context, s JellyfinSettings) (JellyfinSettings, error)
 }
 
 type server struct{ Deps }
@@ -193,6 +212,8 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/issues/{id}/resolve", s.authed(s.resolveIssue(true))},
 		{"POST", "/api/v1/issues/{id}/reopen", s.authed(s.resolveIssue(false))},
 		{"DELETE", "/api/v1/admin/issues/{id}", s.admin(s.deleteIssue)},
+		{"GET", "/api/v1/admin/settings/jellyfin", s.admin(s.getJellyfinSettings)},
+		{"PUT", "/api/v1/admin/settings/jellyfin", s.admin(s.putJellyfinSettings)},
 	}
 }
 

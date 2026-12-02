@@ -73,6 +73,7 @@ type App struct {
 	store  db.Store
 	runner *jobs.Runner
 	cache  *sqlite.Cache // provider answers (cache.db)
+	jf     *jellyfin
 }
 
 // ServeHTTP delegates to the handler for the current mode.
@@ -398,21 +399,37 @@ func (a *App) enterNormal(store db.Store) {
 	a.mu.Lock()
 	a.store, a.runner = store, runner
 	a.mu.Unlock()
-	a.setHandler(api.NewHandler(api.Deps{
+	deps := api.Deps{
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
 		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb, Manager: mgr,
 		Requests: reqs,
-	}))
+	}
+	// The Jellyfin-compatible API, on its own port when switched on.
+	if h, err := api.NewJellyfinHandler(deps); err != nil {
+		a.log.Error("Jellyfin-compatible API unavailable", "err", err)
+	} else {
+		jf := &jellyfin{store: store, log: a.log, handler: h}
+		jf.serverID, _ = api.JellyfinServerID(a.ctx, store)
+		deps.Jellyfin = jf
+		jf.start(a.ctx)
+		a.mu.Lock()
+		a.jf = jf
+		a.mu.Unlock()
+	}
+	a.setHandler(api.NewHandler(deps))
 	a.log.Info("server is ready")
 }
 
 // shutdown stops background work and closes the database.
 func (a *App) shutdown() {
 	a.mu.Lock()
-	runner, store, cache := a.runner, a.store, a.cache
-	a.runner, a.store, a.cache = nil, nil, nil
+	runner, store, cache, jf := a.runner, a.store, a.cache, a.jf
+	a.runner, a.store, a.cache, a.jf = nil, nil, nil, nil
 	a.mu.Unlock()
+	if jf != nil {
+		jf.stop()
+	}
 	if runner != nil {
 		runner.Stop(15 * time.Second)
 	}
