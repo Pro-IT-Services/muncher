@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, type Activity, type Library, type MetadataSettings, type User } from "../api";
 import { Alert, Field } from "../components";
 import { useLiveEvent } from "../events";
@@ -7,6 +7,7 @@ import { AdminPanels } from "./Admin";
 import { PlaybackPanels } from "./AdminPlayback";
 import { PeoplePanel, StatsPanel } from "./AdminUsers";
 import { SubtitlesPanel } from "./Subtitles";
+import { RequestsPanel } from "./AdminRequests";
 import { navigate } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -22,6 +23,7 @@ export function AdminPage({ me, libraries }: { me: User; libraries: Library[] })
       </div>
       <Libraries libraries={libraries} />
       <MetadataPanel />
+      <RequestsPanel />
       <SubtitlesPanel />
       <PlaybackPanels />
       <AdminPanels isOwner={isOwner} />
@@ -353,7 +355,7 @@ function MetadataPanel() {
   const [settings, setSettings] = useState<MetadataSettings | null>(null);
   const [language, setLanguage] = useState("");
   const [country, setCountry] = useState("");
-  const [key, setKey] = useState("");
+  const [keys, setKeys] = useState({ tmdbKey: "", omdbKey: "", fanartKey: "" });
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -376,7 +378,7 @@ function MetadataPanel() {
     setNote("");
     try {
       apply(await api.put<MetadataSettings>("/api/v1/admin/settings/metadata", { language, country, ...body }));
-      setKey("");
+      setKeys({ tmdbKey: "", omdbKey: "", fanartKey: "" });
       setNote(done);
     } catch (e) {
       setError(message(e));
@@ -387,21 +389,51 @@ function MetadataPanel() {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const k = key.trim();
-    void save(k ? { tmdbKey: k } : {}, k ? "Key accepted. Metadata is being fetched for every library." : "Saved.");
+    const body: Record<string, string> = {};
+    for (const [k, v] of Object.entries(keys)) if (v.trim()) body[k] = v.trim();
+    const any = Object.keys(body).length > 0;
+    void save(body, any ? "Accepted. Metadata is being fetched again for every library." : "Saved.");
   }
 
-  function removeKey() {
-    if (!confirm("Remove the TMDb key? Titles keep their current metadata; new titles only get what their files and NFO files say.")) return;
-    void save({ tmdbKey: "" }, "Key removed.");
+  function removeKey(field: string, what: string, consequence: string) {
+    if (!confirm(`Remove the ${what} key? ${consequence}`)) return;
+    void save({ [field]: "" }, `${what} key removed.`);
   }
 
   if (!settings) return <Alert>{error}</Alert>;
+  const keyField = (
+    field: keyof typeof keys,
+    what: string,
+    has: boolean,
+    fromEnv: boolean,
+    env: string,
+    hint: ReactNode,
+  ) =>
+    fromEnv ? (
+      <p className="muted small">
+        The {what} key is set on the server with {env}.
+      </p>
+    ) : (
+      <Field label={has ? `Replace the ${what} key` : `${what} API key`} hint={hint}>
+        <input
+          type="password"
+          value={keys[field]}
+          onChange={(e) => setKeys({ ...keys, [field]: e.target.value })}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={has ? "••••••••  (leave empty to keep the current key)" : ""}
+        />
+      </Field>
+    );
   return (
     <section className="panel metadata-panel">
       <div className="panel-head">
         <h2>Metadata</h2>
-        {settings.hasKey ? <span className="badge ok-badge">TMDb connected</span> : <span className="badge warn-badge">No TMDb key</span>}
+        <span className="badges">
+          {settings.hasKey ? <span className="badge ok-badge">TMDb connected</span> : <span className="badge warn-badge">No TMDb key</span>}
+          {settings.hasOmdbKey && <span className="badge ok-badge">OMDb</span>}
+          {settings.hasFanartKey && <span className="badge ok-badge">fanart.tv</span>}
+        </span>
       </div>
       <p className="muted small">
         Titles, descriptions, cast and artwork come from{" "}
@@ -409,39 +441,58 @@ function MetadataPanel() {
           TMDb
         </a>
         , NFO files next to your media, and posters or fanart in the media folders. NFO files and local artwork win over TMDb;
-        fields you edit by hand win over both. Without a key, only the files are used.
+        fields you edit by hand win over both. Without a key, only the files are used. Requests need a TMDb key too.
       </p>
       <form onSubmit={submit}>
         <div className="grid2">
           <Field label="Language" hint="For titles and descriptions, e.g. en-US, sk-SK, de-DE">
             <input value={language} onChange={(e) => setLanguage(e.target.value)} required pattern="[a-z]{2}(-[A-Z]{2})?" />
           </Field>
-          <Field label="Country" hint="For age ratings, e.g. US, SK, DE">
+          <Field label="Country" hint="For age ratings and release dates, e.g. US, SK, DE">
             <input value={country} onChange={(e) => setCountry(e.target.value.toUpperCase())} required pattern="[A-Za-z]{2}" maxLength={2} />
           </Field>
         </div>
-        {settings.keyFromEnv ? (
-          <p className="muted small">The TMDb key is set on the server with MUNCHER_TMDB_KEY.</p>
-        ) : (
-          <Field
-            label={settings.hasKey ? "Replace the TMDb key" : "TMDb API key"}
-            hint={
-              <>
-                Free for personal use: create an account at themoviedb.org, then Settings → API. Paste the API key or the read
-                access token. It is checked with TMDb, stored encrypted and never shown again.
-              </>
-            }
-          >
-            <input
-              type="password"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={settings.hasKey ? "••••••••  (leave empty to keep the current key)" : ""}
-            />
-          </Field>
+        {keyField(
+          "tmdbKey",
+          "TMDb",
+          settings.hasKey,
+          settings.keyFromEnv,
+          "MUNCHER_TMDB_KEY",
+          <>
+            Free for personal use: create an account at themoviedb.org, then Settings → API. Paste the API key or the read access
+            token. It is checked with TMDb, stored encrypted and never shown again.
+          </>,
         )}
+        <div className="grid2">
+          {keyField(
+            "omdbKey",
+            "OMDb",
+            settings.hasOmdbKey,
+            settings.omdbKeyFromEnv,
+            "MUNCHER_OMDB_KEY",
+            <>
+              Optional: IMDb, Rotten Tomatoes and Metacritic scores. Get a free key at{" "}
+              <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener noreferrer">
+                omdbapi.com
+              </a>{" "}
+              (1000 requests a day; answers are kept for days).
+            </>,
+          )}
+          {keyField(
+            "fanartKey",
+            "fanart.tv",
+            settings.hasFanartKey,
+            settings.fanartKeyFromEnv,
+            "MUNCHER_FANART_KEY",
+            <>
+              Optional: logos, banners and landscape art. Get a project key from your{" "}
+              <a href="https://fanart.tv/get-an-api-key/" target="_blank" rel="noopener noreferrer">
+                fanart.tv account
+              </a>
+              . Shows need TheTVDB ids, which TMDb usually knows.
+            </>,
+          )}
+        </div>
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <div className="actions">
@@ -449,13 +500,37 @@ function MetadataPanel() {
             {busy ? "Checking…" : "Save"}
           </button>
           {settings.hasKey && !settings.keyFromEnv && (
-            <button type="button" className="danger" disabled={busy} onClick={removeKey}>
-              Remove key
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() =>
+                removeKey("tmdbKey", "TMDb", "Titles keep their current metadata; new titles only get what their files and NFO files say.")
+              }
+            >
+              Remove TMDb key
+            </button>
+          )}
+          {settings.hasOmdbKey && !settings.omdbKeyFromEnv && (
+            <button type="button" className="danger" disabled={busy} onClick={() => removeKey("omdbKey", "OMDb", "Scores already fetched stay until the next refresh.")}>
+              Remove OMDb key
+            </button>
+          )}
+          {settings.hasFanartKey && !settings.fanartKeyFromEnv && (
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => removeKey("fanartKey", "fanart.tv", "Its artwork disappears with each title's next refresh.")}
+            >
+              Remove fanart.tv key
             </button>
           )}
         </div>
       </form>
-      <p className="muted small attribution">This product uses the TMDb API but is not endorsed or certified by TMDb.</p>
+      <p className="muted small attribution">
+        This product uses the TMDb API but is not endorsed or certified by TMDb. Ratings from OMDb, artwork from fanart.tv.
+      </p>
     </section>
   );
 }

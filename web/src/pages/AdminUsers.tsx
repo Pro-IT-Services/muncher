@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, type Library } from "../api";
+import { api, type Library, type RequestRules } from "../api";
 import { Alert, Field } from "../components";
 import { relative } from "../format";
 import { Link } from "../router";
@@ -115,6 +115,7 @@ function UserDialog(props: {
   const [maxAge, setMaxAge] = useState<string>(u?.maxAge != null ? String(u.maxAge) : role === "child" ? "10" : "");
   const [blockUnrated, setBlockUnrated] = useState(u?.blockUnrated ?? role === "child");
   const [devices, setDevices] = useState<{ id: string; name: string; client: string; lastSeenAt: string }[]>([]);
+  const [rules, setRules] = useState<RequestRules | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const isOwner = props.me.role === "owner";
@@ -127,6 +128,10 @@ function UserDialog(props: {
       api
         .get<typeof devices>(`/api/v1/admin/users/${u.id}/devices`)
         .then(setDevices)
+        .catch(() => undefined);
+      api
+        .get<{ rules: RequestRules }>(`/api/v1/admin/users/${u.id}/request-rules`)
+        .then((r) => setRules(r.rules))
         .catch(() => undefined);
     }
   }, [u]);
@@ -146,8 +151,10 @@ function UserDialog(props: {
     if (u && !self && u.role !== "owner") body.disabled = disabled;
     if (password) body.password = password;
     try {
-      if (u) await api.patch(`/api/v1/admin/users/${u.id}`, body);
-      else await api.post("/api/v1/admin/users", { ...body, username, password });
+      if (u) {
+        await api.patch(`/api/v1/admin/users/${u.id}`, body);
+        if (rules && !admin) await api.put(`/api/v1/admin/users/${u.id}/request-rules`, rules);
+      } else await api.post("/api/v1/admin/users", { ...body, username, password });
       props.onSaved();
     } catch (err) {
       setError(message(err));
@@ -250,6 +257,8 @@ function UserDialog(props: {
           </>
         )}
 
+        {rules && !admin && <RulesEditor rules={rules} onChange={setRules} />}
+
         {u && !self && u.role !== "owner" && (
           <label className="check">
             <input type="checkbox" checked={disabled} onChange={(e) => setDisabled(e.target.checked)} /> Disabled: cannot sign in, and is signed
@@ -292,6 +301,49 @@ function UserDialog(props: {
         </div>
       </form>
     </div>
+  );
+}
+
+/** One person's exceptions to the request rules; "Default" follows the server's settings. */
+function RulesEditor({ rules, onChange }: { rules: RequestRules; onChange: (r: RequestRules) => void }) {
+  const yesNo = (field: "canRequest" | "autoApprove" | "can4k", label: string) => (
+    <Field label={label}>
+      <select
+        value={rules[field] === null ? "" : rules[field] ? "yes" : "no"}
+        onChange={(e) => onChange({ ...rules, [field]: e.target.value === "" ? null : e.target.value === "yes" })}
+      >
+        <option value="">Default</option>
+        <option value="yes">Yes</option>
+        <option value="no">No</option>
+      </select>
+    </Field>
+  );
+  const num = (field: "movieQuota" | "movieDays" | "showQuota" | "showDays", label: string, min: number) => (
+    <Field label={label}>
+      <input
+        type="number"
+        min={min}
+        max={field.endsWith("Days") ? 365 : 1000}
+        value={rules[field] ?? ""}
+        placeholder="Default"
+        onChange={(e) => onChange({ ...rules, [field]: e.target.value === "" ? null : Math.floor(Number(e.target.value)) })}
+      />
+    </Field>
+  );
+  return (
+    <>
+      <h3 className="subhead">Requests</h3>
+      <div className="grid2">
+        {yesNo("canRequest", "May request")}
+        {yesNo("autoApprove", "Approved at once")}
+        {yesNo("can4k", "May request 4K")}
+        <span />
+        {num("movieQuota", "Movies (0 is unlimited)", 0)}
+        {num("movieDays", "… every so many days", 1)}
+        {num("showQuota", "Seasons (0 is unlimited)", 0)}
+        {num("showDays", "… every so many days", 1)}
+      </div>
+    </>
   );
 }
 

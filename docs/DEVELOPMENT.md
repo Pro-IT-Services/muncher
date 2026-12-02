@@ -113,6 +113,13 @@ MUNCHER_TMDB_URL=http://127.0.0.1:8999/3 MUNCHER_TMDB_IMAGE_URL=http://127.0.0.1
 Then enter any key under Server → Metadata. With a real key (free at themoviedb.org → Settings →
 API), leave both URL variables unset. `MUNCHER_TMDB_KEY` sets the key from the environment instead.
 
+The same program stands in for OMDb and fanart.tv (`MUNCHER_OMDB_URL=http://127.0.0.1:8999/omdb`,
+`MUNCHER_FANART_URL=http://127.0.0.1:8999/fanart/v3`, then any key under Server → Metadata), and
+for a Radarr and a Sonarr to try requests with: add them under Server → Requests with the
+addresses `http://127.0.0.1:8999/radarr` and `http://127.0.0.1:8999/sonarr` and the API key `dev`.
+They keep what they are sent in memory and never download anything. Provider answers are cached
+in `<cache>/cache.db`; delete it whenever you like.
+
 ### Trying the manager safely
 
 The manager only changes files in libraries set to managed (Server → Libraries → Manage files).

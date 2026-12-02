@@ -73,6 +73,65 @@ type Repos interface {
 	Playback() PlaybackRepo
 	Notifications() NotificationRepo
 	Manager() ManagerRepo
+	Requests() RequestRepo
+	Issues() IssueRepo
+}
+
+// RequestRepo stores requests, the servers they are sent to, per-user rules
+// and what each hand-over did.
+type RequestRepo interface {
+	InsertTarget(ctx context.Context, t *domain.FulfilTarget) error
+	// UpdateTarget stores everything but the kind. A default target makes
+	// the others of its kind and quality non-default.
+	UpdateTarget(ctx context.Context, t *domain.FulfilTarget) error
+	DeleteTarget(ctx context.Context, id string) error
+	GetTarget(ctx context.Context, id string) (*domain.FulfilTarget, error)
+	Targets(ctx context.Context) ([]*domain.FulfilTarget, error)
+
+	// Insert stores a request with its seasons (call in a transaction).
+	Insert(ctx context.Context, r *domain.Request) error
+	// Get and List return requests with their seasons and requester's name.
+	Get(ctx context.Context, id string) (*domain.Request, error)
+	List(ctx context.Context, f domain.RequestFilter) ([]*domain.Request, error)
+	Count(ctx context.Context, f domain.RequestFilter) (int64, error)
+	// SetStatus changes the status and, when given, the linked item and the
+	// time the title became available.
+	SetStatus(ctx context.Context, id, status, itemID string, availableAt *time.Time) error
+	// Decide stores status, who decided and when, the decline reason, the
+	// target and its options, and the 4K flag.
+	Decide(ctx context.Context, r *domain.Request) error
+	SetExternalIDs(ctx context.Context, id string, tvdbID *int, imdbID string) error
+	SetSeasonStatus(ctx context.Context, id string, season int, status string) error
+	Delete(ctx context.Context, id string) error
+	// CountMoviesSince counts a user's movie requests from since on, and
+	// CountSeasonsSince the seasons they asked for; declined ones are left out.
+	CountMoviesSince(ctx context.Context, userID string, since time.Time) (int64, error)
+	CountSeasonsSince(ctx context.Context, userID string, since time.Time) (int64, error)
+
+	AddFulfilment(ctx context.Context, f *domain.Fulfilment) error
+	UpdateFulfilment(ctx context.Context, f *domain.Fulfilment) error
+	Fulfilments(ctx context.Context, requestID string) ([]*domain.Fulfilment, error)
+
+	// Rules returns a user's exceptions; ErrNotFound when there are none.
+	Rules(ctx context.Context, userID string) (*domain.RequestRules, error)
+	// SetRules stores them; rules with every field nil are removed.
+	SetRules(ctx context.Context, r *domain.RequestRules) error
+
+	// FindInLibrary lists catalogue items of kind with a provider id, in
+	// every library, available ones first.
+	FindInLibrary(ctx context.Context, kind domain.ItemKind, provider, id string) ([]domain.LibraryMatch, error)
+}
+
+// IssueRepo stores problems users report and the replies to them.
+type IssueRepo interface {
+	Insert(ctx context.Context, i *domain.Issue) error
+	Get(ctx context.Context, id string) (*domain.Issue, error)
+	List(ctx context.Context, f domain.IssueFilter) ([]*domain.Issue, error)
+	SetStatus(ctx context.Context, id, status, by string, at *time.Time) error
+	Touch(ctx context.Context, id string, at time.Time) error
+	Delete(ctx context.Context, id string) error
+	AddComment(ctx context.Context, c *domain.IssueComment) error
+	Comments(ctx context.Context, issueID string) ([]*domain.IssueComment, error)
 }
 
 // ManagerRepo stores operation batches and their journal.
@@ -152,6 +211,10 @@ type MetadataRepo interface {
 	SetImagePath(ctx context.Context, id, path string) error
 	// MoveVersions gives every version of one item to another (merging duplicates).
 	MoveVersions(ctx context.Context, fromItemID, toItemID string) error
+
+	// SetRatings replaces an item's scores from other sites.
+	SetRatings(ctx context.Context, itemID string, ratings []domain.Rating) error
+	Ratings(ctx context.Context, itemID string) ([]domain.Rating, error)
 
 	// Search finds available movies, shows and episodes whose title words
 	// start with every word of query, best matches first.

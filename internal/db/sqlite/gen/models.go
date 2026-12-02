@@ -85,6 +85,20 @@ type FileOperation struct {
 	DoneAt  sql.NullInt64
 }
 
+type FulfilTarget struct {
+	ID        string
+	Kind      string
+	Name      string
+	BaseUrl   string
+	SecretEnc string
+	Is4k      int64
+	IsDefault int64
+	Enabled   int64
+	Options   string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
 type Image struct {
 	ID           string
 	ItemID       sql.NullString
@@ -101,6 +115,27 @@ type Image struct {
 	IsSelected   int64
 	SortOrder    int64
 	CreatedAt    int64
+}
+
+type Issue struct {
+	ID         string
+	ItemID     string
+	ReportedBy sql.NullString
+	Kind       string
+	Body       string
+	Status     string
+	ResolvedBy sql.NullString
+	CreatedAt  int64
+	UpdatedAt  int64
+	ResolvedAt sql.NullInt64
+}
+
+type IssueComment struct {
+	ID        string
+	IssueID   string
+	UserID    sql.NullString
+	Body      string
+	CreatedAt int64
 }
 
 type Item struct {
@@ -148,6 +183,14 @@ type ItemPerson struct {
 	Role      string
 	Character string
 	SortOrder int64
+}
+
+type ItemRating struct {
+	ItemID    string
+	Source    string
+	Value     float64
+	Votes     sql.NullInt64
+	UpdatedAt int64
 }
 
 type ItemTag struct {
@@ -324,6 +367,49 @@ type PlayHistory struct {
 	Ip               string
 }
 
+type Request struct {
+	ID            string
+	RequestedBy   sql.NullString
+	MediaType     string
+	TmdbID        int64
+	TvdbID        sql.NullInt64
+	ImdbID        string
+	Title         string
+	Year          sql.NullInt64
+	PosterPath    string
+	Is4k          int64
+	Status        string
+	Note          string
+	DecidedBy     sql.NullString
+	DecidedAt     sql.NullInt64
+	DeclineReason string
+	TargetID      sql.NullString
+	TargetOptions string
+	ItemID        sql.NullString
+	CreatedAt     int64
+	UpdatedAt     int64
+	AvailableAt   sql.NullInt64
+}
+
+type RequestFulfilment struct {
+	ID            string
+	RequestID     string
+	TargetID      sql.NullString
+	TargetName    string
+	ExternalRef   string
+	State         string
+	Detail        string
+	LastError     string
+	CreatedAt     int64
+	LastCheckedAt sql.NullInt64
+}
+
+type RequestSeason struct {
+	RequestID    string
+	SeasonNumber int64
+	Status       string
+}
+
 type ScheduledTask struct {
 	Key        string
 	IntervalMs int64
@@ -388,4 +474,16 @@ type UserItemDatum struct {
 type UserLibrary struct {
 	UserID    string
 	LibraryID string
+}
+
+type UserRequestRule struct {
+	UserID      string
+	CanRequest  sql.NullInt64
+	AutoApprove sql.NullInt64
+	Can4k       sql.NullInt64
+	MovieQuota  sql.NullInt64
+	MovieDays   sql.NullInt64
+	ShowQuota   sql.NullInt64
+	ShowDays    sql.NullInt64
+	UpdatedAt   int64
 }

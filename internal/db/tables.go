@@ -165,6 +165,43 @@ var BackupTables = []Table{
 		{"started_at", ColInt}, {"stopped_at", ColInt}, {"start_position_ms", ColInt}, {"end_position_ms", ColInt},
 		{"method", ColText}, {"transcode_reasons", ColJSON}, {"backend", ColText}, {"client", ColText}, {"ip", ColText},
 	}},
+	// Requests and issues.
+	{Name: "fulfil_targets", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"kind", ColText}, {"name", ColText}, {"base_url", ColText}, {"secret_enc", ColText},
+		{"is_4k", ColBool}, {"is_default", ColBool}, {"enabled", ColBool}, {"options", ColJSON},
+		{"created_at", ColInt}, {"updated_at", ColInt},
+	}},
+	{Name: "requests", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"requested_by", ColID}, {"media_type", ColText}, {"tmdb_id", ColInt}, {"tvdb_id", ColInt},
+		{"imdb_id", ColText}, {"title", ColText}, {"year", ColInt}, {"poster_path", ColText}, {"is_4k", ColBool},
+		{"status", ColText}, {"note", ColText}, {"decided_by", ColID}, {"decided_at", ColInt},
+		{"decline_reason", ColText}, {"target_id", ColID}, {"target_options", ColJSON}, {"item_id", ColID},
+		{"created_at", ColInt}, {"updated_at", ColInt}, {"available_at", ColInt},
+	}},
+	{Name: "request_seasons", OrderBy: "request_id, season_number", Columns: []Column{
+		{"request_id", ColID}, {"season_number", ColInt}, {"status", ColText},
+	}},
+	{Name: "request_fulfilments", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"request_id", ColID}, {"target_id", ColID}, {"target_name", ColText},
+		{"external_ref", ColText}, {"state", ColText}, {"detail", ColText}, {"last_error", ColText},
+		{"created_at", ColInt}, {"last_checked_at", ColInt},
+	}},
+	{Name: "user_request_rules", OrderBy: "user_id", Columns: []Column{
+		{"user_id", ColID}, {"can_request", ColBool}, {"auto_approve", ColBool}, {"can_4k", ColBool},
+		{"movie_quota", ColInt}, {"movie_days", ColInt}, {"show_quota", ColInt}, {"show_days", ColInt},
+		{"updated_at", ColInt},
+	}},
+	{Name: "issues", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"item_id", ColID}, {"reported_by", ColID}, {"kind", ColText}, {"body", ColText},
+		{"status", ColText}, {"resolved_by", ColID}, {"created_at", ColInt}, {"updated_at", ColInt},
+		{"resolved_at", ColInt},
+	}},
+	{Name: "issue_comments", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"issue_id", ColID}, {"user_id", ColID}, {"body", ColText}, {"created_at", ColInt},
+	}},
+	{Name: "item_ratings", OrderBy: "item_id, source", Columns: []Column{
+		{"item_id", ColID}, {"source", ColText}, {"value", ColFloat}, {"votes", ColInt}, {"updated_at", ColInt},
+	}},
 }
 
 // NotBackedUp lists tables deliberately left out of backups.

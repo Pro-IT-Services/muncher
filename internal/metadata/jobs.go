@@ -53,7 +53,8 @@ func (r *Refresher) Register(run *jobs.Runner, sch *jobs.Scheduler) {
 			if err := json.Unmarshal([]byte(j.Payload), &p); err != nil {
 				return jobs.Permanent(err)
 			}
-			err := r.RefreshItem(ctx, p.ItemID, Options{MatchTMDb: p.MatchTMDb, Unmatch: p.Unmatch})
+			// One title refreshed on request: fetch everything anew.
+			err := r.RefreshItem(Fresh(ctx), p.ItemID, Options{MatchTMDb: p.MatchTMDb, Unmatch: p.Unmatch})
 			if errors.Is(err, db.ErrNotFound) {
 				return jobs.Permanent(err)
 			}
@@ -121,6 +122,7 @@ func (r *Refresher) RefreshLibrary(ctx context.Context, p LibraryPayload, progre
 	switch {
 	case p.All:
 		before = db.Now().Add(time.Minute)
+		ctx = Fresh(ctx)
 	case p.NewOnly:
 		before = time.UnixMilli(1).UTC()
 	}

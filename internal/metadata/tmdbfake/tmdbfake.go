@@ -157,10 +157,18 @@ type Server struct {
 	RateLimitNext atomic.Int64
 }
 
-// ServeHTTP implements the API under /3/ and images under /img/.
+// ServeHTTP implements the API under /3/, images under /img/, and stand-ins
+// for OMDb (/omdb/) and fanart.tv (/fanart/v3/).
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/img/") {
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/img/"):
 		s.image(w, r)
+		return
+	case strings.HasPrefix(r.URL.Path, "/omdb"):
+		s.omdb(w, r)
+		return
+	case strings.HasPrefix(r.URL.Path, "/fanart/"):
+		s.fanart(w, r)
 		return
 	}
 	s.Requests.Add(1)
@@ -190,6 +198,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.searchMovies(w, q.Get("query"), q.Get("year"))
 	case path == "/search/tv":
 		s.searchShows(w, q.Get("query"), q.Get("first_air_date_year"))
+	case s.discover(w, path, q):
 	case len(parts) == 2 && parts[0] == "movie":
 		s.movie(w, parts[1])
 	case len(parts) == 2 && parts[0] == "tv":
@@ -417,6 +426,10 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) {
 		wd, ht = 480, 270
 	case strings.HasPrefix(name, "logo"):
 		wd, ht = 400, 160
+	case strings.HasPrefix(name, "banner"):
+		wd, ht = 500, 92
+	case strings.HasPrefix(name, "thumb"):
+		wd, ht = 500, 281
 	case strings.HasPrefix(name, "person"):
 		wd, ht = 185, 278
 	}

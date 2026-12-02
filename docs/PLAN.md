@@ -288,6 +288,57 @@ Implementation notes (Phase 5):
 - Not done in Phase 5: OMDb and fanart.tv providers and caching provider responses in `cache.db`
   were moved here from Phase 2 and are moved again, to Phase 6, where Discover needs ratings,
   logos and cached TMDb lists anyway. Manual match and the artwork picker were done in Phase 2.
+- Fixed after Phase 5 (with Phase 6): the manager writes through a randomly named temporary file
+  opened exclusively, and checks each step's paths again right before running it, so a folder
+  swapped for a symlink while a batch runs is not followed (`TestSymlinkSwappedMidBatch`).
+
+Implementation notes (Phase 6):
+
+- Discover shows TMDb's lists (trending, popular movies and shows, upcoming, top rated) and a
+  search of movies and shows, each title marked "in library" (linked when the viewer may see it)
+  or with its request's status. Title pages show seasons with how many episodes are here, cast,
+  the requests for the title and TMDb's recommendations. Posters come straight from TMDb's image
+  server, as match candidates already did.
+- Workflow: pending → approved or declined → processing → partial (shows) → available, plus
+  failed when a target refuses. Shows are requested per season; seasons already complete in the
+  library or in an open request are left out. A request for a title already here, or already
+  requested (per quality: 4K is separate), is refused. Requesters may withdraw pending requests.
+- Rules: requests can be switched off; users get movie and season quotas per number of days (0
+  is unlimited), may be approved at once, and may be allowed 4K; children cannot request unless
+  allowed (TMDb lists are not filtered by age). Each person can have their own exceptions
+  (`user_request_rules`, null fields follow the defaults). Admins always may, at once, in 4K.
+- Targets (`fulfil_targets`, API keys encrypted): Radarr and Sonarr through their v3 API
+  (Radarr 3–5, Sonarr 3–4; Sonarr 3's language profiles handled), with quality profile, root
+  folder, tags, minimum availability, series type, season folders and search-on-add, chosen from
+  lists the server itself provides ("Test and load profiles"). A title already in Radarr or
+  Sonarr is monitored and searched instead of added twice; only the requested seasons are
+  monitored. A webhook target gets a signed JSON body (`X-Muncher-Signature`, HMAC-SHA256). The
+  default target per kind and quality is used unless the admin picks one; without targets,
+  approved requests wait for an admin and close by themselves. Each hand-over is recorded in
+  `request_fulfilments`. Sending is a job, retried on network trouble, failed (and admins told)
+  otherwise.
+- Closing the loop needs no polling of our own library: after every scan that adds titles and
+  its metadata refresh, open requests are matched by TMDb id to available items (4K requests
+  only by a 4K copy; seasons complete when every aired episode is here, by TMDb's guide), and
+  requesters are told. A task every 10 minutes does the same as a safety net and asks Radarr and
+  Sonarr how downloads are going (queue progress, downloaded, removed). Radarr and Sonarr can
+  also call `/api/v1/hooks/arr` (HTTP Basic, a generated password) on import, which scans the
+  library the files landed in, or every library of that kind when the path is unknown (Docker).
+- Issues: anyone who can see a title can report a problem (picture, sound, subtitles, details,
+  other); the reporter and admins talk in comments, either side can mark it solved, and each is
+  told of the other's replies. `request_comments` from the sketch was left out: a decline
+  reason and the requester's note cover it.
+- OMDb (IMDb, Rotten Tomatoes, Metacritic scores in `item_ratings`) and fanart.tv (logos,
+  banners, landscapes, extra posters and backgrounds, stored as provider `fanart`) are optional
+  keys under Server → Metadata. Provider answers are kept in `cache.db` in the cache folder
+  (TMDb lists 3 h, details a day, OMDb 3 days, fanart.tv a week); an admin's refresh skips the
+  cache. The file is rebuilt if damaged and pruned every few hours.
+- Exit criterion so far: `internal/app/requests_test.go` runs the whole loop through the API
+  against stand-ins for TMDb, OMDb, fanart.tv, Radarr and Sonarr (`arrfake`): discover, quota,
+  approve, send, download progress, import webhook, scan, available, notifications, seasons,
+  declines and issues. `fulfil_test.go` covers the adapters against the stand-ins (Sonarr 3 and
+  4). Checked in the browser against the stand-ins. Verifying against real Radarr and Sonarr is
+  the remaining step.
 
 ### 4.2 Dependency policy
 
@@ -625,7 +676,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 | 3. Playback engine | Decision function, device profiles, HLS transcoding, hardware acceleration, subtitles, trickplay, markers | Fixture matrix passes; software and at least Quick Sync, NVENC and VA-API transcodes verified on real hardware. **Status 2026-12-01: built; fixture matrix, software and NVENC verified. Quick Sync and VA-API still need verification on Intel/AMD hardware** (see notes) |
 | 4. Household | Roles, library access, parental limits, device management, device-code sign-in, play history and stats, notifications, scheduled backups | Multi-user household scenario passes end to end. **Status 2026-12-02: done.** The scenario test passes on SQLite and PostgreSQL, the access rules have their own conformance test, and the pages were checked in the browser |
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly. **Status 2026-12-02: done.** Covered by a real crash-and-resume test, a scanned-library rename and undo, and an API test on both databases; checked in the browser. OMDb, fanart.tv and provider caching moved on to Phase 6 (see notes) |
-| 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues; OMDb and fanart.tv providers, provider response caching (from Phase 5) | Request to available loop verified against real Radarr and Sonarr instances |
+| 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues; OMDb and fanart.tv providers, provider response caching (from Phase 5) | Request to available loop verified against real Radarr and Sonarr instances. **Status 2026-12-02: built**; the loop passes end to end against stand-ins and in the browser; the run against real Radarr and Sonarr is still to do (see notes) |
 | 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play |
 | 8. More media | Music, then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Planned separately when Phase 6 is done |
 

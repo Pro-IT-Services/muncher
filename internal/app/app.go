@@ -40,6 +40,7 @@ import (
 	"muncher/internal/playback/markers"
 	"muncher/internal/playback/trickplay"
 	"muncher/internal/probe"
+	"muncher/internal/requests"
 	"muncher/internal/secrets"
 	"muncher/internal/setup"
 	"muncher/internal/subtitle"
@@ -71,6 +72,7 @@ type App struct {
 	mu     sync.Mutex
 	store  db.Store
 	runner *jobs.Runner
+	cache  *sqlite.Cache // provider answers (cache.db)
 }
 
 // ServeHTTP delegates to the handler for the current mode.
@@ -279,10 +281,27 @@ func (a *App) enterNormal(store db.Store) {
 
 	notifier := &notify.Service{Store: store, Bus: bus, Log: a.log}
 	go notifier.Run(a.ctx)
-	refresher := &metadata.Refresher{Store: store, Box: a.box, Log: a.log, Bus: bus}
+	// Provider answers are kept in cache.db; without it everything still
+	// works, only with more calls to TMDb, OMDb and fanart.tv.
+	var cache db.Cache
+	if c, err := sqlite.OpenCache(a.ctx, filepath.Join(a.paths.CacheDir, "cache.db")); err != nil {
+		a.log.Warn("provider cache unavailable", "err", err)
+	} else {
+		cache = c
+		a.mu.Lock()
+		a.cache = c
+		a.mu.Unlock()
+		go pruneCache(a.ctx, c, a.log)
+	}
+	refresher := &metadata.Refresher{Store: store, Box: a.box, Log: a.log, Bus: bus, Cache: cache}
+	reqs := &requests.Service{Store: store, Box: a.box, Log: a.log, Bus: bus, Runner: runner, Meta: refresher, Notify: notifier}
 	refresher.Announce = func(ctx context.Context, libraryID string, since time.Time) {
 		if err := notifier.NewTitles(ctx, libraryID, since); err != nil {
 			a.log.Warn("notifying about new titles", "err", err)
+		}
+		// Requests for titles that just arrived are fulfilled.
+		if _, err := reqs.CheckAvailability(ctx); err != nil {
+			a.log.Warn("checking requests against the library", "err", err)
 		}
 	}
 	refresher.Register(runner, sched)
@@ -320,8 +339,9 @@ func (a *App) enterNormal(store db.Store) {
 	}()
 
 	imageHost := metadata.NewTMDb("", "", "").ImageHost()
+	imageHosts := append([]string{imageHost}, metadata.FanartHosts()...)
 	imgs := &images.Cache{Store: store, Dir: filepath.Join(a.paths.CacheDir, "images"),
-		Hosts: func() []string { return []string{imageHost} }}
+		Hosts: func() []string { return imageHosts }}
 	// The manager: renames, exports and subtitles as journaled batches.
 	mgr := &manager.Service{
 		Store: store, Log: a.log, Journal: &manager.Journal{Store: store, Log: a.log}, Box: a.box, Images: imgs,
@@ -333,6 +353,12 @@ func (a *App) enterNormal(store db.Store) {
 		},
 	}
 	mgr.Register(runner)
+	reqs.Rescan = func(ctx context.Context, libraryID string) {
+		if _, err := libs.Scan(ctx, libraryID); err != nil {
+			a.log.Warn("queue scan after an import", "err", err)
+		}
+	}
+	reqs.Register(runner, sched)
 	// Batches a crash interrupted carry on before anything else changes.
 	go mgr.Journal.Resume(a.ctx)
 
@@ -376,6 +402,7 @@ func (a *App) enterNormal(store db.Store) {
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
 		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb, Manager: mgr,
+		Requests: reqs,
 	}))
 	a.log.Info("server is ready")
 }
@@ -383,14 +410,35 @@ func (a *App) enterNormal(store db.Store) {
 // shutdown stops background work and closes the database.
 func (a *App) shutdown() {
 	a.mu.Lock()
-	runner, store := a.runner, a.store
-	a.runner, a.store = nil, nil
+	runner, store, cache := a.runner, a.store, a.cache
+	a.runner, a.store, a.cache = nil, nil, nil
 	a.mu.Unlock()
 	if runner != nil {
 		runner.Stop(15 * time.Second)
 	}
 	if store != nil {
 		store.Close()
+	}
+	if cache != nil {
+		cache.Close()
+	}
+}
+
+// pruneCache keeps cache.db small: expired answers go every few hours.
+func pruneCache(ctx context.Context, c db.Cache, log *slog.Logger) {
+	t := time.NewTicker(6 * time.Hour)
+	defer t.Stop()
+	for {
+		if n, err := c.Prune(ctx); err != nil {
+			log.Warn("pruning the provider cache", "err", err)
+		} else if n > 0 {
+			log.Debug("provider cache pruned", "entries", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
 	}
 }
 

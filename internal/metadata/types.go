@@ -42,6 +42,7 @@ type ImageMeta struct {
 	Width    int
 	Height   int
 	Votes    float64
+	Provider string // remote images: tmdb (the default) or fanart
 }
 
 // CollectionMeta is the film series a movie belongs to.
@@ -85,7 +86,9 @@ type SeasonMeta struct {
 	Overview  string
 	AirDate   string
 	PosterURL string
-	Episodes  []EpisodeMeta // filled when the season is fetched
+	// EpisodeCount is TMDb's count (shows only; aired or not).
+	EpisodeCount int
+	Episodes     []EpisodeMeta // filled when the season is fetched
 }
 
 // EpisodeMeta describes one episode.

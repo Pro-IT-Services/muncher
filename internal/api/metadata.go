@@ -186,6 +186,22 @@ func (s *server) metadataJSON(ctx context.Context, it *domain.Item, admin bool, 
 	out["communityRating"] = it.CommunityRating
 	out["status"] = it.Status
 	out["matchState"] = it.MatchState
+	type ratingJSON struct {
+		Source string  `json:"source"`
+		Value  float64 `json:"value"`
+		Votes  *int    `json:"votes,omitempty"`
+	}
+	ratings := []ratingJSON{}
+	if it.Kind == domain.ItemMovie || it.Kind == domain.ItemShow {
+		rs, err := md.Ratings(ctx, it.ID)
+		if err != nil {
+			return err
+		}
+		for _, r := range rs {
+			ratings = append(ratings, ratingJSON{r.Source, r.Value, r.Votes})
+		}
+	}
+	out["ratings"] = ratings
 
 	imgs, err := md.ItemImages(ctx, it.ID)
 	if err != nil {
@@ -294,10 +310,14 @@ func (s *server) metadataJSON(ctx context.Context, it *domain.Item, admin bool, 
 // ── admin: settings ──────────────────────────────────────────────────────
 
 type metadataSettingsJSON struct {
-	Language   string `json:"language"`
-	Country    string `json:"country"`
-	HasKey     bool   `json:"hasKey"`
-	KeyFromEnv bool   `json:"keyFromEnv"`
+	Language         string `json:"language"`
+	Country          string `json:"country"`
+	HasKey           bool   `json:"hasKey"`
+	KeyFromEnv       bool   `json:"keyFromEnv"`
+	HasOMDbKey       bool   `json:"hasOmdbKey"`
+	OMDbKeyFromEnv   bool   `json:"omdbKeyFromEnv"`
+	HasFanartKey     bool   `json:"hasFanartKey"`
+	FanartKeyFromEnv bool   `json:"fanartKeyFromEnv"`
 }
 
 func (s *server) getMetadataSettings(w http.ResponseWriter, r *http.Request) {
@@ -306,15 +326,18 @@ func (s *server) getMetadataSettings(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "metadata settings", err)
 		return
 	}
-	// The key itself is never sent back.
-	writeJSON(w, http.StatusOK, metadataSettingsJSON{st.Language, st.Country, st.TMDbKey != "", st.TMDbFromEnv})
+	// The keys themselves are never sent back.
+	writeJSON(w, http.StatusOK, metadataSettingsJSON{st.Language, st.Country, st.TMDbKey != "", st.TMDbFromEnv,
+		st.OMDbKey != "", st.OMDbFromEnv, st.FanartKey != "", st.FanartFromEnv})
 }
 
 func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Language string  `json:"language"`
-		Country  string  `json:"country"`
-		TMDbKey  *string `json:"tmdbKey"` // absent: keep; "": remove
+		Language  string  `json:"language"`
+		Country   string  `json:"country"`
+		TMDbKey   *string `json:"tmdbKey"` // absent: keep; "": remove
+		OMDbKey   *string `json:"omdbKey"`
+		FanartKey *string `json:"fanartKey"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -326,39 +349,70 @@ func (s *server) putMetadataSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := metadata.Settings{Language: strings.TrimSpace(req.Language), Country: strings.ToUpper(strings.TrimSpace(req.Country))}
-	keepKey := req.TMDbKey == nil
-	if !keepKey {
-		if cur.TMDbFromEnv {
-			writeError(w, http.StatusConflict, "key_from_env", "the TMDb key is set by MUNCHER_TMDB_KEY on the server")
+	keep := metadata.Keep{TMDb: req.TMDbKey == nil, OMDb: req.OMDbKey == nil, Fanart: req.FanartKey == nil}
+	type keyChange struct {
+		req     *string
+		fromEnv bool
+		env     string
+		dst     *string
+	}
+	for _, k := range []keyChange{
+		{req.TMDbKey, cur.TMDbFromEnv, "MUNCHER_TMDB_KEY", &next.TMDbKey},
+		{req.OMDbKey, cur.OMDbFromEnv, "MUNCHER_OMDB_KEY", &next.OMDbKey},
+		{req.FanartKey, cur.FanartFromEnv, "MUNCHER_FANART_KEY", &next.FanartKey},
+	} {
+		if k.req == nil {
+			continue
+		}
+		if k.fromEnv {
+			writeError(w, http.StatusConflict, "key_from_env", "this key is set by "+k.env+" on the server")
 			return
 		}
-		next.TMDbKey = strings.TrimSpace(*req.TMDbKey)
+		*k.dst = strings.TrimSpace(*k.req)
 	}
 	if err := next.Validate(); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
 		return
 	}
-	newKey := !keepKey && next.TMDbKey != "" && next.TMDbKey != cur.TMDbKey
-	if newKey {
+	newTMDb := !keep.TMDb && next.TMDbKey != "" && next.TMDbKey != cur.TMDbKey
+	newOMDb := !keep.OMDb && next.OMDbKey != "" && next.OMDbKey != cur.OMDbKey
+	newFanart := !keep.Fanart && next.FanartKey != "" && next.FanartKey != cur.FanartKey
+	checks := []struct {
+		on      bool
+		name    string
+		check   func(context.Context) error
+		authErr error
+	}{
+		{newTMDb, "TMDb", metadata.NewTMDb(next.TMDbKey, next.Language, next.Country).Check, metadata.ErrTMDbAuth},
+		{newOMDb, "OMDb", metadata.NewOMDb(next.OMDbKey, nil).Check, metadata.ErrOMDbAuth},
+		{newFanart, "fanart.tv", metadata.NewFanart(next.FanartKey, nil).Check, metadata.ErrFanartAuth},
+	}
+	for _, c := range checks {
+		if !c.on {
+			continue
+		}
 		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		err := metadata.NewTMDb(next.TMDbKey, next.Language, next.Country).Check(cctx)
+		err := c.check(cctx)
 		cancel()
 		switch {
-		case errors.Is(err, metadata.ErrTMDbAuth):
-			writeError(w, http.StatusUnprocessableEntity, "invalid_key", "TMDb did not accept this key")
+		case errors.Is(err, c.authErr):
+			writeError(w, http.StatusUnprocessableEntity, "invalid_key", c.name+" did not accept this key")
 			return
 		case err != nil:
-			s.Log.Warn("checking the TMDb key", "err", err)
-			writeError(w, http.StatusBadGateway, "upstream", "TMDb could not be reached to check the key; try again")
+			s.Log.Warn("checking a provider key", "provider", c.name, "err", err)
+			writeError(w, http.StatusBadGateway, "upstream", c.name+" could not be reached to check the key; try again")
 			return
 		}
 	}
-	if err := metadata.SaveSettings(ctx, s.Store, s.Metadata.Box, next, keepKey); err != nil {
+	if keep.TMDb {
+		next.TMDbKey = cur.TMDbKey
+	}
+	if err := metadata.SaveSettings(ctx, s.Store, s.Metadata.Box, next, keep); err != nil {
 		s.internalError(w, "save metadata settings", err)
 		return
 	}
 	langChanged := next.Language != cur.Language || next.Country != cur.Country
-	if newKey || langChanged {
+	if newTMDb || newOMDb || newFanart || langChanged {
 		// Everything is fetched again with the new key or language.
 		libs, err := s.Store.Libraries().List(ctx)
 		if err == nil {
@@ -583,6 +637,7 @@ func (s *server) itemImages(w http.ResponseWriter, r *http.Request) {
 		ID       string `json:"id"`
 		Kind     string `json:"kind"`
 		Source   string `json:"source"`
+		Provider string `json:"provider"`
 		Language string `json:"language,omitempty"`
 		Width    *int   `json:"width,omitempty"`
 		Height   *int   `json:"height,omitempty"`
@@ -590,7 +645,7 @@ func (s *server) itemImages(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]imageJSON, len(list))
 	for i, m := range list {
-		out[i] = imageJSON{m.ID, m.Kind, m.Source, m.Language, m.Width, m.Height, m.Selected}
+		out[i] = imageJSON{m.ID, m.Kind, m.Source, m.Provider, m.Language, m.Width, m.Height, m.Selected}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
