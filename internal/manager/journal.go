@@ -122,10 +122,20 @@ func inside(roots []string, p string) bool {
 
 func checkPaths(roots []string, ops []*domain.FileOp) error {
 	for _, o := range ops {
-		for _, p := range []string{o.Src, o.Dst, o.Backup} {
-			if p != "" && !inside(roots, p) {
-				return fmt.Errorf("%w: %s", ErrOutside, p)
-			}
+		if err := checkOp(roots, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkOp checks one step's paths. It runs for the whole batch up front, so
+// nothing starts on a bad plan, and again right before each step, so a folder
+// swapped for a symlink while the batch runs is not followed.
+func checkOp(roots []string, o *domain.FileOp) error {
+	for _, p := range []string{o.Src, o.Dst, o.Backup} {
+		if p != "" && !inside(roots, p) {
+			return fmt.Errorf("%w: %s", ErrOutside, p)
 		}
 	}
 	return nil
@@ -168,7 +178,11 @@ func (j *Journal) Apply(ctx context.Context, batchID string) error {
 		if err := ctx.Err(); err != nil {
 			return err // left "running": resumed later
 		}
-		state, err := do(op)
+		err := checkOp(roots, op)
+		state := ""
+		if err == nil {
+			state, err = do(op)
+		}
 		j.hook("fs", op)
 		if err != nil {
 			op.State, op.Error = domain.OpFailed, err.Error()
@@ -242,7 +256,11 @@ func (j *Journal) Undo(ctx context.Context, batchID string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		note, err := undo(op)
+		err := checkOp(roots, op)
+		note := ""
+		if err == nil {
+			note, err = undo(op)
+		}
 		j.hook("fs", op)
 		if err != nil {
 			op.Error = "undo: " + err.Error()

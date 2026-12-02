@@ -33,8 +33,11 @@ function hue(s: string): number {
   return h % 360;
 }
 
-export function Poster({ title, wide = false, imageId }: { title: string; wide?: boolean; imageId?: string }) {
+/** A poster, or a placeholder. imageId is one of our images; src an outside
+ *  address (TMDb posters on Discover). */
+export function Poster({ title, wide = false, imageId, src }: { title: string; wide?: boolean; imageId?: string; src?: string }) {
   const [failed, setFailed] = useState<string | null>(null);
+  const url = src || (imageId ? imageUrl(imageId) : "");
   const h = hue(title);
   const initials = title
     .replace(/^(the|a|an)\s+/i, "")
@@ -52,15 +55,13 @@ export function Poster({ title, wide = false, imageId }: { title: string; wide?:
       aria-hidden
     >
       <span>{initials}</span>
-      {imageId && failed !== imageId && (
-        <img src={imageUrl(imageId)} alt="" loading="lazy" decoding="async" onError={() => setFailed(imageId)} />
-      )}
+      {url && failed !== url && <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed(url)} />}
     </div>
   );
 }
 
 /** A round portrait for cast and people. */
-export function Portrait({ name, imageId }: { name: string; imageId?: string }) {
+export function Portrait({ name, imageId, src }: { name: string; imageId?: string; src?: string }) {
   const [failed, setFailed] = useState(false);
   const h = hue(name);
   const initials = name
@@ -76,7 +77,9 @@ export function Portrait({ name, imageId }: { name: string; imageId?: string }) 
       aria-hidden
     >
       <span>{initials}</span>
-      {imageId && !failed && <img src={imageUrl(imageId)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />}
+      {(src || imageId) && !failed && (
+        <img src={src || imageUrl(imageId!)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+      )}
     </div>
   );
 }

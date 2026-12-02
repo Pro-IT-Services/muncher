@@ -7,6 +7,9 @@ import { clock, duration, episodeCode, Grid, Portrait, Poster } from "../media";
 import { Link, navigate } from "../router";
 import { ArtworkDialog, EditDialog, MatchDialog } from "./MetadataDialogs";
 import { SubtitleDialog } from "./Subtitles";
+import { ReportIssueDialog } from "./Issues";
+
+const RATING_NAMES = { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic" } as const;
 
 const ROLE_NAMES: Record<string, string> = {
   director: "Directed by",
@@ -42,7 +45,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [error, setError] = useState("");
   const [versionIdx, setVersionIdx] = useState(0);
-  const [dialog, setDialog] = useState<"edit" | "match" | "art" | "subs" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "match" | "art" | "subs" | "issue" | null>(null);
   const [note, setNote] = useState("");
 
   const load = useCallback(() => {
@@ -127,6 +130,9 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
         <Poster title={posterTitle} imageId={still ? item.stillId : item.posterId} wide={still} />
         <div className="detail-body">
           {heading && <div className="muted">{heading}</div>}
+          {item.logoId && (item.kind === "movie" || item.kind === "show") && (
+            <img className="title-logo" src={imageUrl(item.logoId)} alt="" aria-hidden />
+          )}
           <h1>
             {item.kind === "episode" && (
               <span className="muted code">
@@ -152,6 +158,16 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               .join(" · ")}
             {item.userData.played && <span className="badge">Watched</span>}
           </div>
+          {(item.ratings?.length ?? 0) > 0 && (
+            <div className="ratings small">
+              {item.ratings!.map((r) => (
+                <span key={r.source} className="rating" title={r.votes ? `${r.votes.toLocaleString()} votes` : undefined}>
+                  <span className="muted">{RATING_NAMES[r.source]}</span>{" "}
+                  <strong>{r.source === "imdb" ? r.value.toFixed(1) : r.source === "rotten_tomatoes" ? `${r.value}%` : r.value}</strong>
+                </span>
+              ))}
+            </div>
+          )}
           {(item.genres?.length ?? 0) > 0 && (
             <div className="chips">
               {item.genres!.map((g) => (
@@ -225,6 +241,11 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
           )}
           {allMissing && playable && <Alert>The file for this title is missing. It reappears when the file is back.</Alert>}
 
+          <div className="report-line">
+            <button className="link small" onClick={() => setDialog("issue")}>
+              Report a problem
+            </button>
+          </div>
           {isAdmin && (
             <div className="admin-tools">
               <button className="small" onClick={() => setDialog("edit")}>
@@ -344,6 +365,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
       )}
       {dialog === "art" && <ArtworkDialog item={item} onClose={() => setDialog(null)} onChanged={load} />}
       {dialog === "subs" && <SubtitleDialog item={item} onClose={() => setDialog(null)} />}
+      {dialog === "issue" && <ReportIssueDialog item={item} onClose={() => setDialog(null)} />}
 
       {!playable && item.children && (
         <section className="row">

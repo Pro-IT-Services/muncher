@@ -85,6 +85,20 @@ type FileOperation struct {
 	DoneAt  *int64
 }
 
+type FulfilTarget struct {
+	ID        uuid.UUID
+	Kind      string
+	Name      string
+	BaseUrl   string
+	SecretEnc string
+	Is4k      bool
+	IsDefault bool
+	Enabled   bool
+	Options   string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
 type Image struct {
 	ID           uuid.UUID
 	ItemID       *uuid.UUID
@@ -101,6 +115,27 @@ type Image struct {
 	IsSelected   bool
 	SortOrder    int32
 	CreatedAt    int64
+}
+
+type Issue struct {
+	ID         uuid.UUID
+	ItemID     uuid.UUID
+	ReportedBy *uuid.UUID
+	Kind       string
+	Body       string
+	Status     string
+	ResolvedBy *uuid.UUID
+	CreatedAt  int64
+	UpdatedAt  int64
+	ResolvedAt *int64
+}
+
+type IssueComment struct {
+	ID        uuid.UUID
+	IssueID   uuid.UUID
+	UserID    *uuid.UUID
+	Body      string
+	CreatedAt int64
 }
 
 type Item struct {
@@ -148,6 +183,14 @@ type ItemPerson struct {
 	Role      string
 	Character string
 	SortOrder int32
+}
+
+type ItemRating struct {
+	ItemID    uuid.UUID
+	Source    string
+	Value     float64
+	Votes     *int32
+	UpdatedAt int64
 }
 
 type ItemTag struct {
@@ -319,6 +362,49 @@ type PlayHistory struct {
 	Ip               string
 }
 
+type Request struct {
+	ID            uuid.UUID
+	RequestedBy   *uuid.UUID
+	MediaType     string
+	TmdbID        int32
+	TvdbID        *int32
+	ImdbID        string
+	Title         string
+	Year          *int32
+	PosterPath    string
+	Is4k          bool
+	Status        string
+	Note          string
+	DecidedBy     *uuid.UUID
+	DecidedAt     *int64
+	DeclineReason string
+	TargetID      *uuid.UUID
+	TargetOptions string
+	ItemID        *uuid.UUID
+	CreatedAt     int64
+	UpdatedAt     int64
+	AvailableAt   *int64
+}
+
+type RequestFulfilment struct {
+	ID            uuid.UUID
+	RequestID     uuid.UUID
+	TargetID      *uuid.UUID
+	TargetName    string
+	ExternalRef   string
+	State         string
+	Detail        string
+	LastError     string
+	CreatedAt     int64
+	LastCheckedAt *int64
+}
+
+type RequestSeason struct {
+	RequestID    uuid.UUID
+	SeasonNumber int32
+	Status       string
+}
+
 type ScheduledTask struct {
 	Key        string
 	IntervalMs int64
@@ -383,4 +469,16 @@ type UserItemDatum struct {
 type UserLibrary struct {
 	UserID    uuid.UUID
 	LibraryID uuid.UUID
+}
+
+type UserRequestRule struct {
+	UserID      uuid.UUID
+	CanRequest  *bool
+	AutoApprove *bool
+	Can4k       *bool
+	MovieQuota  *int32
+	MovieDays   *int32
+	ShowQuota   *int32
+	ShowDays    *int32
+	UpdatedAt   int64
 }

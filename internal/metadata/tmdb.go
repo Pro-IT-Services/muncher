@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"muncher/internal/db"
 )
 
 // TMDb endpoints. MUNCHER_TMDB_URL and MUNCHER_TMDB_IMAGE_URL point them at
@@ -47,6 +49,8 @@ type TMDb struct {
 	imageBase string
 	http      *http.Client
 
+	cache db.Cache // optional
+
 	mu      sync.Mutex
 	tokens  float64
 	last    time.Time
@@ -69,6 +73,38 @@ func NewTMDb(key, language, country string) *TMDb {
 		http:   &http.Client{Timeout: 20 * time.Second},
 		perSec: 20, burst: 20, tokens: 20, retries: 3,
 	}
+}
+
+// TMDbImage is the address of a TMDb image file (path as TMDb gives it) in a size.
+func TMDbImage(size, path string) string { return NewTMDb("", "", "").img(size, path) }
+
+// SetCache makes the client keep answers in c (cache.db).
+func (t *TMDb) SetCache(c db.Cache) { t.cache = c }
+
+type freshKey struct{}
+
+// Fresh marks ctx so provider calls made with it skip cached answers (the
+// new answers are still stored). Used when an admin asks for a refresh.
+func Fresh(ctx context.Context) context.Context { return context.WithValue(ctx, freshKey{}, true) }
+
+func isFresh(ctx context.Context) bool { v, _ := ctx.Value(freshKey{}).(bool); return v }
+
+// tmdbTTL is how long an answer is kept: lists change during the day,
+// details rarely, and the key check never.
+func tmdbTTL(path string) time.Duration {
+	switch {
+	case strings.HasPrefix(path, "/configuration"):
+		return 0
+	case strings.HasPrefix(path, "/search/"):
+		return time.Hour
+	case strings.HasPrefix(path, "/trending/"), strings.HasPrefix(path, "/discover/"),
+		strings.HasSuffix(path, "/popular"), strings.HasSuffix(path, "/upcoming"),
+		strings.HasSuffix(path, "/now_playing"), strings.HasSuffix(path, "/on_the_air"), strings.HasSuffix(path, "/top_rated"):
+		return 3 * time.Hour
+	case strings.HasPrefix(path, "/find/"), strings.HasPrefix(path, "/genre/"):
+		return 7 * 24 * time.Hour
+	}
+	return 24 * time.Hour
 }
 
 // ImageOrigin is the scheme and host of the provider's image server, for the
@@ -123,6 +159,13 @@ func (t *TMDb) get(ctx context.Context, path string, q url.Values, dst any) erro
 	if q == nil {
 		q = url.Values{}
 	}
+	// The key is not part of the cache key: answers do not depend on it.
+	cacheKey, ttl := "tmdb:"+path+"?"+q.Encode(), tmdbTTL(path)
+	if t.cache != nil && ttl > 0 && !isFresh(ctx) {
+		if b, ok, err := t.cache.Get(ctx, cacheKey); err == nil && ok && json.Unmarshal(b, dst) == nil {
+			return nil
+		}
+	}
 	bearer := strings.HasPrefix(t.key, "eyJ") // v4 read access tokens are JWTs
 	if !bearer {
 		q.Set("api_key", t.key)
@@ -157,6 +200,9 @@ func (t *TMDb) get(ctx context.Context, path string, q url.Values, dst any) erro
 		case resp.StatusCode == http.StatusOK:
 			if err := json.Unmarshal(body, dst); err != nil {
 				return fmt.Errorf("tmdb %s: %w", path, err)
+			}
+			if t.cache != nil && ttl > 0 {
+				_ = t.cache.Put(ctx, cacheKey, body, ttl) // a cache that fails is only slower
 			}
 			return nil
 		case resp.StatusCode == http.StatusUnauthorized:
@@ -559,11 +605,12 @@ type tmdbShow struct {
 	BackdropPath     string      `json:"backdrop_path"`
 	CreatedBy        []tmdbNamed `json:"created_by"`
 	Seasons          []struct {
-		Number     int    `json:"season_number"`
-		Name       string `json:"name"`
-		Overview   string `json:"overview"`
-		AirDate    string `json:"air_date"`
-		PosterPath string `json:"poster_path"`
+		Number       int    `json:"season_number"`
+		Name         string `json:"name"`
+		Overview     string `json:"overview"`
+		AirDate      string `json:"air_date"`
+		PosterPath   string `json:"poster_path"`
+		EpisodeCount int    `json:"episode_count"`
 	} `json:"seasons"`
 	Credits        tmdbCredits `json:"credits"`
 	ContentRatings struct {
@@ -632,7 +679,7 @@ func (t *TMDb) Show(ctx context.Context, id string) (*ItemMeta, error) {
 	}
 	for _, se := range s.Seasons {
 		out.Seasons = append(out.Seasons, SeasonMeta{Number: se.Number, Name: se.Name, Overview: se.Overview,
-			AirDate: se.AirDate, PosterURL: t.img(posterSize, se.PosterPath)})
+			AirDate: se.AirDate, PosterURL: t.img(posterSize, se.PosterPath), EpisodeCount: se.EpisodeCount})
 	}
 	ensureMainImages(out, t.img(posterSize, s.PosterPath), t.img(backdropSize, s.BackdropPath))
 	return out, nil

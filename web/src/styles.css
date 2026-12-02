@@ -498,3 +498,33 @@ details.report summary { cursor: pointer; }
 details.report ul { margin: 0.5rem 0 0 1.2rem; }
 .bulk-bar { margin-bottom: 1rem; }
 .select-list li { padding: 0.3rem 0; }
+
+/* requests, discover and issues */
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.8rem; margin-bottom: 0.6rem; }
+.page-head h1 { margin: 0; }
+.page-head .inline-form input { min-width: 16rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.4rem 0 1.2rem; border-bottom: 1px solid var(--border); }
+.tab { padding: 0.45rem 0.8rem; border-radius: 8px 8px 0 0; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); }
+.tab:hover { color: var(--text); }
+.tab-check { margin-left: auto; align-self: center; }
+.actions.center { justify-content: center; margin-top: 1.4rem; }
+.mark { position: absolute; left: 0.4rem; top: 0.4rem; font-size: 0.72rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 6px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.45); }
+.mark-ok { background: var(--ok); color: #0b1f12; }
+.badge.mark { margin: 0; }
+.danger-badge { background: rgb(255 122 107 / 0.15); color: var(--error); }
+.list.requests li { align-items: flex-start; }
+.request-row { flex-wrap: wrap; }
+.request-poster { width: 56px; flex: none; }
+.request-poster .poster span { font-size: 1rem; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+.seasons-list { margin-top: 1rem; }
+.thread { list-style: none; padding: 0; margin: 1rem 0 1.4rem; display: grid; gap: 0.8rem; }
+.thread li { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.8rem 1rem; }
+.thread p { margin: 0.3rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ratings { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: -0.4rem 0 1rem; }
+.title-logo { display: block; max-width: min(360px, 80%); max-height: 110px; object-fit: contain; object-position: left; margin-bottom: 0.4rem; }
+.report-line { margin-top: 0.4rem; }
+textarea { width: 100%; font: inherit; color: inherit; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 0.55rem 0.7rem; resize: vertical; }
+.badges { display: flex; flex-wrap: wrap; gap: 0.3rem; }

@@ -133,7 +133,16 @@ export type Credit = { personId: string; name: string; role: string; character?:
 
 export type PersonHit = { id: string; name: string; imageId?: string; credits: number };
 
-export type MetadataSettings = { language: string; country: string; hasKey: boolean; keyFromEnv: boolean };
+export type MetadataSettings = {
+  language: string;
+  country: string;
+  hasKey: boolean;
+  keyFromEnv: boolean;
+  hasOmdbKey: boolean;
+  omdbKeyFromEnv: boolean;
+  hasFanartKey: boolean;
+  fanartKeyFromEnv: boolean;
+};
 
 export type MatchCandidate = {
   provider: string;
@@ -246,6 +255,7 @@ export type ItemDetail = {
   tagline?: string;
   contentRating?: string;
   communityRating?: number;
+  ratings?: { source: "imdb" | "rotten_tomatoes" | "metacritic"; value: number; votes?: number }[];
   status?: string;
   matchState?: "unmatched" | "matched" | "manual";
   posterId?: string;
@@ -351,4 +361,171 @@ export type SubtitleResult = {
   hashMatch: boolean;
   hearingImpaired: boolean;
   forced: boolean;
+};
+
+// ── requests and issues ──────────────────────────────────────────────────
+
+export type Mark = { itemId?: string; library?: "available" | "partial"; requestId?: string; requestStatus?: RequestStatus };
+
+export type DiscoverCard = Mark & {
+  mediaType: "movie" | "show";
+  tmdbId: number;
+  title: string;
+  originalTitle?: string;
+  year?: number;
+  date?: string;
+  overview?: string;
+  posterUrl?: string;
+  backdropUrl?: string;
+  rating?: number;
+  votes?: number;
+};
+
+export type DiscoverPage = { page: number; totalPages: number; results: DiscoverCard[] };
+
+export type DiscoverSeason = {
+  number: number;
+  name: string;
+  airDate?: string;
+  episodeCount: number;
+  here: number;
+  status?: string;
+};
+
+export type DiscoverTitle = Mark & {
+  mediaType: "movie" | "show";
+  tmdbId: number;
+  title: string;
+  originalTitle?: string;
+  year?: number;
+  releaseDate?: string;
+  overview?: string;
+  tagline?: string;
+  runtimeMin?: number;
+  genres: string[];
+  rating?: number;
+  contentRating?: string;
+  status?: string;
+  posterUrl?: string;
+  backdropUrl?: string;
+  cast: { name: string; character?: string; profileUrl?: string }[];
+  seasons?: DiscoverSeason[];
+  recommended: DiscoverCard[];
+  requests: MediaRequest[];
+};
+
+export type RequestStatus = "pending" | "approved" | "declined" | "processing" | "partial" | "available" | "failed";
+
+export type MediaRequest = {
+  id: string;
+  mediaType: "movie" | "show";
+  tmdbId: number;
+  tvdbId?: number;
+  imdbId?: string;
+  title: string;
+  year?: number;
+  posterUrl?: string;
+  is4k: boolean;
+  status: RequestStatus;
+  note?: string;
+  requestedBy?: { id: string; name: string };
+  decidedAt?: string;
+  declineReason?: string;
+  itemId?: string;
+  seasons?: { number: number; status: string }[];
+  progress?: { target?: string; state: string; detail?: string; error?: string; checkedAt?: string };
+  targetId?: string;
+  history?: { at: string; target: string; externalRef?: string; state: string; detail?: string; error?: string }[];
+  createdAt: string;
+  updatedAt: string;
+  availableAt?: string;
+};
+
+export type RequestLimits = {
+  enabled: boolean;
+  canRequest: boolean;
+  autoApprove: boolean;
+  can4k: boolean;
+  movieQuota: number;
+  movieDays: number;
+  moviesUsed: number;
+  showQuota: number;
+  showDays: number;
+  seasonsUsed: number;
+  movie4k: boolean;
+  show4k: boolean;
+  overrides: boolean;
+};
+
+export type RequestSettings = {
+  enabled: boolean;
+  movieQuota: number;
+  movieDays: number;
+  showQuota: number;
+  showDays: number;
+  autoApproveUsers: boolean;
+  childrenCanRequest: boolean;
+  usersCan4k: boolean;
+};
+
+export type RequestSettingsView = { settings: RequestSettings; hook: { path: string; username: string; password: string } };
+
+export type RequestRules = {
+  canRequest: boolean | null;
+  autoApprove: boolean | null;
+  can4k: boolean | null;
+  movieQuota: number | null;
+  movieDays: number | null;
+  showQuota: number | null;
+  showDays: number | null;
+};
+
+export type TargetOptions = {
+  qualityProfileId?: number;
+  rootFolder?: string;
+  tags?: number[];
+  languageProfileId?: number;
+  minimumAvailability?: string;
+  seriesType?: string;
+  seasonFolders?: boolean;
+  search?: boolean;
+};
+
+export type Target = {
+  id: string;
+  kind: "radarr" | "sonarr" | "webhook";
+  name: string;
+  baseUrl: string;
+  hasKey: boolean;
+  is4k: boolean;
+  isDefault: boolean;
+  enabled: boolean;
+  options: TargetOptions;
+};
+
+export type Choice = { id: number; name: string; extra?: string };
+
+export type TargetInfo = {
+  version: string;
+  qualityProfiles: Choice[];
+  rootFolders: Choice[];
+  tags: Choice[];
+  languageProfiles?: Choice[];
+};
+
+export type Issue = {
+  id: string;
+  itemId: string;
+  itemTitle: string;
+  itemKind: string;
+  showTitle?: string;
+  kind: "video" | "audio" | "subtitle" | "metadata" | "other";
+  body: string;
+  status: "open" | "resolved";
+  reportedBy?: { id: string; name: string };
+  commentCount: number;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+  comments?: { id: string; user?: { id: string; name: string }; body: string; createdAt: string }[];
 };

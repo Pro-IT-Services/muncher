@@ -13,6 +13,9 @@ import { CollectionPage, PersonPage, SearchBox, SearchPage } from "./Browse";
 import { LinkPage } from "./Link";
 import { NotificationBell } from "./Notifications";
 import { ManagePage } from "./Manage";
+import { DiscoverHome, DiscoverTitlePage, useRequestLimits } from "./Discover";
+import { RequestsPage } from "./Requests";
+import { IssuePage, IssuesPage } from "./Issues";
 
 export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => void; onUserChanged: () => void }) {
   const { user } = props;
@@ -20,6 +23,9 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   const { path, search } = useLocation();
   const params = new URLSearchParams(search);
   const [libraries, setLibraries] = useState<Library[]>([]);
+  const limits = useRequestLimits();
+  const requests = !!limits?.enabled;
+  const discover = requests && !!limits?.canRequest;
 
   const loadLibraries = useCallback(() => {
     api.get<Library[]>("/api/v1/libraries").then(setLibraries).catch(() => undefined);
@@ -51,6 +57,14 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   else if (match("/account", path)) page = <AccountPage user={user} onChanged={props.onUserChanged} />;
   else if (match("/link", path)) page = <LinkPage />;
   else if (match("/admin", path) && isAdmin) page = <AdminPage me={user} libraries={libraries} />;
+  else if (match("/discover", path))
+    page = <DiscoverHome list={params.get("list") ?? "trending"} query={params.get("q") ?? ""} />;
+  else if ((m = match("/discover/:type/:id", path)))
+    page = <DiscoverTitlePage key={path} mediaType={m.type} tmdbId={m.id} isAdmin={isAdmin} />;
+  else if (match("/requests", path))
+    page = <RequestsPage isAdmin={isAdmin} status={params.get("status") ?? "open"} mine={params.get("mine") === "1"} />;
+  else if (match("/issues", path)) page = <IssuesPage isAdmin={isAdmin} status={params.get("status") ?? "open"} />;
+  else if ((m = match("/issues/:id", path))) page = <IssuePage key={m.id} id={m.id} isAdmin={isAdmin} />;
   else page = <Home libraries={libraries} isAdmin={isAdmin} />;
 
   return (
@@ -68,9 +82,24 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
               {l.name}
             </Link>
           ))}
+          {discover && (
+            <Link to="/discover" className={path.startsWith("/discover") ? "active" : ""}>
+              Discover
+            </Link>
+          )}
         </nav>
         <span className="spacer" />
         <SearchBox initial={path === "/search" ? (params.get("q") ?? "") : ""} />
+        {requests && (
+          <Link to="/requests" className={path === "/requests" ? "nav-btn active" : "nav-btn"}>
+            Requests
+          </Link>
+        )}
+        {isAdmin && (
+          <Link to="/issues" className={path.startsWith("/issues") ? "nav-btn active" : "nav-btn"}>
+            Problems
+          </Link>
+        )}
         <NotificationBell />
         {isAdmin && (
           <Link to="/admin" className={path === "/admin" ? "nav-btn active" : "nav-btn"}>

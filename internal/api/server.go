@@ -20,6 +20,7 @@ import (
 	"muncher/internal/manager"
 	"muncher/internal/metadata"
 	"muncher/internal/playback"
+	"muncher/internal/requests"
 )
 
 // SessionCookie is the browser session cookie name.
@@ -46,6 +47,7 @@ type Deps struct {
 	Images   *images.Cache
 	Playback *playback.Service
 	Manager  *manager.Service
+	Requests *requests.Service
 }
 
 type server struct{ Deps }
@@ -161,6 +163,36 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/admin/playback/detect", s.admin(s.detectHardware)},
 		{"PUT", "/api/v1/admin/versions/{id}/markers/{kind}", s.admin(s.setMarker)},
 		{"DELETE", "/api/v1/admin/versions/{id}/markers/{kind}", s.admin(s.deleteMarker)},
+
+		{"GET", "/api/v1/discover/{list}", s.authed(s.discover)},
+		{"GET", "/api/v1/discover/{type}/{id}", s.authed(s.discoverTitle)},
+		{"GET", "/api/v1/me/request-limits", s.authed(s.myRequestLimits)},
+		{"GET", "/api/v1/requests", s.authed(s.listRequests)},
+		{"POST", "/api/v1/requests", s.authed(s.createRequest)},
+		{"GET", "/api/v1/requests/{id}", s.authed(s.getRequest)},
+		{"DELETE", "/api/v1/requests/{id}", s.authed(s.deleteRequest)},
+		{"POST", "/api/v1/admin/requests/{id}/approve", s.admin(s.approveRequest)},
+		{"POST", "/api/v1/admin/requests/{id}/decline", s.admin(s.declineRequest)},
+		{"POST", "/api/v1/admin/requests/{id}/retry", s.admin(s.retryRequest)},
+		{"POST", "/api/v1/admin/requests/{id}/available", s.admin(s.markRequestAvailable)},
+		{"GET", "/api/v1/admin/settings/requests", s.admin(s.getRequestSettings)},
+		{"PUT", "/api/v1/admin/settings/requests", s.admin(s.putRequestSettings)},
+		{"POST", "/api/v1/admin/settings/requests/hook-password", s.admin(s.rotateHookToken)},
+		{"GET", "/api/v1/admin/request-targets", s.admin(s.listTargets)},
+		{"POST", "/api/v1/admin/request-targets", s.admin(s.saveTarget(true))},
+		{"POST", "/api/v1/admin/request-targets/test", s.admin(s.testTarget)},
+		{"PUT", "/api/v1/admin/request-targets/{id}", s.admin(s.saveTarget(false))},
+		{"DELETE", "/api/v1/admin/request-targets/{id}", s.admin(s.deleteTarget)},
+		{"GET", "/api/v1/admin/users/{id}/request-rules", s.admin(s.userRequestRules)},
+		{"PUT", "/api/v1/admin/users/{id}/request-rules", s.admin(s.putUserRequestRules)},
+		{"POST", "/api/v1/hooks/arr", http.HandlerFunc(s.arrHook)},
+		{"GET", "/api/v1/issues", s.authed(s.listIssues)},
+		{"POST", "/api/v1/items/{id}/issues", s.authed(s.itemScoped(s.reportIssue))},
+		{"GET", "/api/v1/issues/{id}", s.authed(s.getIssue)},
+		{"POST", "/api/v1/issues/{id}/comments", s.authed(s.commentIssue)},
+		{"POST", "/api/v1/issues/{id}/resolve", s.authed(s.resolveIssue(true))},
+		{"POST", "/api/v1/issues/{id}/reopen", s.authed(s.resolveIssue(false))},
+		{"DELETE", "/api/v1/admin/issues/{id}", s.admin(s.deleteIssue)},
 	}
 }
 

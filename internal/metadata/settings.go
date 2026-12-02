@@ -16,7 +16,9 @@ import (
 const (
 	keyLanguage = "metadata.language"
 	keyCountry  = "metadata.country"
-	keyTMDb     = "metadata.tmdb_key" // encrypted
+	keyTMDb     = "metadata.tmdb_key"   // encrypted
+	keyOMDb     = "metadata.omdb_key"   // encrypted
+	keyFanart   = "metadata.fanart_key" // encrypted
 )
 
 // Settings are the admin's metadata preferences.
@@ -26,7 +28,16 @@ type Settings struct {
 	TMDbKey  string // v3 API key or v4 read access token
 	// TMDbFromEnv is true when the key comes from MUNCHER_TMDB_KEY.
 	TMDbFromEnv bool
+	// OMDbKey adds IMDb, Rotten Tomatoes and Metacritic scores.
+	OMDbKey     string
+	OMDbFromEnv bool
+	// FanartKey adds logos, banners and landscape art from fanart.tv.
+	FanartKey     string
+	FanartFromEnv bool
 }
+
+// Keep lists the stored keys a save leaves untouched.
+type Keep struct{ TMDb, OMDb, Fanart bool }
 
 var (
 	languageRE = regexp.MustCompile(`^[a-z]{2}(-[A-Z]{2})?$`)
@@ -41,8 +52,10 @@ func (s Settings) Validate() error {
 	if !countryRE.MatchString(s.Country) {
 		return errors.New(`country must be a two-letter code such as "US"`)
 	}
-	if strings.ContainsAny(s.TMDbKey, " \t\r\n") {
-		return errors.New("the TMDb key must not contain spaces")
+	for _, k := range []struct{ name, key string }{{"TMDb", s.TMDbKey}, {"OMDb", s.OMDbKey}, {"fanart.tv", s.FanartKey}} {
+		if strings.ContainsAny(k.key, " \t\r\n") {
+			return errors.New("the " + k.name + " key must not contain spaces")
+		}
 	}
 	return nil
 }
@@ -73,7 +86,8 @@ func setString(ctx context.Context, r db.Repos, key, v string) error {
 	return r.Settings().Set(ctx, key, string(b))
 }
 
-// LoadSettings reads the settings. MUNCHER_TMDB_KEY overrides a stored key.
+// LoadSettings reads the settings. MUNCHER_TMDB_KEY, MUNCHER_OMDB_KEY and
+// MUNCHER_FANART_KEY override stored keys.
 // A key that cannot be decrypted (database moved to another server) is
 // treated as missing.
 func LoadSettings(ctx context.Context, store db.Store, box *secrets.Box) (Settings, error) {
@@ -88,28 +102,50 @@ func LoadSettings(ctx context.Context, store db.Store, box *secrets.Box) (Settin
 	} else if v != "" {
 		s.Country = v
 	}
-	if env := os.Getenv("MUNCHER_TMDB_KEY"); env != "" {
-		s.TMDbKey, s.TMDbFromEnv = env, true
-		return s, nil
-	}
-	enc, err := getString(ctx, store, keyTMDb)
-	if err != nil {
+	var err error
+	if s.TMDbKey, s.TMDbFromEnv, err = loadKey(ctx, store, box, keyTMDb, "MUNCHER_TMDB_KEY"); err != nil {
 		return s, err
 	}
-	if key, err := box.Decrypt(enc); err == nil {
-		s.TMDbKey = key
+	if s.OMDbKey, s.OMDbFromEnv, err = loadKey(ctx, store, box, keyOMDb, "MUNCHER_OMDB_KEY"); err != nil {
+		return s, err
+	}
+	if s.FanartKey, s.FanartFromEnv, err = loadKey(ctx, store, box, keyFanart, "MUNCHER_FANART_KEY"); err != nil {
+		return s, err
 	}
 	return s, nil
 }
 
-// SaveSettings stores the settings; keepKey leaves the stored key untouched.
-func SaveSettings(ctx context.Context, store db.Store, box *secrets.Box, s Settings, keepKey bool) error {
+// loadKey reads one encrypted key; the environment variable wins.
+func loadKey(ctx context.Context, store db.Store, box *secrets.Box, key, env string) (string, bool, error) {
+	if v := os.Getenv(env); v != "" {
+		return v, true, nil
+	}
+	enc, err := getString(ctx, store, key)
+	if err != nil {
+		return "", false, err
+	}
+	if v, err := box.Decrypt(enc); err == nil {
+		return v, false, nil
+	}
+	return "", false, nil
+}
+
+// SaveSettings stores the settings; keys marked in keep are left as stored.
+func SaveSettings(ctx context.Context, store db.Store, box *secrets.Box, s Settings, keep Keep) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	enc, err := box.Encrypt(s.TMDbKey)
-	if err != nil {
-		return err
+	type entry struct {
+		key, value string
+		keep       bool
+	}
+	keys := []entry{{keyTMDb, s.TMDbKey, keep.TMDb}, {keyOMDb, s.OMDbKey, keep.OMDb}, {keyFanart, s.FanartKey, keep.Fanart}}
+	enc := make([]string, len(keys))
+	for i, k := range keys {
+		var err error
+		if enc[i], err = box.Encrypt(k.value); err != nil {
+			return err
+		}
 	}
 	return store.InTx(ctx, func(r db.Repos) error {
 		if err := setString(ctx, r, keyLanguage, s.Language); err != nil {
@@ -118,9 +154,14 @@ func SaveSettings(ctx context.Context, store db.Store, box *secrets.Box, s Setti
 		if err := setString(ctx, r, keyCountry, s.Country); err != nil {
 			return err
 		}
-		if keepKey {
-			return nil
+		for i, k := range keys {
+			if k.keep {
+				continue
+			}
+			if err := setString(ctx, r, k.key, enc[i]); err != nil {
+				return err
+			}
 		}
-		return setString(ctx, r, keyTMDb, enc)
+		return nil
 	})
 }

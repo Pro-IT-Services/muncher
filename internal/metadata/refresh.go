@@ -29,6 +29,9 @@ type Refresher struct {
 	// the time the scan started (new-title notifications).
 	Announce func(ctx context.Context, libraryID string, since time.Time)
 
+	// Cache keeps provider answers (cache.db); optional.
+	Cache db.Cache
+
 	mu        sync.Mutex
 	client    *TMDb
 	clientFor string // settings the cached client was built for
@@ -56,6 +59,9 @@ func (r *Refresher) Client(ctx context.Context) (*TMDb, Settings, error) {
 	defer r.mu.Unlock()
 	if r.client == nil || r.clientFor != sig {
 		r.client, r.clientFor = NewTMDb(s.TMDbKey, s.Language, s.Country), sig
+		if r.Cache != nil {
+			r.client.SetCache(r.Cache)
+		}
 	}
 	return r.client, s, nil
 }
@@ -314,7 +320,11 @@ func imageSet(prev []*domain.Image, remote, local []ImageMeta, lang string) (rem
 		}
 	}
 	for i, m := range remote {
-		img := &domain.Image{Kind: m.Kind, Source: "remote", URL: m.URL, Path: cached[m.URL], Provider: domain.ProviderTMDb,
+		provider := m.Provider
+		if provider == "" {
+			provider = domain.ProviderTMDb
+		}
+		img := &domain.Image{Kind: m.Kind, Source: "remote", URL: m.URL, Path: cached[m.URL], Provider: provider,
 			Language: m.Language, SortOrder: i}
 		if m.Width > 0 {
 			w, h := m.Width, m.Height
@@ -533,8 +543,14 @@ func saveImages(ctx context.Context, md db.MetadataRepo, itemID string, remote, 
 	}
 	if remoteFetched {
 		remoteRows, localRows := imageSet(prev, remote, local, lang)
-		if err := md.ReplaceItemImages(ctx, itemID, domain.ProviderTMDb, remoteRows); err != nil {
-			return err
+		byProvider := map[string][]*domain.Image{domain.ProviderTMDb: nil, domain.ProviderFanart: nil}
+		for _, row := range remoteRows {
+			byProvider[row.Provider] = append(byProvider[row.Provider], row)
+		}
+		for _, p := range []string{domain.ProviderTMDb, domain.ProviderFanart} {
+			if err := md.ReplaceItemImages(ctx, itemID, p, byProvider[p]); err != nil {
+				return err
+			}
 		}
 		return md.ReplaceItemImages(ctx, itemID, domain.ProviderLocal, localRows)
 	}
@@ -542,7 +558,7 @@ func saveImages(ctx context.Context, md db.MetadataRepo, itemID string, remote, 
 	byURL := map[string]*domain.Image{}
 	for _, p := range prev {
 		if p.Source == "remote" {
-			kept = append(kept, ImageMeta{Kind: p.Kind, URL: p.URL, Language: p.Language})
+			kept = append(kept, ImageMeta{Kind: p.Kind, URL: p.URL, Language: p.Language, Provider: p.Provider})
 			byURL[p.URL] = p
 		}
 	}
@@ -682,8 +698,12 @@ func (r *Refresher) refreshMovie(ctx context.Context, it *domain.Item, opt Optio
 			return err
 		}
 	}
+	r.addFanart(ctx, it, remote, settings)
 	if err := r.saveTopLevel(ctx, it, merge(remote, nfo), local, tmdbID, remote != nil, opt, settings.LanguageCode()); err != nil {
 		return err
+	}
+	if remote != nil {
+		r.saveRatings(ctx, it.ID, settings)
 	}
 	if tmdbID != "" {
 		if err := r.mergeDuplicate(ctx, it, tmdbID); err != nil {
@@ -794,8 +814,12 @@ func (r *Refresher) refreshShow(ctx context.Context, show *domain.Item, opt Opti
 			return err
 		}
 	}
+	r.addFanart(ctx, show, remote, settings)
 	if err := r.saveTopLevel(ctx, show, merge(remote, nfo), local, tmdbID, remote != nil, opt, settings.LanguageCode()); err != nil {
 		return err
+	}
+	if remote != nil {
+		r.saveRatings(ctx, show.ID, settings)
 	}
 	seasons, err := r.Store.Metadata().Children(ctx, show.ID)
 	if err != nil {

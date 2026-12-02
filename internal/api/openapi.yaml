@@ -653,6 +653,8 @@ paths:
                 language: { type: string, example: en-US }
                 country: { type: string, example: US }
                 tmdbKey: { type: string, description: "Omit to keep the stored key; an empty string removes it" }
+                omdbKey: { type: string, description: "OMDb key for IMDb, Rotten Tomatoes and Metacritic scores; omit to keep, empty removes" }
+                fanartKey: { type: string, description: "fanart.tv project key for logos, banners and landscapes; omit to keep, empty removes" }
       responses:
         "200":
           description: The saved settings. A new key or language queues a full metadata refresh.
@@ -778,6 +780,7 @@ paths:
                     id: { type: string }
                     kind: { type: string }
                     source: { type: string, enum: [remote, local] }
+                    provider: { type: string, enum: [tmdb, fanart, local] }
                     language: { type: string }
                     width: { type: integer }
                     height: { type: integer }
@@ -1494,10 +1497,472 @@ paths:
               schema: { type: object }
         "422": { $ref: "#/components/responses/Error" }
 
+  /api/v1/discover/{list}:
+    get:
+      summary: A page of titles from TMDb, marked with what the server has and what was requested
+      description: >
+        Lists are trending, movies (popular), shows (popular), upcoming, top-movies, top-shows and airing.
+        With q, a search of movies and shows. Only for users who may request.
+      parameters:
+        - { name: list, in: path, required: true, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 500 } }
+      responses:
+        "200":
+          description: Results
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiscoverPage" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/discover/{type}/{id}:
+    get:
+      summary: One movie or show from TMDb, with seasons, library state, requests and recommendations
+      parameters:
+        - { name: type, in: path, required: true, schema: { type: string, enum: [movie, show] } }
+        - { name: id, in: path, required: true, description: TMDb id, schema: { type: integer } }
+      responses:
+        "200":
+          description: The title
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiscoverTitle" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/request-limits:
+    get:
+      summary: What the signed-in user may request, and how much of each quota is used
+      responses:
+        "200":
+          description: Limits
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestLimits" }
+
+  /api/v1/requests:
+    get:
+      summary: Requests; users see their own, admins everyone's
+      parameters:
+        - { name: status, in: query, description: "A status, or open for every unfinished one", schema: { type: string } }
+        - { name: type, in: query, schema: { type: string, enum: [movie, show] } }
+        - { name: mine, in: query, description: "1: only the signed-in user's", schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: A page of requests, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  results: { type: array, items: { $ref: "#/components/schemas/Request" } }
+    post:
+      summary: Request a movie, or seasons of a show
+      description: >
+        Approved at once when the user's rules say so. Refused when the title is already here (409 available),
+        already requested (409 already_requested) or over quota (429).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mediaType, tmdbId]
+              properties:
+                mediaType: { type: string, enum: [movie, show] }
+                tmdbId: { type: integer }
+                seasons: { type: array, items: { type: integer }, description: "Empty: every season not yet here" }
+                is4k: { type: boolean }
+                note: { type: string, maxLength: 500 }
+      responses:
+        "201":
+          description: Requested
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Request" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/requests/{id}:
+    get:
+      summary: One request (the requester's own, or any for admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Request" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Withdraw a pending request (the requester), or remove any request (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/requests/{id}/approve:
+    post:
+      summary: Approve a pending or declined request and send it to its target (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApproveInput" }
+      responses:
+        "200":
+          description: Approved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Request" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/requests/{id}/decline:
+    post:
+      summary: Decline a pending request (admins); the requester is told the reason
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Declined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Request" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/requests/{id}/retry:
+    post:
+      summary: Send a failed or approved request again, optionally to another target (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApproveInput" }
+      responses:
+        "200":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Request" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/requests/{id}/available:
+    post:
+      summary: Mark a request handled by hand as available (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Marked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Request" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/settings/requests:
+    get:
+      summary: Request rules, and the user name and password Radarr and Sonarr use to report imports (admins)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestSettingsView" }
+    put:
+      summary: Change the request rules (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestSettings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestSettingsView" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/settings/requests/hook-password:
+    post:
+      summary: Replace the password Radarr and Sonarr use to report imports (admins)
+      responses:
+        "200":
+          description: Settings with the new password
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RequestSettingsView" }
+
+  /api/v1/admin/request-targets:
+    get:
+      summary: Radarr and Sonarr servers and webhooks that receive approved requests (admins)
+      responses:
+        "200":
+          description: Targets; API keys are never sent back
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Target" } }
+    post:
+      summary: Add a target (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TargetInput" }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/request-targets/test:
+    post:
+      summary: Connect to a target and list its quality profiles, root folders and tags (admins)
+      description: Without apiKey, the stored key of target id is used.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/TargetInput"
+                - type: object
+                  properties:
+                    id: { type: string }
+      responses:
+        "200":
+          description: Reachable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TargetInfo" }
+        "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/request-targets/{id}:
+    put:
+      summary: Change a target (admins); omit apiKey to keep the stored one
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TargetInput" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove a target (admins); requests keep their history
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/users/{id}/request-rules:
+    get:
+      summary: A user's own request rules and the limits that result (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules: { $ref: "#/components/schemas/RequestRules" }
+                  limits: { $ref: "#/components/schemas/RequestLimits" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Set a user's exceptions to the request rules; null fields use the defaults (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestRules" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules: { $ref: "#/components/schemas/RequestRules" }
+                  limits: { $ref: "#/components/schemas/RequestLimits" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/hooks/arr:
+    post:
+      summary: Radarr and Sonarr report imports here, and the library they landed in is scanned
+      description: >
+        Set up in Radarr or Sonarr under Settings, Connect, Webhook, with the user name and password from the
+        request settings (HTTP Basic authentication). Test events are acknowledged and ignored.
+      security: [{ basicAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Handled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event: { type: string }
+                  scanned: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/v1/issues:
+    get:
+      summary: Reported problems; users see their own, admins everyone's
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, resolved] } }
+        - { name: itemId, in: query, description: An item, or a show with its episodes, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Issues, most recently active first
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Issue" } }
+
+  /api/v1/items/{id}/issues:
+    post:
+      summary: Report a problem with a title the user can see
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, body]
+              properties:
+                kind: { type: string, enum: [video, audio, subtitle, metadata, other] }
+                body: { type: string, maxLength: 2000 }
+      responses:
+        "201":
+          description: Reported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Issue" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/issues/{id}:
+    get:
+      summary: One issue with its replies (the reporter's own, or any for admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The issue
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Issue" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/issues/{id}/comments:
+    post:
+      summary: Reply to an issue; the other side is notified
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 2000 }
+      responses:
+        "201":
+          description: The issue with the new reply
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Issue" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/issues/{id}/resolve:
+    post:
+      summary: Mark an issue solved (the reporter or an admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Resolved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Issue" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/issues/{id}/reopen:
+    post:
+      summary: Open a solved issue again (the reporter or an admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Reopened
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Issue" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/issues/{id}:
+    delete:
+      summary: Remove an issue (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
     cookie: { type: apiKey, in: cookie, name: muncher_session }
+    basicAuth: { type: http, scheme: basic }
 
   responses:
     Error:
@@ -1507,6 +1972,269 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    DiscoverCard:
+      type: object
+      properties:
+        mediaType: { type: string, enum: [movie, show] }
+        tmdbId: { type: integer }
+        title: { type: string }
+        originalTitle: { type: string }
+        year: { type: integer }
+        date: { type: string }
+        overview: { type: string }
+        posterUrl: { type: string }
+        backdropUrl: { type: string }
+        rating: { type: number }
+        votes: { type: integer }
+        itemId: { type: string, description: The library item, when the user may see it }
+        library: { type: string, enum: [available, partial], description: Present in the library }
+        requestId: { type: string }
+        requestStatus: { type: string }
+
+    DiscoverPage:
+      type: object
+      properties:
+        page: { type: integer }
+        totalPages: { type: integer }
+        results: { type: array, items: { $ref: "#/components/schemas/DiscoverCard" } }
+
+    DiscoverTitle:
+      type: object
+      properties:
+        mediaType: { type: string, enum: [movie, show] }
+        tmdbId: { type: integer }
+        title: { type: string }
+        originalTitle: { type: string }
+        year: { type: integer }
+        releaseDate: { type: string }
+        overview: { type: string }
+        tagline: { type: string }
+        runtimeMin: { type: integer }
+        genres: { type: array, items: { type: string } }
+        rating: { type: number }
+        contentRating: { type: string }
+        status: { type: string }
+        posterUrl: { type: string }
+        backdropUrl: { type: string }
+        cast:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              character: { type: string }
+              profileUrl: { type: string }
+        seasons:
+          type: array
+          items:
+            type: object
+            properties:
+              number: { type: integer }
+              name: { type: string }
+              airDate: { type: string }
+              episodeCount: { type: integer }
+              here: { type: integer, description: Episodes in the library }
+              status: { type: string, description: "available, partial, or the status of a request" }
+        recommended: { type: array, items: { $ref: "#/components/schemas/DiscoverCard" } }
+        requests: { type: array, items: { $ref: "#/components/schemas/Request" } }
+        itemId: { type: string }
+        library: { type: string }
+        requestId: { type: string }
+        requestStatus: { type: string }
+
+    Request:
+      type: object
+      properties:
+        id: { type: string }
+        mediaType: { type: string, enum: [movie, show] }
+        tmdbId: { type: integer }
+        tvdbId: { type: integer }
+        imdbId: { type: string }
+        title: { type: string }
+        year: { type: integer }
+        posterUrl: { type: string }
+        is4k: { type: boolean }
+        status: { type: string, enum: [pending, approved, declined, processing, partial, available, failed] }
+        note: { type: string }
+        requestedBy: { type: object, properties: { id: { type: string }, name: { type: string } } }
+        decidedAt: { type: string, format: date-time }
+        declineReason: { type: string }
+        itemId: { type: string, description: The library item once here, when the viewer may see it }
+        seasons:
+          type: array
+          items:
+            type: object
+            properties:
+              number: { type: integer }
+              status: { type: string }
+        progress:
+          type: object
+          description: What Radarr, Sonarr or the webhook last reported
+          properties:
+            target: { type: string, description: Admins only }
+            state: { type: string, enum: [sent, failed, downloading, downloaded, missing] }
+            detail: { type: string }
+            error: { type: string, description: Admins only }
+            checkedAt: { type: string, format: date-time }
+        targetId: { type: string, description: Admins only }
+        targetOptions: { type: object, description: Admins only }
+        history:
+          type: array
+          description: Every hand-over (admins only)
+          items:
+            type: object
+            properties:
+              at: { type: string, format: date-time }
+              target: { type: string }
+              externalRef: { type: string }
+              state: { type: string }
+              detail: { type: string }
+              error: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        availableAt: { type: string, format: date-time }
+
+    ApproveInput:
+      type: object
+      properties:
+        targetId: { type: string, description: "Empty: the default Radarr or Sonarr of the right quality, else the default webhook" }
+        options: { $ref: "#/components/schemas/TargetOptions" }
+        is4k: { type: boolean }
+
+    RequestLimits:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        canRequest: { type: boolean }
+        autoApprove: { type: boolean }
+        can4k: { type: boolean }
+        movieQuota: { type: integer, description: 0 is unlimited }
+        movieDays: { type: integer }
+        moviesUsed: { type: integer }
+        showQuota: { type: integer, description: "Seasons; 0 is unlimited" }
+        showDays: { type: integer }
+        seasonsUsed: { type: integer }
+        movie4k: { type: boolean, description: A 4K Radarr is set up }
+        show4k: { type: boolean, description: A 4K Sonarr is set up }
+        overrides: { type: boolean, description: The user has their own rules }
+
+    RequestRules:
+      type: object
+      description: A user's exceptions; null fields use the defaults
+      properties:
+        canRequest: { type: boolean, nullable: true }
+        autoApprove: { type: boolean, nullable: true }
+        can4k: { type: boolean, nullable: true }
+        movieQuota: { type: integer, nullable: true }
+        movieDays: { type: integer, nullable: true }
+        showQuota: { type: integer, nullable: true }
+        showDays: { type: integer, nullable: true }
+
+    RequestSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        movieQuota: { type: integer, description: "Movies per movieDays for users; 0 is unlimited" }
+        movieDays: { type: integer }
+        showQuota: { type: integer, description: "Seasons per showDays for users; 0 is unlimited" }
+        showDays: { type: integer }
+        autoApproveUsers: { type: boolean }
+        childrenCanRequest: { type: boolean }
+        usersCan4k: { type: boolean }
+
+    RequestSettingsView:
+      type: object
+      properties:
+        settings: { $ref: "#/components/schemas/RequestSettings" }
+        hook:
+          type: object
+          description: For Radarr's and Sonarr's webhook connection
+          properties:
+            path: { type: string }
+            username: { type: string }
+            password: { type: string }
+
+    TargetOptions:
+      type: object
+      properties:
+        qualityProfileId: { type: integer }
+        rootFolder: { type: string }
+        tags: { type: array, items: { type: integer } }
+        languageProfileId: { type: integer, description: Sonarr 3 only }
+        minimumAvailability: { type: string, enum: [announced, inCinemas, released] }
+        seriesType: { type: string, enum: [standard, daily, anime] }
+        seasonFolders: { type: boolean }
+        search: { type: boolean, description: Search as soon as the title is added (default true) }
+
+    Target:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [radarr, sonarr, webhook] }
+        name: { type: string }
+        baseUrl: { type: string }
+        hasKey: { type: boolean }
+        is4k: { type: boolean }
+        isDefault: { type: boolean }
+        enabled: { type: boolean }
+        options: { $ref: "#/components/schemas/TargetOptions" }
+
+    TargetInput:
+      type: object
+      required: [kind, name, baseUrl]
+      properties:
+        kind: { type: string, enum: [radarr, sonarr, webhook] }
+        name: { type: string }
+        baseUrl: { type: string }
+        apiKey: { type: string, description: "Radarr or Sonarr API key, or the webhook's signing secret; omit to keep" }
+        is4k: { type: boolean }
+        isDefault: { type: boolean }
+        enabled: { type: boolean }
+        options: { $ref: "#/components/schemas/TargetOptions" }
+
+    TargetInfo:
+      type: object
+      properties:
+        version: { type: string }
+        qualityProfiles: { type: array, items: { $ref: "#/components/schemas/Choice" } }
+        rootFolders: { type: array, items: { $ref: "#/components/schemas/Choice" } }
+        tags: { type: array, items: { $ref: "#/components/schemas/Choice" } }
+        languageProfiles: { type: array, items: { $ref: "#/components/schemas/Choice" } }
+
+    Choice:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        extra: { type: string }
+
+    Issue:
+      type: object
+      properties:
+        id: { type: string }
+        itemId: { type: string }
+        itemTitle: { type: string }
+        itemKind: { type: string }
+        showTitle: { type: string }
+        kind: { type: string, enum: [video, audio, subtitle, metadata, other] }
+        body: { type: string }
+        status: { type: string, enum: [open, resolved] }
+        reportedBy: { type: object, properties: { id: { type: string }, name: { type: string } } }
+        commentCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        resolvedAt: { type: string, format: date-time }
+        comments:
+          type: array
+          description: Replies, oldest first (single issue only)
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              user: { type: object, properties: { id: { type: string }, name: { type: string } } }
+              body: { type: string }
+              createdAt: { type: string, format: date-time }
+
     Templates:
       type: object
       description: "{field} is replaced, {field:02} pads numbers, [text] is left out when a field in it is empty"
@@ -1877,6 +2605,10 @@ components:
         country: { type: string }
         hasKey: { type: boolean }
         keyFromEnv: { type: boolean, description: The key comes from MUNCHER_TMDB_KEY and cannot be changed here }
+        hasOmdbKey: { type: boolean }
+        omdbKeyFromEnv: { type: boolean }
+        hasFanartKey: { type: boolean }
+        fanartKeyFromEnv: { type: boolean }
 
     Credit:
       type: object
@@ -1939,6 +2671,15 @@ components:
         tagline: { type: string }
         contentRating: { type: string }
         communityRating: { type: number }
+        ratings:
+          type: array
+          description: Scores from other sites (OMDb); movies and shows only
+          items:
+            type: object
+            properties:
+              source: { type: string, enum: [imdb, rotten_tomatoes, metacritic] }
+              value: { type: number, description: "imdb 0-10, the others 0-100" }
+              votes: { type: integer }
         status: { type: string }
         matchState: { type: string, enum: [unmatched, matched, manual] }
         posterId: { type: string }

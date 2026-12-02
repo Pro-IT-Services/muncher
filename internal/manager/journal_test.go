@@ -293,6 +293,31 @@ func TestPathsMustStayInside(t *testing.T) {
 	}
 }
 
+// A folder swapped for a symlink while a batch runs is caught by the check
+// right before each step, not only by the one before the batch starts.
+func TestSymlinkSwappedMidBatch(t *testing.T) {
+	f := setup(t)
+	outside := t.TempDir()
+	newDir := filepath.Join(f.root, "Alien (1979)")
+	j := &Journal{Store: f.store, crash: func(stage string, op *domain.FileOp) {
+		if stage == "recorded" && op.Seq == 1 {
+			must(t, os.Rename(newDir, newDir+".real"))
+			if err := os.Symlink(outside, newDir); err != nil {
+				t.Skip("symlinks not available:", err)
+			}
+		}
+	}}
+	if err := j.Apply(bg, f.batch.ID); !errors.Is(err, ErrOutside) {
+		t.Fatalf("swapped folder: %v", err)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("a file was written outside the library: %v", entries)
+	}
+	if got := opStates(t, f); got != "done,failed,planned,planned,planned,planned" {
+		t.Fatalf("states: %s", got)
+	}
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
