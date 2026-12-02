@@ -270,6 +270,20 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 	return items, nil
 }
 
+const setUserDisplayName = `-- name: SetUserDisplayName :exec
+UPDATE users SET display_name = $1 WHERE id = $2
+`
+
+type SetUserDisplayNameParams struct {
+	DisplayName string
+	ID          uuid.UUID
+}
+
+func (q *Queries) SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) error {
+	_, err := q.db.Exec(ctx, setUserDisplayName, arg.DisplayName, arg.ID)
+	return err
+}
+
 const setUserLastLogin = `-- name: SetUserLastLogin :exec
 UPDATE users SET last_login_at = $1 WHERE id = $2
 `

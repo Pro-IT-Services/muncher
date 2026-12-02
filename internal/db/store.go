@@ -72,6 +72,26 @@ type Repos interface {
 	Metadata() MetadataRepo
 	Playback() PlaybackRepo
 	Notifications() NotificationRepo
+	Manager() ManagerRepo
+}
+
+// ManagerRepo stores operation batches and their journal.
+type ManagerRepo interface {
+	// CreateBatch stores a planned batch with its steps (call in a transaction).
+	CreateBatch(ctx context.Context, b *domain.Batch, ops []*domain.FileOp) error
+	GetBatch(ctx context.Context, id string) (*domain.Batch, error)
+	Batches(ctx context.Context, libraryID string, limit int) ([]*domain.Batch, error)
+	BatchesInState(ctx context.Context, state string) ([]*domain.Batch, error)
+	SetBatchState(ctx context.Context, id, state, errMsg string, finished *time.Time) error
+	// DeleteBatch removes a batch that was planned but never applied.
+	DeleteBatch(ctx context.Context, id string) error
+	Ops(ctx context.Context, batchID string) ([]*domain.FileOp, error)
+	SetOpState(ctx context.Context, op *domain.FileOp) error
+	// Repoint makes the catalogue follow a moved file: media files,
+	// external subtitles and local artwork recorded at src now point at dst.
+	Repoint(ctx context.Context, src, dst string) error
+	// TopItems lists every movie and show of a library, available or not.
+	TopItems(ctx context.Context, libraryID string) ([]string, error)
 }
 
 // MetadataRepo stores descriptive metadata, people, tags, collections and
@@ -286,6 +306,8 @@ type UserRepo interface {
 	// Update stores display name, role, disabled flag and viewing limits.
 	Update(ctx context.Context, u *domain.User) error
 	SetPrefs(ctx context.Context, id, prefs string) error
+	// SetDisplayName changes only the display name.
+	SetDisplayName(ctx context.Context, id, name string) error
 	Delete(ctx context.Context, id string) error
 	// SetLibraries replaces the libraries granted to a user.
 	SetLibraries(ctx context.Context, userID string, libraryIDs []string) error

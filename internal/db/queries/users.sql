@@ -12,6 +12,9 @@ UPDATE users SET display_name = sqlc.arg(display_name), role = sqlc.arg(role), i
                  block_unrated = sqlc.arg(block_unrated), all_libraries = sqlc.arg(all_libraries)
 WHERE id = sqlc.arg(id);
 
+-- name: SetUserDisplayName :exec
+UPDATE users SET display_name = sqlc.arg(display_name) WHERE id = sqlc.arg(id);
+
 -- name: SetUserPrefs :exec
 UPDATE users SET prefs = sqlc.arg(prefs) WHERE id = sqlc.arg(id);
 

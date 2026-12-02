@@ -32,6 +32,14 @@ func (x userRepo) Update(ctx context.Context, u *domain.User) error {
 	return nil
 }
 
+func (x userRepo) SetDisplayName(ctx context.Context, id, name string) error {
+	uid, ok := pid(id)
+	if !ok {
+		return db.ErrNotFound
+	}
+	return mapErr(x.q.SetUserDisplayName(ctx, gen.SetUserDisplayNameParams{DisplayName: name, ID: uid}))
+}
+
 func (x userRepo) SetPrefs(ctx context.Context, id, prefs string) error {
 	uid, ok := pid(id)
 	if !ok {

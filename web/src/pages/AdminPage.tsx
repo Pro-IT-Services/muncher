@@ -6,6 +6,8 @@ import { relative, when } from "../format";
 import { AdminPanels } from "./Admin";
 import { PlaybackPanels } from "./AdminPlayback";
 import { PeoplePanel, StatsPanel } from "./AdminUsers";
+import { SubtitlesPanel } from "./Subtitles";
+import { navigate } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -20,6 +22,7 @@ export function AdminPage({ me, libraries }: { me: User; libraries: Library[] })
       </div>
       <Libraries libraries={libraries} />
       <MetadataPanel />
+      <SubtitlesPanel />
       <PlaybackPanels />
       <AdminPanels isOwner={isOwner} />
       <h2 className="section-title">Activity</h2>
@@ -115,6 +118,9 @@ function Libraries({ libraries }: { libraries: Library[] }) {
             <button className="small" onClick={() => void refreshMetadata(l)} title="Fetch metadata and artwork again for every title">
               Refresh metadata
             </button>
+            <button className="small" onClick={() => navigate(`/admin/library/${l.id}`)} title="Rename and organise files, export NFO files and artwork, reports">
+              Manage files
+            </button>
             <button className="small" onClick={() => setEditing(l)}>
               Edit
             </button>
@@ -203,7 +209,9 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
               </button>
             </div>
           )}
-          <span className="field-hint">Muncher only reads these folders. It never changes or deletes your files.</span>
+          <span className="field-hint">
+            Muncher only reads these folders, unless you make the library managed under Manage files. It never deletes your files.
+          </span>
         </div>
         <Alert>{error}</Alert>
         <div className="actions">

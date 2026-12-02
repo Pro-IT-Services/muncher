@@ -6,6 +6,7 @@ import { bytes } from "../format";
 import { clock, duration, episodeCode, Grid, Portrait, Poster } from "../media";
 import { Link, navigate } from "../router";
 import { ArtworkDialog, EditDialog, MatchDialog } from "./MetadataDialogs";
+import { SubtitleDialog } from "./Subtitles";
 
 const ROLE_NAMES: Record<string, string> = {
   director: "Directed by",
@@ -41,7 +42,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [error, setError] = useState("");
   const [versionIdx, setVersionIdx] = useState(0);
-  const [dialog, setDialog] = useState<"edit" | "match" | "art" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "match" | "art" | "subs" | null>(null);
   const [note, setNote] = useState("");
 
   const load = useCallback(() => {
@@ -240,6 +241,11 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               <button className="small" onClick={() => void refresh()}>
                 Refresh metadata
               </button>
+              {playable && !allMissing && (
+                <button className="small" onClick={() => setDialog("subs")}>
+                  Find subtitles
+                </button>
+              )}
               {matchable && item.matchState === "unmatched" && <span className="badge warn-badge">Not matched</span>}
               {item.matchState === "manual" && <span className="badge muted-badge">Matched by hand</span>}
               {(item.lockedFields?.length ?? 0) > 0 && (
@@ -337,6 +343,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
         />
       )}
       {dialog === "art" && <ArtworkDialog item={item} onClose={() => setDialog(null)} onChanged={load} />}
+      {dialog === "subs" && <SubtitleDialog item={item} onClose={() => setDialog(null)} />}
 
       {!playable && item.children && (
         <section className="row">

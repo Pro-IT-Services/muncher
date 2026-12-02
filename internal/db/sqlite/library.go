@@ -98,7 +98,7 @@ func (x libraryRepo) Insert(ctx context.Context, l *domain.Library) error {
 
 func (x libraryRepo) Update(ctx context.Context, l *domain.Library) error {
 	return rowsOne(x.w.UpdateLibrary(ctx, gen.UpdateLibraryParams{
-		Name: l.Name, Settings: l.Settings, UpdatedAt: db.Millis(l.UpdatedAt), ID: l.ID,
+		Name: l.Name, Settings: l.Settings, WriteMode: writeMode(l.WriteMode), UpdatedAt: db.Millis(l.UpdatedAt), ID: l.ID,
 	}))
 }
 
@@ -658,3 +658,5 @@ func (x mediaRepo) DeleteEmptyVersions(ctx context.Context, libraryID string) (i
 	n, err := x.w.DeleteEmptyVersions(ctx, libraryID)
 	return n, mapErr(err)
 }
+
+func writeMode(m string) string { return db.WriteModeOrDefault(m) }

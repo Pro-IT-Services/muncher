@@ -17,6 +17,7 @@ import (
 	"muncher/internal/images"
 	"muncher/internal/jobs"
 	"muncher/internal/library"
+	"muncher/internal/manager"
 	"muncher/internal/metadata"
 	"muncher/internal/playback"
 )
@@ -44,6 +45,7 @@ type Deps struct {
 	Metadata *metadata.Refresher
 	Images   *images.Cache
 	Playback *playback.Service
+	Manager  *manager.Service
 }
 
 type server struct{ Deps }
@@ -105,6 +107,21 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/admin/users/{id}/devices", s.admin(s.userDevices)},
 		{"DELETE", "/api/v1/admin/users/{id}/devices/{device}", s.admin(s.deleteUserDevice)},
 		{"GET", "/api/v1/admin/stats", s.admin(s.stats)},
+		{"GET", "/api/v1/admin/libraries/{id}/manager", s.admin(s.getManagerSettings)},
+		{"PUT", "/api/v1/admin/libraries/{id}/manager", s.admin(s.putManagerSettings)},
+		{"POST", "/api/v1/admin/libraries/{id}/manager/rename", s.admin(s.planRename)},
+		{"POST", "/api/v1/admin/libraries/{id}/manager/export", s.admin(s.planExport)},
+		{"GET", "/api/v1/admin/libraries/{id}/manager/batches", s.admin(s.listBatches)},
+		{"GET", "/api/v1/admin/libraries/{id}/reports", s.admin(s.libraryReports)},
+		{"GET", "/api/v1/admin/manager/batches/{id}", s.admin(s.getBatch)},
+		{"POST", "/api/v1/admin/manager/batches/{id}/apply", s.admin(s.runBatch(false))},
+		{"POST", "/api/v1/admin/manager/batches/{id}/undo", s.admin(s.runBatch(true))},
+		{"DELETE", "/api/v1/admin/manager/batches/{id}", s.admin(s.discardBatch)},
+		{"POST", "/api/v1/admin/items/bulk", s.admin(s.bulkEdit)},
+		{"GET", "/api/v1/admin/items/{id}/subtitles", s.admin(s.searchSubtitles)},
+		{"POST", "/api/v1/admin/items/{id}/subtitles", s.admin(s.downloadSubtitle)},
+		{"GET", "/api/v1/admin/settings/subtitles", s.admin(s.subtitleSettings)},
+		{"PUT", "/api/v1/admin/settings/subtitles", s.admin(s.putSubtitleSettings)},
 		{"PATCH", "/api/v1/me", s.authed(s.updateMe)},
 		{"POST", "/api/v1/me/password", s.authed(s.changePassword)},
 		{"GET", "/api/v1/me/prefs", s.authed(s.getPrefs)},

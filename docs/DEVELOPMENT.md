@@ -113,6 +113,18 @@ MUNCHER_TMDB_URL=http://127.0.0.1:8999/3 MUNCHER_TMDB_IMAGE_URL=http://127.0.0.1
 Then enter any key under Server → Metadata. With a real key (free at themoviedb.org → Settings →
 API), leave both URL variables unset. `MUNCHER_TMDB_KEY` sets the key from the environment instead.
 
+### Trying the manager safely
+
+The manager only changes files in libraries set to managed (Server → Libraries → Manage files).
+Try it on a throwaway folder, not on `~/muncher-test-media/Movies`, which other tests and notes
+expect as it is: for example `~/muncher-test-media/messy` with a few folders named like
+`heat.1995.1080p/heat.1995.1080p.mkv`. Replaced files end up in `<library folder>/.muncher-trash`;
+staged writes and subtitle downloads wait in `<data dir>/manager/<batch>` until applied.
+
+Subtitle downloads need an OpenSubtitles.com account and API consumer key, entered under Server →
+Subtitle downloads. `MUNCHER_OPENSUBTITLES_URL` points the client at a stand-in server (tests use
+one); leave it unset otherwise.
+
 ## Test media
 
 `scripts/make-test-media.sh` builds a ~100 MB library of short generated clips with realistic names

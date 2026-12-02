@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"muncher/internal/db"
 	"muncher/internal/db/sqlite"
@@ -389,5 +391,42 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBulkEditAndEpisodeGuide(t *testing.T) {
+	g := newRig(t, domain.LibraryMovies)
+	g.file("Alien (1979)/Alien (1979).mkv")
+	g.file("Heat (1995)/Heat (1995).mkv")
+	g.scanAndRefresh()
+	alien, heat := g.find("Alien"), g.find("Heat")
+	r := "18"
+	n, err := g.ref.BulkEdit(bg, []string{alien.ID, heat.ID}, BulkChange{AddGenres: []string{"Classic"}, RemoveGenres: []string{"horror"}, ContentRating: &r})
+	if err != nil || n != 2 {
+		t.Fatalf("%d %v", n, err)
+	}
+	tags, _ := g.store.Metadata().ItemTags(bg, alien.ID)
+	var genres []string
+	for _, tg := range tags {
+		if tg.Kind == "genre" {
+			genres = append(genres, tg.Name)
+		}
+	}
+	if strings.Join(genres, ",") != "Classic,Science Fiction" {
+		t.Fatalf("alien genres: %v", genres)
+	}
+	alien, _ = g.store.Items().Get(bg, alien.ID)
+	if alien.ContentRating != "18" || !strings.Contains(alien.LockedFields, "contentRating") || alien.ContentAge == nil || *alien.ContentAge != 18 {
+		t.Fatalf("alien after bulk edit: %+v", alien)
+	}
+	// A refresh keeps the bulk edit.
+	must(t, g.ref.RefreshItem(bg, alien.ID, Options{}))
+	if alien, _ = g.store.Items().Get(bg, alien.ID); alien.ContentRating != "18" {
+		t.Fatal("refresh undid the bulk edit")
+	}
+
+	aired, err := g.ref.Aired(bg, "4607", time.Date(2004, 9, 25, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(aired[1]) != 1 || aired[1][0] != 1 {
+		t.Fatalf("aired by 25 September 2004: %v %v", aired, err)
 	}
 }

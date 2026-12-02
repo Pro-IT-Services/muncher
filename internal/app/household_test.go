@@ -277,8 +277,20 @@ func TestHouseholdScenario(t *testing.T) {
 		uid[u["username"].(string)] = u["id"].(string)
 	}
 	momc.do("PATCH", "/api/v1/admin/users/"+uid["owner"], map[string]any{"disabled": true}, 403)
+	// Nor see or sign out the owner's devices.
+	momc.do("GET", "/api/v1/admin/users/"+uid["owner"]+"/devices", nil, 403)
+	var ownerDevs []map[string]any
+	getJSON(t, owner, "/api/v1/me/devices", &ownerDevs)
+	momc.do("DELETE", "/api/v1/admin/users/"+uid["owner"]+"/devices/"+ownerDevs[0]["id"].(string), nil, 403)
+	owner.do("GET", "/api/v1/auth/me", nil, 200)
+	momc.do("GET", "/api/v1/admin/users/"+uid["kid"]+"/devices", nil, 200)
 	momc.do("PATCH", "/api/v1/admin/users/"+uid["dad"], map[string]any{"role": "admin"}, 403)
 	momc.do("PATCH", "/api/v1/admin/users/"+momID, map[string]any{"role": "user"}, 403)
+	// Nobody sets their own password without knowing the current one.
+	momc.do("PATCH", "/api/v1/admin/users/"+momID, map[string]any{"password": "taken over account"}, 403)
+	owner.do("PATCH", "/api/v1/admin/users/"+uid["owner"], map[string]any{"password": "taken over account"}, 403)
+	// A display-name change does not write back limits loaded earlier.
+	kidc.do("PATCH", "/api/v1/me", map[string]any{"displayName": "Kiddo"}, 200)
 	momc.do("DELETE", "/api/v1/admin/users/"+momID, nil, 403)
 	owner.do("DELETE", "/api/v1/admin/users/"+uid["owner"], nil, 403)
 	momc.do("PATCH", "/api/v1/admin/users/"+uid["kid"], map[string]any{"maxAge": 17}, 200)

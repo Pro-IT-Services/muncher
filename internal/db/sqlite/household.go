@@ -26,6 +26,10 @@ func (x userRepo) Update(ctx context.Context, u *domain.User) error {
 	return nil
 }
 
+func (x userRepo) SetDisplayName(ctx context.Context, id, name string) error {
+	return mapErr(x.w.SetUserDisplayName(ctx, gen.SetUserDisplayNameParams{DisplayName: name, ID: id}))
+}
+
 func (x userRepo) SetPrefs(ctx context.Context, id, prefs string) error {
 	return mapErr(x.w.SetUserPrefs(ctx, gen.SetUserPrefsParams{Prefs: prefs, ID: id}))
 }

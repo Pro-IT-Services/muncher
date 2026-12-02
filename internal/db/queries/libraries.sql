@@ -4,7 +4,8 @@ VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(kind), sqlc.arg(write_mode), sqlc
         sqlc.arg(sort_order), sqlc.arg(created_at), sqlc.arg(updated_at));
 
 -- name: UpdateLibrary :execrows
-UPDATE libraries SET name = sqlc.arg(name), settings = sqlc.arg(settings), updated_at = sqlc.arg(updated_at)
+UPDATE libraries SET name = sqlc.arg(name), settings = sqlc.arg(settings), write_mode = sqlc.arg(write_mode),
+                     updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id);
 
 -- name: DeleteLibrary :execrows

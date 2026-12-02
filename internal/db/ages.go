@@ -10,3 +10,11 @@ func ContentAge(rating string) *int {
 	}
 	return nil
 }
+
+// WriteModeOrDefault keeps libraries read-only unless they are explicitly managed.
+func WriteModeOrDefault(m string) string {
+	if m == "managed" {
+		return m
+	}
+	return "readonly"
+}

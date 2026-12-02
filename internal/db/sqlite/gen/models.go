@@ -70,6 +70,21 @@ type Device struct {
 	LastIp         string
 }
 
+type FileOperation struct {
+	ID      string
+	BatchID string
+	Seq     int64
+	Op      string
+	Src     string
+	Dst     string
+	Staged  string
+	Backup  string
+	ItemID  sql.NullString
+	State   string
+	Error   string
+	DoneAt  sql.NullInt64
+}
+
 type Image struct {
 	ID           string
 	ItemID       sql.NullString
@@ -266,6 +281,18 @@ type Notification struct {
 	Link      string
 	CreatedAt int64
 	ReadAt    sql.NullInt64
+}
+
+type OperationBatch struct {
+	ID         string
+	LibraryID  string
+	Kind       string
+	State      string
+	CreatedBy  sql.NullString
+	Summary    string
+	Error      string
+	CreatedAt  int64
+	FinishedAt sql.NullInt64
 }
 
 type Person struct {
