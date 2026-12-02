@@ -231,8 +231,8 @@ func TestTranscodeSoftwareChunksAlign(t *testing.T) {
 
 func TestTranscodeNVENCChunksAlign(t *testing.T) {
 	ffmpeg, _ := tools(t)
-	d := transcode.Detect(context.Background(), ffmpeg, "", t.TempDir())
-	hw := d.Hardware(transcode.NVENC, "")
+	d := transcode.Detect(context.Background(), ffmpeg, t.TempDir())
+	hw := d.Hardware(transcode.NVENC)
 	if hw.Backend != transcode.NVENC {
 		t.Skip("no working NVENC here")
 	}
@@ -256,6 +256,35 @@ func TestHardwareFailureFallsBack(t *testing.T) {
 	checkChunk(t, s, 0)
 	if info := s.Info(); info.Backend != "software" || info.FellBack == "" {
 		t.Fatalf("expected a software fallback: %+v", info)
+	}
+}
+
+// A failing device hands the stream to the next one in line, and that one's
+// failure to the next: here two broken devices, then the processor.
+func TestHardwareFailureTriesTheNextDevice(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	in := clip(t, ffmpeg)
+	chrome, _ := decision.BuiltIn("chrome")
+	source := src(in, t, ffprobe)
+	plan := decision.Decide(source, chrome, decision.Request{AudioIndex: -1, ForceTranscode: true})
+	m := manager(t, ffmpeg)
+	first := transcode.Hardware{Backend: transcode.VAAPI, Device: "/nonexistent/renderD998", DeviceID: "dri:renderD998", Name: "Card"}
+	second := transcode.Hardware{Backend: transcode.QSV, Device: "/nonexistent/renderD999", DeviceID: "dri:renderD999", Name: "Built-in"}
+	s, err := m.Start(Params{Input: in, Plan: plan, Src: source, Duration: 40, Hardware: first,
+		Fallbacks: []transcode.Hardware{second, {Backend: transcode.Software}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := m.Using("dri:renderD998"); n != 1 {
+		t.Fatalf("streams on the first device: %d", n)
+	}
+	checkChunk(t, s, 0)
+	info := s.Info()
+	if info.Backend != "software" || !strings.Contains(info.FellBack, "Built-in") {
+		t.Fatalf("expected the processor after both devices: %+v", info)
+	}
+	if n := m.Using("dri:renderD998"); n != 0 {
+		t.Fatalf("the failed device still counts the stream: %d", n)
 	}
 }
 
@@ -437,7 +466,7 @@ func TestHDRToneMapAndBurnSoftware(t *testing.T) {
 
 func TestHDRToneMapAndBurnNVENC(t *testing.T) {
 	ffmpeg, _ := tools(t)
-	hw := transcode.Detect(context.Background(), ffmpeg, "", t.TempDir()).Hardware(transcode.NVENC, "")
+	hw := transcode.Detect(context.Background(), ffmpeg, t.TempDir()).Hardware(transcode.NVENC)
 	if hw.Backend != transcode.NVENC {
 		t.Skip("no working NVENC here")
 	}

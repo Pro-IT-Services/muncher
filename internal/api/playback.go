@@ -16,6 +16,7 @@ import (
 	"muncher/internal/playback/decision"
 	"muncher/internal/playback/hls"
 	"muncher/internal/playback/markers"
+	"muncher/internal/playback/transcode"
 	"muncher/internal/probe"
 	"muncher/internal/subtitle"
 )
@@ -371,12 +372,31 @@ func (s *server) playbackSettingsJSON(r *http.Request) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"settings": st, "current": s.Playback.Hardware(r.Context()).Backend,
+	first := s.Playback.Hardware(r.Context())
+	out := map[string]any{"settings": st, "current": first.Backend, "currentDevice": first.Name,
 		"fingerprinting": markers.Available(r.Context(), s.Playback.FFmpeg),
 		// The FFmpeg in use came with Muncher (release downloads) or from the system.
 		"ffmpegBundled": probe.IsBundled(s.Playback.FFmpeg)}
 	if d := s.Playback.Detection(); d != nil {
 		out["detection"] = d
+		// The devices in the order streams try them, with how each is used.
+		set := map[string]playback.DeviceSetting{}
+		for _, ds := range st.Devices {
+			set[ds.ID] = ds
+		}
+		type deviceJSON struct {
+			transcode.DeviceStatus
+			Enabled    bool `json:"enabled"`
+			MaxStreams int  `json:"maxStreams"`
+			Streams    int  `json:"streams"` // converting now
+		}
+		devices := []deviceJSON{}
+		for _, dev := range d.Ranked(st.Policy().Order) {
+			ds, ok := set[dev.ID]
+			devices = append(devices, deviceJSON{DeviceStatus: dev, Enabled: !ok || ds.Enabled, MaxStreams: ds.MaxStreams,
+				Streams: s.Playback.HLS.Using(dev.ID)})
+		}
+		out["devices"] = devices
 	}
 	return out, nil
 }

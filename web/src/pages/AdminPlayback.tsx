@@ -1,20 +1,43 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react";
 import { api } from "../api";
 import { Alert, Field } from "../components";
-import { relative, reasonName } from "../format";
+import { count, relative, reasonName } from "../format";
 import { Link } from "../router";
 import { N_, t } from "../i18n";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-type Settings = { hwaccel: string; device: string; maxTranscodes: number; trickplay: boolean; markers: boolean };
-type Backend = { backend: string; encode: boolean; decode: Record<string, boolean>; error?: string };
+type DeviceSetting = { id: string; enabled: boolean; maxStreams: number };
+type Settings = { hwaccel: string; maxTranscodes: number; trickplay: boolean; markers: boolean; devices: DeviceSetting[] };
+type Result = {
+  backend: string;
+  encode: boolean;
+  encodes: Record<string, boolean>;
+  decode: Record<string, boolean>;
+  toneMap: boolean;
+  fps?: number;
+  error?: string;
+};
+type Device = {
+  id: string;
+  name: string;
+  vendor: string;
+  builtIn: boolean;
+  node?: string;
+  results: Result[];
+  enabled: boolean;
+  maxStreams: number;
+  streams: number;
+};
 type View = {
   settings: Settings;
   current: string;
+  currentDevice?: string;
   fingerprinting: boolean;
   ffmpegBundled?: boolean; // the FFmpeg in use came with Muncher
-  detection?: { ffmpeg: string; version: string; testedAt: string; backends: Backend[] };
+  detection?: { ffmpeg: string; version: string; testedAt: string; softwareFps?: number };
+  devices?: Device[]; // in the order streams try them
 };
 type Session = {
   id: string;
@@ -24,6 +47,7 @@ type Session = {
   method: string;
   reasons: string[];
   backend: string;
+  gpu?: string; // the graphics device converting it
   fellBack?: string;
   running: boolean;
   paused: boolean;
@@ -49,6 +73,7 @@ const NAMES: Record<string, string> = {
   qsv: N_("Intel Quick Sync"),
   vaapi: N_("VA-API (Intel, AMD)"),
   videotoolbox: N_("Apple VideoToolbox"),
+  amf: N_("AMD AMF"),
   software: N_("Processor"),
   copy: N_("Video unchanged"),
 };
@@ -56,10 +81,19 @@ const NAMES: Record<string, string> = {
 /** A backend's name in the viewer's language. */
 const backendName = (k: string) => (NAMES[k] ? t(NAMES[k]) : k);
 
+const CODECS: Record<string, string> = { h264: "H.264", hevc: "HEVC", hevc10: N_("HEVC 10-bit"), av1: "AV1" };
+
+/** "H.264, HEVC, HEVC 10-bit" for the codecs marked true. */
+const codecList = (m: Record<string, boolean>) =>
+  Object.keys(CODECS)
+    .filter((k) => m[k])
+    .map((k) => (k === "hevc10" ? t(CODECS[k]) : CODECS[k]))
+    .join(", ");
 
 export function PlaybackSettings() {
   const [view, setView] = useState<View | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
+  const [devices, setDevices] = useState<Device[]>([]);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"" | "save" | "test">("");
@@ -67,6 +101,7 @@ export function PlaybackSettings() {
   const apply = (v: View) => {
     setView(v);
     setDraft(v.settings);
+    setDevices(v.devices ?? []);
   };
   useEffect(() => {
     api
@@ -77,11 +112,13 @@ export function PlaybackSettings() {
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (!draft) return;
     setBusy("save");
     setError("");
     setNote("");
     try {
-      apply(await api.put<View>("/api/v1/admin/settings/playback", draft));
+      const order = devices.map((d) => ({ id: d.id, enabled: d.enabled, maxStreams: d.maxStreams }));
+      apply(await api.put<View>("/api/v1/admin/settings/playback", { ...draft, devices: order }));
       setNote(t("Saved. New streams use these settings."));
     } catch (err) {
       setError(message(err));
@@ -102,30 +139,39 @@ export function PlaybackSettings() {
     }
   }
 
+  function change(i: number, d: Partial<Device>) {
+    setDevices(devices.map((x, k) => (k === i ? { ...x, ...d } : x)));
+    setNote("");
+  }
+  function move(i: number, by: number) {
+    const next = [...devices];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    setDevices(next);
+    setNote("");
+  }
+
   if (!view || !draft) return <Alert>{error}</Alert>;
   const d = view.detection;
+  const now = view.current === "software" ? backendName("software") : view.currentDevice || backendName(view.current);
   return (
     <section className="panel">
       <div className="panel-head">
         <h2>{t("Transcoding")}</h2>
-        <span className="badge muted-badge">{t("Now: {name}", { name: backendName(view.current) })}</span>
+        <span className="badge muted-badge">{t("Now: {name}", { name: now })}</span>
       </div>
       <p className="muted small">
         {t("Files a device cannot play as they are get converted on the fly. A graphics card does this far faster than the processor.")}
       </p>
       <form onSubmit={save}>
-        <Field label={t("Hardware acceleration")}>
-          <select value={draft.hwaccel} onChange={(e) => setDraft({ ...draft, hwaccel: e.target.value })}>
-            {["auto", "none", "nvenc", "qsv", "vaapi", "videotoolbox"].map((k) => (
-              <option key={k} value={k}>
-                {backendName(k)}
-              </option>
-            ))}
-          </select>
-        </Field>
         <div className="grid2">
-          <Field label={t("Graphics device")} hint={t("For Quick Sync and VA-API on Linux")}>
-            <input value={draft.device} onChange={(e) => setDraft({ ...draft, device: e.target.value })} />
+          <Field label={t("Hardware acceleration")}>
+            <select value={draft.hwaccel} onChange={(e) => setDraft({ ...draft, hwaccel: e.target.value })}>
+              {["auto", "none", "nvenc", "qsv", "vaapi", "amf", "videotoolbox"].map((k) => (
+                <option key={k} value={k}>
+                  {backendName(k)}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label={t("Simultaneous conversions")} hint={t("0 means no limit")}>
             <input
@@ -137,6 +183,100 @@ export function PlaybackSettings() {
             />
           </Field>
         </div>
+
+        <h3 className="subhead">{t("Graphics devices")}</h3>
+        <p className="muted small">
+          {t(
+            "Each stream goes to the first device in this list that can both decode and encode it and has room for another stream. If a device fails, the next one takes over; the processor is always last.",
+          )}
+        </p>
+        {!d ? (
+          <p className="muted small">{t("Not tested yet. The test runs at startup and takes a few seconds.")}</p>
+        ) : (
+          <ol className="gpu-list">
+            {devices.map((dev, i) => {
+              const works = dev.results.filter((r) => r.encode);
+              const failed = dev.results.find((r) => !r.encode && r.error);
+              return (
+                <li key={dev.id} className={dev.enabled && works.length > 0 ? "" : "off"}>
+                  <div className="gpu-head">
+                    <strong>{dev.name}</strong>
+                    <span className="badge muted-badge">{dev.builtIn ? t("Built-in graphics") : t("Graphics card")}</span>
+                    {works.length > 0 ? (
+                      <span className="badge ok-badge">{t("works")}</span>
+                    ) : (
+                      <span className="badge danger-badge">{t("not available")}</span>
+                    )}
+                    {dev.streams > 0 && <span className="badge warn-badge">{count(dev.streams, "stream")}</span>}
+                    <span className="spacer" />
+                    <span className="place-moves">
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={i === 0}
+                        onClick={() => move(i, -1)}
+                        aria-label={t("Move {name} up", { name: dev.name })}
+                        title={t("Move up")}
+                      >
+                        <ArrowUpIcon aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={i === devices.length - 1}
+                        onClick={() => move(i, 1)}
+                        aria-label={t("Move {name} down", { name: dev.name })}
+                        title={t("Move down")}
+                      >
+                        <ArrowDownIcon aria-hidden />
+                      </button>
+                    </span>
+                  </div>
+                  {works.map((r) => (
+                    <div key={r.backend} className="gpu-caps small">
+                      <span className="muted">{backendName(r.backend)}:</span>{" "}
+                      {t("decodes {codecs}", { codecs: codecList(r.decode) || t("nothing") })} ·{" "}
+                      {t("encodes {codecs}", { codecs: codecList(r.encodes) })}
+                      {r.toneMap ? ` · ${t("HDR to SDR on the device")}` : ""}
+                      {r.fps ? ` · ${t("{fps} frames/s at 1080p", { fps: Math.round(r.fps) })}` : ""}
+                    </div>
+                  ))}
+                  {works.length === 0 && failed && <div className="muted small path">{failed.error}</div>}
+                  {works.length > 0 && (
+                    <div className="gpu-controls">
+                      <label className="check">
+                        <input type="checkbox" checked={dev.enabled} onChange={(e) => change(i, { enabled: e.target.checked })} />{" "}
+                        {t("Use for conversions")}
+                      </label>
+                      <label className="gpu-limit small">
+                        {t("Streams at once")}{" "}
+                        <input
+                          type="number"
+                          min={0}
+                          max={64}
+                          value={dev.maxStreams}
+                          onChange={(e) => change(i, { maxStreams: Number(e.target.value) })}
+                        />{" "}
+                        <span className="muted">{t("0 means no limit")}</span>
+                      </label>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+            <li className="gpu-cpu">
+              <div className="gpu-head">
+                <strong>{backendName("software")}</strong>
+                <span className="badge ok-badge">{t("works")}</span>
+              </div>
+              <div className="muted small">
+                {t("Always last: decodes and encodes everything.")}
+                {d.softwareFps ? ` ${t("{fps} frames/s at 1080p", { fps: Math.round(d.softwareFps) })}` : ""}
+              </div>
+            </li>
+          </ol>
+        )}
+
         <label className="check">
           <input type="checkbox" checked={draft.trickplay} onChange={(e) => setDraft({ ...draft, trickplay: e.target.checked })} />{" "}
           {t("Make seek preview thumbnails")}
@@ -156,51 +296,18 @@ export function PlaybackSettings() {
           </button>
         </div>
       </form>
-      <h3 className="subhead">{t("What works on this server")}</h3>
-      {!d ? (
-        <p className="muted small">{t("Not tested yet. The test runs at startup and takes a few seconds.")}</p>
-      ) : (
-        <>
-          <ul className="list compact">
-            <li>
-              <span className="grow">{backendName("software")}</span>
-              <span className="badge ok-badge">{t("works")}</span>
-            </li>
-            {d.backends.map((b) => (
-              <li key={b.backend}>
-                <span className="grow">
-                  {backendName(b.backend)}
-                  {b.encode && (
-                    <span className="muted small">
-                      {" "}
-                      ·{" "}
-                      {t("decodes {codecs}", {
-                        codecs:
-                          Object.keys(b.decode)
-                            .filter((k) => b.decode[k])
-                            .map((k) => k.replace("hevc10", "HEVC 10-bit").toUpperCase())
-                            .join(", ") || t("nothing"),
-                      })}
-                    </span>
-                  )}
-                  {!b.encode && b.error && <div className="muted small path">{b.error}</div>}
-                </span>
-                {b.encode ? <span className="badge ok-badge">{t("works")}</span> : <span className="badge muted-badge">{t("not available")}</span>}
-              </li>
-            ))}
-          </ul>
-          <p className="muted small">
-            {d.version},{" "}
-            {view.ffmpegBundled ? (
-              t("the copy that came with Muncher")
-            ) : (
-              <>
-                {t("from")} <span className="path">{d.ffmpeg}</span>
-              </>
-            )}
-            . {t("Tested {when}.", { when: relative(d.testedAt) })}
-          </p>
-        </>
+      {d && (
+        <p className="muted small">
+          {d.version},{" "}
+          {view.ffmpegBundled ? (
+            t("the copy that came with Muncher")
+          ) : (
+            <>
+              {t("from")} <span className="path">{d.ffmpeg}</span>
+            </>
+          )}
+          . {t("Tested {when}.", { when: relative(d.testedAt) })}
+        </p>
       )}
     </section>
   );
@@ -243,14 +350,17 @@ export function Streams() {
               </Link>{" "}
               <span className="muted small">· {s.username}</span>
               <div className="small">
-                {s.method === "remux" ? t("Direct stream") : t("Converting on {name}", { name: backendName(s.backend) })} · {s.reasons.map(reasonName).join(", ")}
+                {s.method === "remux"
+                  ? t("Direct stream")
+                  : t("Converting on {name}", { name: s.gpu ? `${s.gpu} (${backendName(s.backend)})` : backendName(s.backend) })}{" "}
+                · {s.reasons.map(reasonName).join(", ")}
               </div>
               <div className="muted small">
                 {t("at {position} s, ready to {encoded} s", { position: Math.round(s.positionSeconds), encoded: Math.round(s.encodedSeconds) })}
                 {s.paused ? ` · ${t("waiting for the viewer")}` : ""}
                 {!s.running ? ` · ${t("idle")}` : ""}
               </div>
-              {s.fellBack && <div className="small error">{t("Hardware failed, using the processor: {error}", { error: s.fellBack })}</div>}
+              {s.fellBack && <div className="small error">{t("A graphics device failed and the next one took over: {error}", { error: s.fellBack })}</div>}
               {s.lastError && <div className="small error">{s.lastError}</div>}
             </div>
             <button className="small danger" onClick={() => void stop(s)}>
