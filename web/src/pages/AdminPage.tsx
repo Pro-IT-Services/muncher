@@ -8,7 +8,8 @@ import { PlaybackPanels } from "./AdminPlayback";
 import { PeoplePanel, StatsPanel } from "./AdminUsers";
 import { SubtitlesPanel } from "./Subtitles";
 import { RequestsPanel } from "./AdminRequests";
-import { JellyfinPanel } from "./AdminJellyfin";
+import { CastPanel, JellyfinPanel } from "./AdminJellyfin";
+import { DownloadSettingsPanel } from "./Downloads";
 import { navigate } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -26,6 +27,8 @@ export function AdminPage({ me, libraries }: { me: User; libraries: Library[] })
       <MetadataPanel />
       <RequestsPanel />
       <JellyfinPanel />
+      <CastPanel />
+      <DownloadSettingsPanel />
       <SubtitlesPanel />
       <PlaybackPanels />
       <AdminPanels isOwner={isOwner} />

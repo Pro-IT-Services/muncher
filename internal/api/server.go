@@ -13,6 +13,7 @@ import (
 	"muncher/internal/auth"
 	"muncher/internal/db"
 	"muncher/internal/domain"
+	"muncher/internal/downloads"
 	"muncher/internal/events"
 	"muncher/internal/images"
 	"muncher/internal/jobs"
@@ -21,6 +22,7 @@ import (
 	"muncher/internal/metadata"
 	"muncher/internal/playback"
 	"muncher/internal/requests"
+	"muncher/internal/together"
 )
 
 // SessionCookie is the browser session cookie name.
@@ -49,7 +51,9 @@ type Deps struct {
 	Manager  *manager.Service
 	Requests *requests.Service
 	// Jellyfin controls the Jellyfin-compatible API's listener (optional).
-	Jellyfin JellyfinControl
+	Jellyfin  JellyfinControl
+	Downloads *downloads.Service
+	Together  *together.Service
 }
 
 // JellyfinSettings are whether the Jellyfin-compatible API runs, and where.
@@ -212,6 +216,25 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/issues/{id}/resolve", s.authed(s.resolveIssue(true))},
 		{"POST", "/api/v1/issues/{id}/reopen", s.authed(s.resolveIssue(false))},
 		{"DELETE", "/api/v1/admin/issues/{id}", s.admin(s.deleteIssue)},
+		{"GET", "/api/v1/files/{id}/download", s.authed(s.fileScoped(s.downloadOriginal))},
+		{"POST", "/api/v1/items/{id}/downloads", s.authed(s.itemScoped(s.createDownload))},
+		{"GET", "/api/v1/me/downloads", s.authed(s.myDownloads)},
+		{"GET", "/api/v1/downloads/{id}/file", s.authed(s.downloadCopy)},
+		{"DELETE", "/api/v1/downloads/{id}", s.authed(s.deleteDownload)},
+		{"GET", "/api/v1/admin/settings/downloads", s.admin(s.getDownloadSettings)},
+		{"PUT", "/api/v1/admin/settings/downloads", s.admin(s.putDownloadSettings)},
+		{"POST", "/api/v1/together", s.authed(s.createTogether)},
+		{"GET", "/api/v1/together/{id}", s.authed(s.togetherScoped(s.getTogether))},
+		{"POST", "/api/v1/together/{id}/join", s.authed(s.togetherScoped(s.joinTogether))},
+		{"POST", "/api/v1/together/{id}/command", s.authed(s.togetherScoped(s.commandTogether))},
+		{"POST", "/api/v1/together/{id}/leave", s.authed(s.leaveTogether)},
+		{"POST", "/api/v1/items/{id}/cast", s.authed(s.itemScoped(s.startCast))},
+		{"GET", "/api/v1/cast/{token}/file", s.castScoped(s.castFile)},
+		{"GET", "/api/v1/cast/{token}/hls/{name}", s.castScoped(s.castHLS)},
+		{"GET", "/api/v1/cast/{token}/subtitle.vtt", s.castScoped(s.castSubtitle)},
+		{"OPTIONS", "/api/v1/cast/{token}/{rest...}", http.HandlerFunc(s.castPreflight)},
+		{"GET", "/api/v1/admin/settings/cast", s.admin(s.getCastSettings)},
+		{"PUT", "/api/v1/admin/settings/cast", s.admin(s.putCastSettings)},
 		{"GET", "/api/v1/admin/settings/jellyfin", s.admin(s.getJellyfinSettings)},
 		{"PUT", "/api/v1/admin/settings/jellyfin", s.admin(s.putJellyfinSettings)},
 	}
@@ -220,6 +243,7 @@ func (s *server) routes() []route {
 // NewHandler returns the API and web interface for a set-up server.
 func NewHandler(d Deps) http.Handler {
 	s := &server{d}
+	s.loadCast(context.Background())
 	mux := http.NewServeMux()
 	for _, rt := range s.routes() {
 		mux.Handle(rt.method+" "+rt.path, rt.h)
@@ -330,7 +354,9 @@ func queryLimit(w http.ResponseWriter, r *http.Request, def, maxN int) (int, boo
 // ── system and account ───────────────────────────────────────────────────
 
 func (s *server) systemInfo(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"name": "Muncher", "version": s.Version, "mode": "normal"})
+	cast := s.loadCast(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"name": "Muncher", "version": s.Version, "mode": "normal",
+		"cast": cast.Enabled, "castAddress": cast.Address})
 }
 
 type userJSON struct {

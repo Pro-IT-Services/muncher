@@ -75,6 +75,23 @@ type Repos interface {
 	Manager() ManagerRepo
 	Requests() RequestRepo
 	Issues() IssueRepo
+	Downloads() DownloadRepo
+}
+
+// DownloadRepo stores copies made for watching offline.
+type DownloadRepo interface {
+	Insert(ctx context.Context, d *domain.Download) error
+	Get(ctx context.Context, id string) (*domain.Download, error)
+	ListByUser(ctx context.Context, userID string) ([]*domain.Download, error)
+	InState(ctx context.Context, state string) ([]*domain.Download, error)
+	// SetState stores state, progress, size, error and the finish and expiry times.
+	SetState(ctx context.Context, d *domain.Download) error
+	SetProgress(ctx context.Context, id string, progress float64) error
+	Delete(ctx context.Context, id string) error
+	// Expired lists ready copies whose time is up.
+	Expired(ctx context.Context, now time.Time) ([]*domain.Download, error)
+	// CountActive counts a user's copies that are waiting, being made or ready.
+	CountActive(ctx context.Context, userID string) (int64, error)
 }
 
 // RequestRepo stores requests, the servers they are sent to, per-user rules

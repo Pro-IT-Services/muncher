@@ -8,6 +8,7 @@ import { Link, navigate } from "../router";
 import { ArtworkDialog, EditDialog, MatchDialog } from "./MetadataDialogs";
 import { SubtitleDialog } from "./Subtitles";
 import { ReportIssueDialog } from "./Issues";
+import { DownloadDialog } from "./Downloads";
 
 const RATING_NAMES = { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic" } as const;
 
@@ -45,7 +46,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [error, setError] = useState("");
   const [versionIdx, setVersionIdx] = useState(0);
-  const [dialog, setDialog] = useState<"edit" | "match" | "art" | "subs" | "issue" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "match" | "art" | "subs" | "issue" | "download" | null>(null);
   const [note, setNote] = useState("");
 
   const load = useCallback(() => {
@@ -226,6 +227,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
                 </button>
               )}
               <button onClick={() => void togglePlayed()}>{item.userData.played ? "Mark unwatched" : "Mark watched"}</button>
+              {!allMissing && <button onClick={() => setDialog("download")}>Download</button>}
             </div>
           )}
           {!playable && (
@@ -366,6 +368,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
       {dialog === "art" && <ArtworkDialog item={item} onClose={() => setDialog(null)} onChanged={load} />}
       {dialog === "subs" && <SubtitleDialog item={item} onClose={() => setDialog(null)} />}
       {dialog === "issue" && <ReportIssueDialog item={item} onClose={() => setDialog(null)} />}
+      {dialog === "download" && <DownloadDialog item={item} versionIndex={versionIdx} onClose={() => setDialog(null)} />}
 
       {!playable && item.children && (
         <section className="row">

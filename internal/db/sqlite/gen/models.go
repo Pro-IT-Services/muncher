@@ -70,6 +70,22 @@ type Device struct {
 	LastIp         string
 }
 
+type Download struct {
+	ID         string
+	UserID     string
+	ItemID     string
+	VersionID  sql.NullString
+	Quality    string
+	State      string
+	Progress   float64
+	Size       sql.NullInt64
+	Error      string
+	FileName   string
+	CreatedAt  int64
+	FinishedAt sql.NullInt64
+	ExpiresAt  sql.NullInt64
+}
+
 type FileOperation struct {
 	ID      string
 	BatchID string

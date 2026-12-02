@@ -1,150 +1,175 @@
 mp4 h264 aac (web-optimised)
   android-tv: direct
   chrome:     direct
+  chromecast: direct
   firefox:    direct
   generic:    direct
   safari:     direct
 mp4 h264 aac with external srt
   android-tv: direct sub=vtt
   chrome:     direct sub=vtt
+  chromecast: direct sub=vtt
   firefox:    direct sub=vtt
   generic:    direct sub=vtt
   safari:     direct sub=vtt
 mkv h264 aac 5.1
   android-tv: direct
   chrome:     remux video=copy audio=copy [container]
+  chromecast: remux video=copy audio=aac 2ch [container,audio_channels]
   firefox:    remux video=copy audio=copy [container]
   generic:    remux video=copy audio=aac 2ch [container,audio_channels]
   safari:     remux video=copy audio=copy [container]
 mkv h264 ac3 5.1 (typical rip)
   android-tv: direct
   chrome:     remux video=copy audio=aac 6ch [container,audio_codec]
+  chromecast: remux video=copy audio=aac 2ch [container,audio_codec]
   firefox:    remux video=copy audio=aac 6ch [container,audio_codec]
   generic:    remux video=copy audio=aac 2ch [container,audio_codec]
   safari:     remux video=copy audio=copy [container]
 mkv h264 dts 5.1
   android-tv: remux video=copy audio=aac 6ch [audio_codec]
   chrome:     remux video=copy audio=aac 6ch [container,audio_codec]
+  chromecast: remux video=copy audio=aac 2ch [container,audio_codec]
   firefox:    remux video=copy audio=aac 6ch [container,audio_codec]
   generic:    remux video=copy audio=aac 2ch [container,audio_codec]
   safari:     remux video=copy audio=aac 6ch [container,audio_codec]
 mkv h264 two audio tracks, second chosen
   android-tv: direct
   chrome:     remux video=copy audio=copy [container,audio_track]
+  chromecast: remux video=copy audio=copy [container,audio_track]
   firefox:    remux video=copy audio=copy [container,audio_track]
   generic:    remux video=copy audio=copy [container,audio_track]
   safari:     remux video=copy audio=copy [container]
 mp4 h264 two audio tracks, second chosen
   android-tv: direct
   chrome:     remux video=copy audio=copy [audio_track]
+  chromecast: remux video=copy audio=copy [audio_track]
   firefox:    remux video=copy audio=copy [audio_track]
   generic:    remux video=copy audio=copy [audio_track]
   safari:     direct
 mkv h264 ass subtitles chosen
   android-tv: direct sub=vtt
   chrome:     remux video=copy audio=copy sub=vtt [container]
+  chromecast: remux video=copy audio=copy sub=vtt [container]
   firefox:    remux video=copy audio=copy sub=vtt [container]
   generic:    remux video=copy audio=copy sub=vtt [container]
   safari:     remux video=copy audio=copy sub=vtt [container]
 mkv h264 pgs subtitles chosen
   android-tv: direct sub=embedded
   chrome:     transcode video=h264 1920x1080 8.0M audio=aac 6ch sub=burn [subtitle_burn,container,audio_codec]
+  chromecast: transcode video=h264 1920x1080 8.0M audio=aac 2ch sub=burn [subtitle_burn,container,audio_codec]
   firefox:    transcode video=h264 1920x1080 8.0M audio=aac 6ch sub=burn [subtitle_burn,container,audio_codec]
   generic:    transcode video=h264 1920x1080 8.0M audio=aac 2ch sub=burn [subtitle_burn,container,audio_codec]
   safari:     transcode video=h264 1920x1080 8.0M audio=copy sub=burn [subtitle_burn,container]
 mp4 h264 4K level 5.1
   android-tv: direct
   chrome:     direct
+  chromecast: transcode video=h264 1920x1080 8.0M audio=aac 2ch [video_level,video_resolution,audio_channels]
   firefox:    direct
   generic:    transcode video=h264 1920x1080 8.0M audio=aac 2ch [video_level,audio_channels]
   safari:     direct
 mkv h264 Hi10P anime
   android-tv: transcode video=h264 1920x1080 6.0M audio=aac 2ch sub=vtt [video_bit_depth,audio_codec]
   chrome:     transcode video=h264 1920x1080 6.0M audio=copy sub=vtt [video_profile,video_bit_depth,container]
+  chromecast: transcode video=h264 1920x1080 6.0M audio=aac 2ch sub=vtt [video_profile,video_level,video_bit_depth,container,audio_codec]
   firefox:    transcode video=h264 1920x1080 6.0M audio=copy sub=vtt [video_profile,video_bit_depth,container]
   generic:    transcode video=h264 1920x1080 6.0M audio=aac 2ch sub=vtt [video_profile,video_level,video_bit_depth,container,audio_codec]
   safari:     transcode video=h264 1920x1080 6.0M audio=copy sub=vtt [video_profile,video_bit_depth,container]
 mkv hevc 1080p SDR
   android-tv: direct
   chrome:     transcode video=h264 1920x1080 8.0M audio=aac 6ch [video_codec,container,audio_codec]
+  chromecast: transcode video=h264 1920x1080 8.0M audio=aac 2ch [video_codec,container,audio_codec]
   firefox:    transcode video=h264 1920x1080 8.0M audio=aac 6ch [video_codec,container,audio_codec]
   generic:    transcode video=h264 1920x1080 8.0M audio=aac 2ch [video_codec,container,audio_codec]
   safari:     remux video=copy audio=copy [container]
 mkv hevc 4K HDR10 truehd (UHD remux)
   android-tv: remux video=copy audio=aac 6ch [audio_codec]
   chrome:     transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch [video_codec,container,audio_codec]
+  chromecast: transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_codec,container,audio_codec]
   firefox:    transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch [video_codec,container,audio_codec]
   generic:    transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_codec,container,audio_codec]
   safari:     remux video=copy audio=aac 6ch [container,audio_codec]
 mkv hevc 4K HDR10 with pgs chosen
   android-tv: transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch sub=burn [subtitle_burn,audio_codec]
   chrome:     transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch sub=burn [subtitle_burn,video_codec,container,audio_codec]
+  chromecast: transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch sub=burn [subtitle_burn,video_codec,container,audio_codec]
   firefox:    transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch sub=burn [subtitle_burn,video_codec,container,audio_codec]
   generic:    transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch sub=burn [subtitle_burn,video_codec,container,audio_codec]
   safari:     transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch sub=burn [subtitle_burn,container,audio_codec]
 mp4 hevc Dolby Vision 8 eac3 (streaming rip)
   android-tv: direct
   chrome:     transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch [video_codec,audio_codec]
+  chromecast: transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_codec,audio_codec]
   firefox:    transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch [video_codec,audio_codec]
   generic:    transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_codec,audio_codec]
   safari:     direct
 mkv hevc Dolby Vision 5
   android-tv: transcode video=h264 1920x1080 8.0M tonemap audio=copy [video_hdr]
   chrome:     transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch [video_codec,container,audio_codec]
+  chromecast: transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_codec,container,audio_codec]
   firefox:    transcode video=h264 1920x1080 8.0M tonemap audio=aac 6ch [video_codec,container,audio_codec]
   generic:    transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_codec,container,audio_codec]
   safari:     remux video=copy audio=copy [container]
 mkv av1 HDR10 opus
   android-tv: transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_hdr,audio_codec]
   chrome:     transcode video=h264 1920x1080 8.0M tonemap audio=copy [video_hdr,container]
+  chromecast: transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_codec,container,audio_codec]
   firefox:    transcode video=h264 1920x1080 8.0M tonemap audio=copy [video_hdr,container]
   generic:    transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_codec,container,audio_codec]
   safari:     transcode video=h264 1920x1080 8.0M tonemap audio=aac 2ch [video_codec,container,audio_codec]
 webm vp9 opus
   android-tv: direct
   chrome:     direct
+  chromecast: transcode video=h264 1920x1080 8.0M audio=aac 2ch [video_codec,audio_codec]
   firefox:    direct
   generic:    transcode video=h264 1920x1080 8.0M audio=aac 2ch [video_codec,container,audio_codec]
   safari:     transcode video=h264 1920x1080 8.0M audio=aac 2ch [video_codec,container,audio_codec]
 avi mpeg4 mp3 (old DivX)
   android-tv: transcode video=h264 720x400 1.5M audio=aac 2ch sub=vtt [video_codec,container,audio_codec]
   chrome:     transcode video=h264 720x400 1.5M audio=copy sub=vtt [video_codec,container]
+  chromecast: transcode video=h264 720x400 1.5M audio=aac 2ch sub=vtt [video_codec,container,audio_codec]
   firefox:    transcode video=h264 720x400 1.5M audio=copy sub=vtt [video_codec,container]
   generic:    transcode video=h264 720x400 1.5M audio=aac 2ch sub=vtt [video_codec,container,audio_codec]
   safari:     transcode video=h264 720x400 1.5M audio=aac 2ch sub=vtt [video_codec,container,audio_codec]
 ts mpeg2 mp2 (DVB recording)
   android-tv: transcode video=h264 720x576 4.0M audio=aac 2ch [video_codec,audio_codec]
   chrome:     transcode video=h264 720x576 4.0M audio=aac 2ch [video_codec,container,audio_codec]
+  chromecast: transcode video=h264 720x576 4.0M audio=aac 2ch [video_codec,container,audio_codec]
   firefox:    transcode video=h264 720x576 4.0M audio=aac 2ch [video_codec,container,audio_codec]
   generic:    transcode video=h264 720x576 4.0M audio=aac 2ch [video_codec,container,audio_codec]
   safari:     transcode video=h264 720x576 4.0M audio=aac 2ch [video_codec,container,audio_codec]
 mkv vc1 dts (old Blu-ray)
   android-tv: transcode video=h264 1920x1080 8.0M audio=aac 6ch [video_codec,audio_codec]
   chrome:     transcode video=h264 1920x1080 8.0M audio=aac 6ch [video_codec,container,audio_codec]
+  chromecast: transcode video=h264 1920x1080 8.0M audio=aac 2ch [video_codec,container,audio_codec]
   firefox:    transcode video=h264 1920x1080 8.0M audio=aac 6ch [video_codec,container,audio_codec]
   generic:    transcode video=h264 1920x1080 8.0M audio=aac 2ch [video_codec,container,audio_codec]
   safari:     transcode video=h264 1920x1080 8.0M audio=aac 6ch [video_codec,container,audio_codec]
 vob mpeg2 ac3 vobsub (DVD)
   android-tv: transcode video=h264 720x576 4.0M audio=copy sub=burn [subtitle_burn,container]
   chrome:     transcode video=h264 720x576 4.0M audio=aac 6ch sub=burn [subtitle_burn,video_codec,container,audio_codec]
+  chromecast: transcode video=h264 720x576 4.0M audio=aac 2ch sub=burn [subtitle_burn,video_codec,container,audio_codec]
   firefox:    transcode video=h264 720x576 4.0M audio=aac 6ch sub=burn [subtitle_burn,video_codec,container,audio_codec]
   generic:    transcode video=h264 720x576 4.0M audio=aac 2ch sub=burn [subtitle_burn,video_codec,container,audio_codec]
   safari:     transcode video=h264 720x576 4.0M audio=copy sub=burn [subtitle_burn,video_codec,container]
 mp4 h264 aac over a 3 Mbit/s limit
   android-tv: transcode video=h264 1280x720 2.5M audio=copy [bitrate]
   chrome:     transcode video=h264 1280x720 2.5M audio=copy [bitrate]
+  chromecast: transcode video=h264 1280x720 2.5M audio=copy [bitrate]
   firefox:    transcode video=h264 1280x720 2.5M audio=copy [bitrate]
   generic:    transcode video=h264 1280x720 2.5M audio=copy [bitrate]
   safari:     transcode video=h264 1280x720 2.5M audio=copy [bitrate]
 mp4 h264 aac, transcode forced
   android-tv: transcode video=h264 1920x1080 8.0M audio=copy [forced]
   chrome:     transcode video=h264 1920x1080 8.0M audio=copy [forced]
+  chromecast: transcode video=h264 1920x1080 8.0M audio=copy [forced]
   firefox:    transcode video=h264 1920x1080 8.0M audio=copy [forced]
   generic:    transcode video=h264 1920x1080 8.0M audio=copy [forced]
   safari:     transcode video=h264 1920x1080 8.0M audio=copy [forced]
 m4a-like file without video
   android-tv: direct
   chrome:     direct
+  chromecast: direct
   firefox:    direct
   generic:    direct
   safari:     direct

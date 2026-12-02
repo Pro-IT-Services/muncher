@@ -366,7 +366,10 @@ Implementation notes (Phase 7, first part: the Jellyfin-compatible API):
   resumable, years, name prefix, sort, paging) with the same access rules as everywhere,
   conformance-tested on both databases. Search uses the existing full-text search. Artwork
   follows Jellyfin's types (Primary, Backdrop, Logo, Thumb, Banner), borrowing the show's for
-  seasons and episodes, and is served without sign-in like Jellyfin's (ids are long and random).
+  seasons and episodes. Apps load artwork without their sign-in headers, so an image request
+  needs either a sign-in that may see the item or the image's tag (a random id apps only get in
+  item answers they were allowed to see). Discovery answers only local-network senders, once a
+  second each.
 - Playback: PlaybackInfo turns the app's device profile into a Muncher profile and asks the same
   decision as the web player. A file it can play is streamed as it is (ranges); otherwise the
   answer has an HLS address, and the conversion starts when the app opens it, through the same
@@ -381,6 +384,42 @@ Implementation notes (Phase 7, first part: the Jellyfin-compatible API):
   stream (real FFmpeg), reports progress to the end, marks watched and favourite, signs in a TV
   with Quick Connect and checks library access, with the calls these apps make. Trying the
   apps themselves on devices is the remaining step: the checklist is `docs/jellyfin-apps.md`.
+
+Implementation notes (Phase 7, second part: downloads, watch together, Chromecast):
+
+- Downloads: people may download a title's file as it is (named after the title), or ask for a
+  smaller copy (1080p, 720p, 480p; H.264, stereo AAC, the file's text subtitles, MP4 with
+  faststart) that a job makes with FFmpeg, one at a time, kept in `<cache>/downloads` for a set
+  number of days (7 by default) and then removed by an hourly task. Copies belong to their
+  owner; progress updates live. Admins decide who may (adults by default, children not), whether
+  copies may be made, how long they are kept and how many each person may have. Apps made for
+  Jellyfin download through `/Items/{id}/Download`, and their policy says whether they may. The
+  `downloads` table is not backed up: its files are in the cache and can be made again. Copies
+  are encoded in software (hardware encoders are left to playback).
+- Watch together: a group per title, kept in memory (groups need no history and end when the
+  last member leaves or after 12 hours). The server holds the group's state (playing or paused,
+  where, since when, with its own clock time so players can allow for clock differences);
+  members send play, pause, seek, loading and ready, and every change reaches all members as a
+  `together` event on the existing event stream, so no WebSocket was needed after all. A member
+  who is loading holds the group until it is ready; one that stops sending heartbeats for 45
+  seconds is dropped. Players move when they drift more than 1.5 seconds. The invite link opens
+  the player for anyone who may see the title; it is no way round age limits or library access.
+  The web player only, for now; apps made for Jellyfin do not get SyncPlay.
+- Chromecast: the web player casts to Google's Default Media Receiver (no developer
+  registration needed) with Google's Cast framework, loaded only when an admin switches casting
+  on (it changes the content security policy to allow www.gstatic.com) and only works in Chrome
+  over https:// or on localhost. Casting starts playback with a built-in Chromecast profile
+  (MP4 and WebM as they are, HLS H.264 and AAC otherwise, 1080p, stereo, WebVTT subtitles).
+  The Chromecast has no sign-in, so the addresses it loads carry a token signed with a key made
+  at start-up, valid for six hours, that opens only that playback's file or stream and
+  subtitle, for a user who may still see the title; those addresses allow cross-origin requests.
+  An optional address in the settings tells the Chromecast where to find the server. While
+  casting, the player shows controls for the Chromecast, saves progress, and carries on locally
+  where the cast stopped.
+- Tests: downloads with a real conversion (`internal/app/downloads_test.go`), watch-together
+  rules (`internal/together`) and its API with live events, and cast tokens, CORS and access
+  (`internal/app/cast_test.go`). Casting itself needs a Chromecast and https, so it is to be
+  tried on a real one, like the Jellyfin apps.
 
 ### 4.2 Dependency policy
 
@@ -719,7 +758,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 | 4. Household | Roles, library access, parental limits, device management, device-code sign-in, play history and stats, notifications, scheduled backups | Multi-user household scenario passes end to end. **Status 2026-12-02: done.** The scenario test passes on SQLite and PostgreSQL, the access rules have their own conformance test, and the pages were checked in the browser |
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly. **Status 2026-12-02: done.** Covered by a real crash-and-resume test, a scanned-library rename and undo, and an API test on both databases; checked in the browser. OMDb, fanart.tv and provider caching moved on to Phase 6 (see notes) |
 | 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues; OMDb and fanart.tv providers, provider response caching (from Phase 5) | Request to available loop verified against real Radarr and Sonarr instances. **Status 2026-12-02: built**; the loop passes end to end against stand-ins and in the browser; the run against real Radarr and Sonarr is still to do (see notes) |
-| 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play. **Status 2026-12-02: Jellyfin-compatible API built** for Findroid, Swiftfin, Infuse and Jellyfin for Android TV (agreed list); scripted end to end in tests, to be tried on devices with `docs/jellyfin-apps.md`. Chromecast, offline downloads and watch together not started |
+| 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play. **Status 2026-12-02: Jellyfin-compatible API built** for Findroid, Swiftfin, Infuse and Jellyfin for Android TV (agreed list); scripted end to end in tests, to be tried on devices with `docs/jellyfin-apps.md`. Downloads, watch together and Chromecast casting built and tested on the server; Chromecast and the apps still to be tried on devices |
 | 8. More media | Music, then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Planned separately when Phase 6 is done |
 
 ## 11. Risks

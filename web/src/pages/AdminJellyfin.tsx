@@ -108,3 +108,59 @@ export function JellyfinPanel() {
     </section>
   );
 }
+
+type CastSettings = { enabled: boolean; address: string };
+
+/** Casting to Chromecast from the web player. */
+export function CastPanel() {
+  const [st, setSt] = useState<CastSettings | null>(null);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    api
+      .get<CastSettings>("/api/v1/admin/settings/cast")
+      .then(setSt)
+      .catch((e) => setError(message(e)));
+  }, []);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!st) return;
+    setError("");
+    setNote("");
+    try {
+      setSt(await api.put<CastSettings>("/api/v1/admin/settings/cast", st));
+      setNote("Saved. Open the player again to see the Cast button.");
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+
+  if (!st) return <Alert>{error}</Alert>;
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Casting</h2>
+        {st.enabled ? <span className="badge ok-badge">On</span> : <span className="badge muted-badge">Off</span>}
+      </div>
+      <p className="muted small">
+        Send what plays in the web player to a Chromecast or Google TV. This loads Google's Cast script in the browsers of
+        everyone who uses the player, which is why it is off until you turn it on. It works in Chrome on pages opened over
+        https:// (or on localhost), and the Chromecast must be able to reach this server at the address below.
+      </p>
+      <form onSubmit={save}>
+        <label className="check">
+          <input type="checkbox" checked={st.enabled} onChange={(e) => setSt({ ...st, enabled: e.target.checked })} /> Allow casting
+        </label>
+        <Field label="Address for Chromecasts" hint="Optional, e.g. http://192.168.1.10:8585. Empty uses the address people open Muncher with.">
+          <input value={st.address} onChange={(e) => setSt({ ...st, address: e.target.value })} spellCheck={false} />
+        </Field>
+        <Alert>{error}</Alert>
+        <Alert kind="ok">{note}</Alert>
+        <div className="actions">
+          <button className="primary">Save</button>
+        </div>
+      </form>
+    </section>
+  );
+}

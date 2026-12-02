@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"runtime"
@@ -106,6 +107,7 @@ func (s *jfServer) jfRoutes() []jfRoute {
 		{"POST", "/Sessions/Playing/Progress", a(s.jfProgress)},
 		{"POST", "/Sessions/Playing/Stopped", a(s.jfStopped)},
 		{"POST", "/Sessions/Playing/Ping", a(s.jfNoContent)},
+		{"GET", "/Items/{id}/Download", a(s.jfDownload)},
 	}
 }
 
@@ -202,7 +204,7 @@ func (s *jfServer) userDto(u *domain.User) jfUserDto {
 		"IsAdministrator": admin, "IsHidden": true, "IsDisabled": u.Disabled, "EnableAllFolders": admin || u.AllLibraries,
 		"EnabledFolders": []any{}, "EnableMediaPlayback": true, "EnableAudioPlaybackTranscoding": true,
 		"EnableVideoPlaybackTranscoding": true, "EnablePlaybackRemuxing": true, "ForceRemoteSourceTranscoding": false,
-		"EnableContentDownloading": false, "EnableContentDeletion": false, "EnableContentDeletionFromFolders": []any{},
+		"EnableContentDownloading": s.mayDownloadJF(u), "EnableContentDeletion": false, "EnableContentDeletionFromFolders": []any{},
 		"EnableRemoteAccess": true, "EnableLiveTvAccess": false, "EnableLiveTvManagement": false,
 		"EnableSharedDeviceControl": false, "EnableRemoteControlOfOtherUsers": false, "EnablePublicSharing": false,
 		"EnableUserPreferenceAccess": true, "EnableSyncTranscoding": false, "EnableMediaConversion": false,
@@ -417,4 +419,13 @@ func (s *jfServer) jfQCAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write([]byte("true"))
+}
+
+// mayDownloadJF tells apps whether to offer downloads.
+func (s *jfServer) mayDownloadJF(u *domain.User) bool {
+	if s.Downloads == nil {
+		return false
+	}
+	files, _, err := s.Downloads.Allowed(context.Background(), u)
+	return err == nil && files
 }

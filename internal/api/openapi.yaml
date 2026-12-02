@@ -1991,6 +1991,303 @@ paths:
               schema: { $ref: "#/components/schemas/JellyfinSettings" }
         "422": { $ref: "#/components/responses/Error" }
 
+  /api/v1/files/{id}/download:
+    get:
+      summary: Download a media file as it is, to keep (when the user may download)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "The file, with Content-Disposition: attachment" }
+        "206": { description: Part of the file }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/downloads:
+    post:
+      summary: Ask for a smaller copy of a movie or episode for watching offline
+      description: The copy (H.264 and stereo AAC in MP4, with the file's text subtitles) is made in the background and kept for the configured number of days.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quality]
+              properties:
+                versionId: { type: string, description: "Empty: the first version" }
+                quality: { type: string, enum: [1080p, 720p, 480p] }
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Download" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/downloads:
+    get:
+      summary: The signed-in user's copies, and what they may download
+      responses:
+        "200":
+          description: Rights and copies, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  files: { type: boolean, description: May download files as they are }
+                  copies: { type: boolean, description: May ask for smaller copies }
+                  keepDays: { type: integer }
+                  qualities: { type: array, items: { type: string } }
+                  items: { type: array, items: { $ref: "#/components/schemas/Download" } }
+
+  /api/v1/downloads/{id}/file:
+    get:
+      summary: Download a ready copy (its owner, or an admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "The MP4, with Content-Disposition: attachment" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/downloads/{id}:
+    delete:
+      summary: Remove a copy and its file (its owner, or an admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/settings/downloads:
+    get:
+      summary: Who may download, and how long copies are kept (admins)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings: { $ref: "#/components/schemas/DownloadSettings" }
+                  ffmpeg: { type: boolean, description: FFmpeg is available for smaller copies }
+    put:
+      summary: Change the download settings (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DownloadSettings" }
+      responses:
+        "200": { description: Saved }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/together:
+    post:
+      summary: Start watching a movie or episode together; the creator is the first member
+      description: >
+        Changes reach every member as together events on /api/v1/events. Members send play, pause and seek; a
+        member that is loading sends buffering and the group waits, then ready. Members that stop sending
+        heartbeats for 45 seconds are dropped; the last one out ends the group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itemId]
+              properties:
+                itemId: { type: string }
+                positionMs: { type: integer, description: Where to start }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TogetherJoined" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/together/{id}:
+    get:
+      summary: A group's state (anyone who may see its title)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: State
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TogetherState" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/together/{id}/join:
+    post:
+      summary: Join a group from its link
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TogetherJoined" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/together/{id}/command:
+    post:
+      summary: Play, pause, seek, report loading, or keep the membership alive
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memberId, action]
+              properties:
+                memberId: { type: string }
+                action: { type: string, enum: [play, pause, seek, buffering, ready, heartbeat] }
+                positionMs: { type: integer, description: Where the member's player is }
+      responses:
+        "200":
+          description: The group's state after the action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TogetherState" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/together/{id}/leave:
+    post:
+      summary: Leave a group
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memberId]
+              properties:
+                memberId: { type: string }
+      responses:
+        "204": { description: Left }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/cast:
+    post:
+      summary: Start playback for a Chromecast and get the address it loads
+      description: >
+        Uses the built-in Chromecast profile. The returned addresses carry a token that opens only this playback's
+        file or stream and subtitle, for six hours or until the server restarts. Prefix them with the cast
+        address from /api/v1/system/info, or the browser's own.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                versionId: { type: string }
+                fileId: { type: string }
+                audioStreamId: { type: string }
+                subtitleStreamId: { type: string }
+                startMs: { type: integer }
+                maxBitrate: { type: integer }
+      responses:
+        "200":
+          description: Started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  playId: { type: string }
+                  sessionId: { type: string }
+                  method: { type: string, enum: [direct, remux, transcode] }
+                  url: { type: string }
+                  contentType: { type: string }
+                  subtitleUrl: { type: string }
+                  durationMs: { type: integer }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/cast/{token}/file:
+    get:
+      summary: The file a cast plays as it is (token instead of sign-in; cross-origin allowed)
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The file }
+        "206": { description: Part of the file }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/cast/{token}/hls/{name}:
+    get:
+      summary: The stream a cast plays (token instead of sign-in; cross-origin allowed)
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: A playlist or part }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/cast/{token}/subtitle.vtt:
+    get:
+      summary: The subtitle of a cast as WebVTT (token instead of sign-in; cross-origin allowed)
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: WebVTT }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/cast/{token}/{rest...}:
+    options:
+      summary: Cross-origin preflight for the Chromecast's player
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: rest, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Allowed }
+
+  /api/v1/admin/settings/cast:
+    get:
+      summary: Whether casting to Chromecast is on, and the address Chromecasts use (admins)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CastSettings" }
+    put:
+      summary: Switch casting on or off (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CastSettings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CastSettings" }
+        "422": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -2005,6 +2302,63 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    CastSettings:
+      type: object
+      properties:
+        enabled: { type: boolean, description: "Loads Google's Cast script in browsers; off by default" }
+        address: { type: string, description: "Where a Chromecast reaches the server; empty uses the browser's" }
+
+    TogetherState:
+      type: object
+      properties:
+        id: { type: string }
+        itemId: { type: string }
+        playing: { type: boolean }
+        positionMs: { type: integer, description: Where play was at the time in at }
+        at: { type: integer, description: Unix ms }
+        serverTime: { type: integer, description: Unix ms, for the clock difference }
+        waiting: { type: boolean, description: Held while someone is loading }
+        members:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              buffering: { type: boolean }
+
+    TogetherJoined:
+      type: object
+      properties:
+        memberId: { type: string }
+        group: { $ref: "#/components/schemas/TogetherState" }
+
+    Download:
+      type: object
+      properties:
+        id: { type: string }
+        itemId: { type: string }
+        title: { type: string }
+        quality: { type: string, enum: [1080p, 720p, 480p] }
+        state: { type: string, enum: [queued, converting, ready, failed, expired] }
+        progress: { type: number, description: 0 to 1 }
+        size: { type: integer }
+        error: { type: string }
+        fileName: { type: string }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+
+    DownloadSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        usersCan: { type: boolean }
+        childrenCan: { type: boolean }
+        converted: { type: boolean, description: Smaller copies may be made }
+        keepDays: { type: integer, minimum: 1, maximum: 90 }
+        maxCopiesPerUser: { type: integer, minimum: 1, maximum: 500 }
+
     JellyfinSettings:
       type: object
       properties:
