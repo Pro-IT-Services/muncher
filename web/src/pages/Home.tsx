@@ -27,7 +27,7 @@ export function Home({ libraries, isAdmin }: { libraries: Library[]; isAdmin: bo
           <>
             <p className="muted">Add a library: point Muncher at a folder of movies or TV shows.</p>
             <p>
-              <Link to="/admin" className="button primary">
+              <Link to="/admin/libraries" className="button primary">
                 Add a library
               </Link>
             </p>

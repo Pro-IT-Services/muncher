@@ -25,11 +25,13 @@ func (q *Queries) CountItemChildren(ctx context.Context, parentID *uuid.UUID) (i
 const countTopCards = `-- name: CountTopCards :one
 SELECT COUNT(*) FROM items i
 WHERE i.library_id = $1 AND i.kind IN ('movie', 'show') AND i.available = TRUE
-  AND (CAST($2 AS TEXT) = '' OR EXISTS (
+  -- Mixed libraries (anime, documentaries) can be narrowed to movies or shows.
+  AND (CAST($2 AS TEXT) = '' OR i.kind = $2)
+  AND (CAST($3 AS TEXT) = '' OR EXISTS (
         SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
-        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = $2))
+        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = $3))
   -- Viewer access: admins see everything; others their libraries, within their age limit.
-  AND EXISTS (SELECT 1 FROM users v WHERE v.id = $3
+  AND EXISTS (SELECT 1 FROM users v WHERE v.id = $4
         AND (v.role IN ('owner', 'admin') OR (
              (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
                                                 WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
@@ -39,12 +41,18 @@ WHERE i.library_id = $1 AND i.kind IN ('movie', 'show') AND i.available = TRUE
 
 type CountTopCardsParams struct {
 	LibraryID uuid.UUID
+	OnlyKind  string
 	Genre     string
 	UserID    uuid.UUID
 }
 
 func (q *Queries) CountTopCards(ctx context.Context, arg CountTopCardsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countTopCards, arg.LibraryID, arg.Genre, arg.UserID)
+	row := q.db.QueryRow(ctx, countTopCards,
+		arg.LibraryID,
+		arg.OnlyKind,
+		arg.Genre,
+		arg.UserID,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -725,9 +733,11 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
 FROM items i
 LEFT JOIN user_item_data u ON u.item_id = i.id AND u.user_id = $1
 WHERE i.library_id = $3 AND i.kind IN ('movie', 'show') AND i.available = TRUE
-  AND (CAST($4 AS TEXT) = '' OR EXISTS (
+  -- Mixed libraries (anime, documentaries) can be narrowed to movies or shows.
+  AND (CAST($4 AS TEXT) = '' OR i.kind = $4)
+  AND (CAST($5 AS TEXT) = '' OR EXISTS (
         SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id
-        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = $4))
+        WHERE it.item_id = i.id AND t.kind = 'genre' AND t.name = $5))
   -- Viewer access: admins see everything; others their libraries, within their age limit.
   AND EXISTS (SELECT 1 FROM users v WHERE v.id = $1
         AND (v.role IN ('owner', 'admin') OR (
@@ -736,13 +746,14 @@ WHERE i.library_id = $3 AND i.kind IN ('movie', 'show') AND i.available = TRUE
              AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
                     CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 ORDER BY sort_key DESC, i.sort_title, i.id
-LIMIT $6 OFFSET $5
+LIMIT $7 OFFSET $6
 `
 
 type ListTopCardsParams struct {
 	UserID    uuid.UUID
 	Sort      string
 	LibraryID uuid.UUID
+	OnlyKind  string
 	Genre     string
 	RowOffset int32
 	RowLimit  int32
@@ -775,6 +786,7 @@ func (q *Queries) ListTopCards(ctx context.Context, arg ListTopCardsParams) ([]L
 		arg.UserID,
 		arg.Sort,
 		arg.LibraryID,
+		arg.OnlyKind,
 		arg.Genre,
 		arg.RowOffset,
 		arg.RowLimit,

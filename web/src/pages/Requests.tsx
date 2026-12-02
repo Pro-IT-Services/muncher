@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type MediaRequest, type Target } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Backdrop, Field } from "../components";
 import { useLiveEvent } from "../events";
 import { relative, when } from "../format";
 import { Poster } from "../media";
@@ -240,7 +240,7 @@ function ApproveDialog({ r, retry, onClose, onDone }: { r: MediaRequest; retry: 
 
   const fallback = targets?.find((t) => t.isDefault && t.kind === kind && t.is4k === is4k) ?? targets?.find((t) => t.isDefault && t.kind === "webhook");
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <Backdrop onClose={onClose}>
       <form className="card modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={`Approve ${r.title}`}>
         <h2>
           {retry ? "Send again" : "Approve"}: {r.title}
@@ -271,6 +271,6 @@ function ApproveDialog({ r, retry, onClose, onDone }: { r: MediaRequest; retry: 
           </button>
         </div>
       </form>
-    </div>
+    </Backdrop>
   );
 }

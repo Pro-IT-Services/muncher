@@ -16,6 +16,7 @@ import (
 	"muncher/internal/domain"
 	"muncher/internal/jobs"
 	"muncher/internal/library"
+	"muncher/internal/metadata"
 	"muncher/internal/subtitle"
 )
 
@@ -27,7 +28,9 @@ type libraryJSON struct {
 	Kind       string     `json:"kind"`
 	Paths      []string   `json:"paths,omitempty"` // admins only
 	LastScanAt *time.Time `json:"lastScanAt,omitempty"`
-	Counts     struct {
+	// AnimeTitles: anime libraries show English ("english") or romaji names.
+	AnimeTitles string `json:"animeTitles,omitempty"`
+	Counts      struct {
 		Movies       int64 `json:"movies"`
 		Shows        int64 `json:"shows"`
 		Episodes     int64 `json:"episodes"`
@@ -81,6 +84,9 @@ func toCards(cs []*domain.ItemCard) []cardJSON {
 
 func (s *server) libraryJSON(r *http.Request, l *domain.Library, admin bool) (libraryJSON, error) {
 	out := libraryJSON{ID: l.ID, Name: l.Name, Kind: string(l.Kind), LastScanAt: l.LastScanAt}
+	if l.Kind == domain.LibraryAnime {
+		out.AnimeTitles = string(metadata.AnimeTitlesOf(l))
+	}
 	if admin {
 		out.Paths = l.Paths
 	}
@@ -143,14 +149,30 @@ func (s *server) createLibrary(w http.ResponseWriter, r *http.Request) {
 		Name  string   `json:"name"`
 		Kind  string   `json:"kind"`
 		Paths []string `json:"paths"`
+		// AnimeTitles: anime libraries only; "english" (the default) or "romaji".
+		AnimeTitles string `json:"animeTitles"`
 	}
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+	titles := metadata.AnimeTitles(req.AnimeTitles)
+	if titles != "" && titles != metadata.AnimeTitlesEnglish && titles != metadata.AnimeTitlesRomaji {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", `animeTitles must be "english" or "romaji"`)
 		return
 	}
 	l, err := s.Library.Create(r.Context(), req.Name, domain.LibraryKind(req.Kind), req.Paths, principal(r).User)
 	if err != nil {
 		s.libraryError(w, "create library", err)
 		return
+	}
+	if l.Kind == domain.LibraryAnime && titles != "" {
+		if err := metadata.SetAnimeTitles(l, titles); err == nil {
+			l.UpdatedAt = db.Now()
+			if err := s.Store.Libraries().Update(r.Context(), l); err != nil {
+				s.internalError(w, "save anime titles", err)
+				return
+			}
+		}
 	}
 	j, err := s.libraryJSON(r, l, true)
 	if err != nil {
@@ -164,6 +186,9 @@ func (s *server) updateLibrary(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name  *string  `json:"name"`
 		Paths []string `json:"paths"`
+		// AnimeTitles: anime libraries only; a change fetches every title's
+		// details again.
+		AnimeTitles *string `json:"animeTitles"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -172,6 +197,23 @@ func (s *server) updateLibrary(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.libraryError(w, "update library", err)
 		return
+	}
+	if req.AnimeTitles != nil && l.Kind == domain.LibraryAnime {
+		want := metadata.AnimeTitles(*req.AnimeTitles)
+		if want != metadata.AnimeTitlesOf(l) {
+			if err := metadata.SetAnimeTitles(l, want); err != nil {
+				writeError(w, http.StatusUnprocessableEntity, "invalid", `animeTitles must be "english" or "romaji"`)
+				return
+			}
+			l.UpdatedAt = db.Now()
+			if err := s.Store.Libraries().Update(r.Context(), l); err != nil {
+				s.internalError(w, "save anime titles", err)
+				return
+			}
+			if _, err := metadata.QueueLibrary(r.Context(), s.Runner, metadata.LibraryPayload{LibraryID: l.ID, All: true}); err != nil {
+				s.Log.Warn("queue metadata refresh", "library", l.ID, "err", err)
+			}
+		}
 	}
 	j, err := s.libraryJSON(r, l, true)
 	if err != nil {
@@ -284,12 +326,22 @@ func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
 	}
 	user := principal(r).User.ID
 	genre := q.Get("genre")
-	cards, err := s.Store.Items().TopCards(r.Context(), user, id, sortBy, genre, limit, offset)
+	// Mixed libraries (anime, documentaries) can be narrowed to movies or shows.
+	var kind domain.ItemKind
+	switch t := q.Get("type"); t {
+	case "":
+	case "movie", "show":
+		kind = domain.ItemKind(t)
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request", "type must be movie or show")
+		return
+	}
+	cards, err := s.Store.Items().TopCardsOfKind(r.Context(), user, id, kind, sortBy, genre, limit, offset)
 	if err != nil {
 		s.internalError(w, "list items", err)
 		return
 	}
-	total, err := s.Store.Items().CountTop(r.Context(), user, id, genre)
+	total, err := s.Store.Items().CountTopOfKind(r.Context(), user, id, kind, genre)
 	if err != nil {
 		s.internalError(w, "count items", err)
 		return

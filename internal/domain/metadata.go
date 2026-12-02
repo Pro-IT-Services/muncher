@@ -4,13 +4,14 @@ import "time"
 
 // Metadata providers and external id namespaces.
 const (
-	ProviderTMDb   = "tmdb"
-	ProviderIMDb   = "imdb"
-	ProviderTVDB   = "tvdb"
-	ProviderNFO    = "nfo"    // Kodi-style .nfo files next to the media
-	ProviderLocal  = "local"  // artwork files next to the media
-	ProviderOMDb   = "omdb"   // ratings from IMDb, Rotten Tomatoes and Metacritic
-	ProviderFanart = "fanart" // fanart.tv artwork: logos, banners, landscapes
+	ProviderTMDb    = "tmdb"
+	ProviderIMDb    = "imdb"
+	ProviderTVDB    = "tvdb"
+	ProviderNFO     = "nfo"     // Kodi-style .nfo files next to the media
+	ProviderLocal   = "local"   // artwork files next to the media
+	ProviderOMDb    = "omdb"    // ratings from IMDb, Rotten Tomatoes and Metacritic
+	ProviderFanart  = "fanart"  // fanart.tv artwork: logos, banners, landscapes
+	ProviderAniList = "anilist" // anime details and artwork from AniList
 	// Music. MusicBrainz ids come from file tags or a lookup; album art from
 	// the Cover Art Archive; embedded art from the audio files themselves.
 	ProviderMusicBrainz         = "musicbrainz"          // recording (track) or artist id

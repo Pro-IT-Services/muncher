@@ -316,7 +316,7 @@ func (s *Service) AnalyseLibrary(ctx context.Context, libraryID string, progress
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if lib.Kind == domain.LibraryShows {
+		if c.Kind == domain.ItemShow { // shows by season; movies one by one (mixed libraries hold both)
 			seasons, err := s.Store.Metadata().Children(ctx, c.ID)
 			if err != nil {
 				return err

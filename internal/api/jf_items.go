@@ -565,6 +565,8 @@ func (s *jfServer) viewDto(l *domain.Library) *jfItemDto {
 		ct = "books"
 	case domain.LibraryPhotos:
 		ct = "homevideos"
+	case domain.LibraryAnime, domain.LibraryDocumentaries:
+		ct = "mixed" // movies and shows together
 	}
 	return &jfItemDto{Name: l.Name, ServerID: s.serverID, ID: jfID(l.ID), Etag: jfID(l.ID)[:16], DateCreated: jfTime(l.CreatedAt),
 		SortName: strings.ToLower(l.Name), ProviderIds: map[string]string{}, IsFolder: true, Type: "CollectionFolder",

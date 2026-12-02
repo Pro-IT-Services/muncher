@@ -1,10 +1,13 @@
 import { useState } from "react";
+import { CheckIcon } from "@phosphor-icons/react";
 import { imageUrl, type Card } from "./api";
 import { Link } from "./router";
+import { count } from "./format";
 
 /** "1 h 52 min" */
 export function duration(ms?: number): string {
   if (!ms) return "";
+  if (ms < 60000) return `${Math.max(1, Math.round(ms / 1000))} sec`;
   const min = Math.round(ms / 60000);
   if (min < 60) return `${min} min`;
   return `${Math.floor(min / 60)} h ${min % 60} min`;
@@ -109,10 +112,10 @@ export function MediaCard({ card, wide = false }: { card: Card; wide?: boolean }
       ? `${episodeCode(card.parentIndexNumber, card.indexNumber)} · ${card.title}`
       : card.kind === "show"
         ? card.newEpisodes
-          ? `${card.newEpisodes} new episode${card.newEpisodes > 1 ? "s" : ""}`
-          : `${card.episodeCount ?? 0} episodes`
+          ? count(card.newEpisodes, "new episode")
+          : count(card.episodeCount ?? 0, "episode")
         : card.kind === "season"
-          ? `${card.episodeCount ?? 0} episodes`
+          ? count(card.episodeCount ?? 0, "episode")
           : (card.year ?? "");
   return (
     <Link to={href(card)} className="card-link" title={title}>
@@ -125,7 +128,7 @@ export function MediaCard({ card, wide = false }: { card: Card; wide?: boolean }
         />
         {card.played && (
           <span className="watched" title="Watched">
-            ✓
+            <CheckIcon aria-hidden />
           </span>
         )}
         {!card.played && (card.unplayedCount ?? 0) > 0 && card.kind !== "movie" && (

@@ -1,40 +1,137 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  ArrowUpIcon,
+  ChartBarIcon,
+  ClockCounterClockwiseIcon,
+  DevicesIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  PlayCircleIcon,
+  TagIcon,
+  TrayArrowDownIcon,
+  UsersIcon,
+  WrenchIcon,
+  type Icon,
+} from "@phosphor-icons/react";
 import { api, type Activity, type Library, type MetadataSettings, type User } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Backdrop, Field } from "../components";
 import { useLiveEvent } from "../events";
-import { relative, when } from "../format";
-import { AdminPanels } from "./Admin";
-import { PlaybackPanels } from "./AdminPlayback";
+import { count, relative, when } from "../format";
+import { Backups, Jobs, Tasks } from "./Admin";
+import { History, PlaybackSettings, Streams } from "./AdminPlayback";
 import { PeoplePanel, StatsPanel } from "./AdminUsers";
 import { SubtitlesPanel } from "./Subtitles";
 import { RequestsPanel } from "./AdminRequests";
 import { CastPanel, JellyfinPanel } from "./AdminJellyfin";
 import { DownloadSettingsPanel } from "./Downloads";
-import { navigate } from "../router";
+import { Link, navigate } from "../router";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function AdminPage({ me, libraries }: { me: User; libraries: Library[] }) {
+/** The Server area's sections, in menu order. Each has its own address,
+ *  /admin/<id>; /admin is the overview. */
+const SECTIONS: { id: string; label: string; icon: Icon; about: string }[] = [
+  { id: "overview", label: "Overview", icon: ChartBarIcon, about: "What is playing now, and how the server has been used." },
+  { id: "people", label: "People", icon: UsersIcon, about: "Who can sign in, what they can see, and their devices." },
+  { id: "libraries", label: "Libraries", icon: FolderOpenIcon, about: "The folders Muncher reads and how they are scanned." },
+  { id: "metadata", label: "Metadata", icon: TagIcon, about: "Where titles, artwork, people and ratings come from." },
+  { id: "playback", label: "Playback", icon: PlayCircleIcon, about: "Converting video for devices, downloads and subtitles." },
+  { id: "requests", label: "Requests", icon: TrayArrowDownIcon, about: "What people may ask for, and where approved requests go." },
+  { id: "apps", label: "Apps and casting", icon: DevicesIcon, about: "Jellyfin apps on phones and TVs, and Chromecast." },
+  { id: "maintenance", label: "Maintenance", icon: WrenchIcon, about: "Background tasks, backups and when things run." },
+  { id: "activity", label: "Activity", icon: ClockCounterClockwiseIcon, about: "What has happened on the server, newest first." },
+];
+
+export const serverSection = (id: string) => (id === "overview" ? "/admin" : `/admin/${id}`);
+
+export function AdminPage({ me, libraries, section }: { me: User; libraries: Library[]; section: string }) {
   const isOwner = me.role === "owner";
+  const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
+  // On a phone the menu is a row of tabs: keep the open one in view.
+  const menu = useRef<HTMLElement>(null);
+  useEffect(() => {
+    menu.current?.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [current.id]);
+  let body: ReactNode;
+  switch (current.id) {
+    case "people":
+      body = <PeoplePanel libraries={libraries} me={me} />;
+      break;
+    case "libraries":
+      body = <Libraries libraries={libraries} />;
+      break;
+    case "metadata":
+      body = <MetadataPanel />;
+      break;
+    case "playback":
+      body = (
+        <>
+          <PlaybackSettings />
+          <DownloadSettingsPanel />
+          <SubtitlesPanel />
+        </>
+      );
+      break;
+    case "requests":
+      body = <RequestsPanel />;
+      break;
+    case "apps":
+      body = (
+        <>
+          <JellyfinPanel />
+          <CastPanel />
+        </>
+      );
+      break;
+    case "maintenance":
+      body = (
+        <div className="columns">
+          <Jobs />
+          <div className="stack">
+            <Backups isOwner={isOwner} />
+            <Tasks />
+          </div>
+        </div>
+      );
+      break;
+    case "activity":
+      body = <ActivityLog />;
+      break;
+    default:
+      body = (
+        <div className="columns">
+          <StatsPanel />
+          <div className="stack">
+            <Streams />
+            <History />
+          </div>
+        </div>
+      );
+  }
   return (
-    <>
-      <h1>Server</h1>
-      <div className="columns">
-        <PeoplePanel libraries={libraries} me={me} />
-        <StatsPanel />
+    <div className="server">
+      <nav className="server-menu" aria-label="Server" ref={menu}>
+        <span className="server-menu-title">Server</span>
+        {SECTIONS.map((s) => (
+          <Link
+            key={s.id}
+            to={serverSection(s.id)}
+            className={s.id === current.id ? "active" : ""}
+            aria-current={s.id === current.id ? "page" : undefined}
+          >
+            <s.icon aria-hidden />
+            {s.label}
+          </Link>
+        ))}
+      </nav>
+      <div className="server-body">
+        <header className="server-head">
+          <h1>{current.label}</h1>
+          <p className="muted">{current.about}</p>
+        </header>
+        <div className="stack">{body}</div>
       </div>
-      <Libraries libraries={libraries} />
-      <MetadataPanel />
-      <RequestsPanel />
-      <JellyfinPanel />
-      <CastPanel />
-      <DownloadSettingsPanel />
-      <SubtitlesPanel />
-      <PlaybackPanels />
-      <AdminPanels isOwner={isOwner} />
-      <h2 className="section-title">Activity</h2>
-      <ActivityLog />
-    </>
+    </div>
   );
 }
 
@@ -66,10 +163,10 @@ function Libraries({ libraries }: { libraries: Library[] }) {
   }
 
   async function removeMissing(l: Library) {
-    if (!confirm(`Forget ${l.counts.missingFiles} missing file(s) in ${l.name}? Titles left without any file, and their watch history, are removed from the catalogue. Files on disk are not touched.`)) return;
+    if (!confirm(`Forget ${count(l.counts.missingFiles, "missing file")} in ${l.name}? Titles left without any file, and their watch history, are removed from the catalogue. Files on disk are not touched.`)) return;
     try {
       const r = await api.post<{ removedItems: number }>(`/api/v1/admin/libraries/${l.id}/remove-missing`);
-      setNote(`Removed ${r.removedItems} title(s) from ${l.name}.`);
+      setNote(`Removed ${count(r.removedItems, "title")} from ${l.name}.`);
     } catch (e) {
       setError(message(e));
     }
@@ -101,17 +198,14 @@ function Libraries({ libraries }: { libraries: Library[] }) {
           <li key={l.id}>
             <div className="grow">
               <strong>{l.name}</strong>
-              <span className="badge muted-badge">{l.kind === "show" ? "TV shows" : "Movies"}</span>
+              <span className="badge muted-badge">{KIND_LABELS[l.kind]}</span>
               <div className="muted small">
-                {l.kind === "show"
-                  ? `${l.counts.shows} shows · ${l.counts.episodes} episodes`
-                  : `${l.counts.movies} movies`}{" "}
-                · {l.counts.files} files
+                {contents(l)}
                 {l.lastScanAt ? ` · scanned ${relative(l.lastScanAt)}` : " · not scanned yet"}
               </div>
               {l.counts.missingFiles > 0 && (
                 <div className="small error">
-                  {l.counts.missingFiles} file(s) missing{" "}
+                  {count(l.counts.missingFiles, "file")} missing{" "}
                   <button className="link" onClick={() => void removeMissing(l)}>
                     forget them
                   </button>
@@ -145,10 +239,53 @@ function Libraries({ libraries }: { libraries: Library[] }) {
   );
 }
 
+const KIND_LABELS: Record<Library["kind"], string> = {
+  movie: "Movies",
+  show: "TV shows",
+  anime: "Anime",
+  documentary: "Documentaries",
+  music: "Music",
+  book: "Books",
+  photo: "Photos",
+};
+
+/** What a library holds, in a few words, and its number of files. */
+function contents(l: Library): string {
+  const c = l.counts;
+  const files = count(c.files, "file");
+  switch (l.kind) {
+    case "show":
+      return `${count(c.shows, "show")}, ${count(c.episodes, "episode")}, ${files}`;
+    case "anime":
+    case "documentary":
+      return `${count(c.movies, "movie")}, ${count(c.shows, "show")}, ${count(c.episodes, "episode")}, ${files}`;
+    case "music":
+      return `${count(c.albums, "album")}, ${count(c.tracks, "song")}, ${files}`;
+    case "photo":
+      return `${count(c.photos, "photo")}, ${count(c.homeVideos, "video")}, ${files}`;
+    case "book":
+      return files;
+  }
+  return `${count(c.movies, "movie")}, ${files}`;
+}
+
+/** The kinds of TV library: they differ in what they hold and where details come from. */
+const SHOW_KINDS: { kind: Library["kind"]; label: string; hint: string }[] = [
+  { kind: "show", label: "Shows", hint: "Series only, with details from TMDb." },
+  {
+    kind: "anime",
+    label: "Anime",
+    hint: "Series and films together, with details from AniList. Fansub names like \"[Group] Title - 01.mkv\" work.",
+  },
+  { kind: "documentary", label: "Documentaries", hint: "Documentary films and series together, with details from TMDb." },
+];
+
 function LibraryDialog(props: { library: Library | null; onClose: () => void; onDelete?: () => void }) {
   const l = props.library;
   const [name, setName] = useState(l?.name ?? "");
   const [kind, setKind] = useState<Library["kind"]>(l?.kind ?? "movie");
+  const [animeTitles, setAnimeTitles] = useState<"english" | "romaji">(l?.animeTitles ?? "english");
+  const tvKind = kind === "show" || kind === "anime" || kind === "documentary";
   const [paths, setPaths] = useState<string[]>(l?.paths ?? []);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
@@ -159,8 +296,9 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
     setBusy(true);
     setError("");
     try {
-      if (l) await api.patch(`/api/v1/admin/libraries/${l.id}`, { name, paths });
-      else await api.post("/api/v1/admin/libraries", { name, kind, paths });
+      const extra = kind === "anime" ? { animeTitles } : {};
+      if (l) await api.patch(`/api/v1/admin/libraries/${l.id}`, { name, paths, ...extra });
+      else await api.post("/api/v1/admin/libraries", { name, kind, paths, ...extra });
       props.onClose();
     } catch (e) {
       setError(message(e));
@@ -170,7 +308,7 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
   }
 
   return (
-    <div className="modal-backdrop" onClick={props.onClose}>
+    <Backdrop onClose={props.onClose}>
       <form className="card modal" onSubmit={submit} onClick={(e) => e.stopPropagation()} aria-label="Library">
         <h2>{l ? `Edit ${l.name}` : "Add a library"}</h2>
         <Field label="Name">
@@ -182,9 +320,9 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
               <strong>Movies</strong>
               <span>One movie per file or folder: "Alien (1979)/Alien (1979).mkv"</span>
             </button>
-            <button type="button" className={kind === "show" ? "choice-item selected" : "choice-item"} onClick={() => setKind("show")}>
+            <button type="button" className={tvKind ? "choice-item selected" : "choice-item"} onClick={() => !tvKind && setKind("show")}>
               <strong>TV shows</strong>
-              <span>A folder per show: "Lost/Season 01/Lost - S01E01.mkv"</span>
+              <span>A folder per show: "Lost/Season 01/Lost - S01E01.mkv"; anime and documentaries too</span>
             </button>
             <button type="button" className={kind === "music" ? "choice-item selected" : "choice-item"} onClick={() => setKind("music")}>
               <strong>Music</strong>
@@ -198,6 +336,54 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
               <strong>Photos and home videos</strong>
               <span>Each folder is an album; JPEG, PNG, WebP, GIF, HEIC and camera RAW, and your own videos</span>
             </button>
+          </div>
+        )}
+        {!l && tvKind && (
+          <div className="field">
+            <span className="field-label" id="show-kind">
+              What kind of shows?
+            </span>
+            <div className="segmented" role="radiogroup" aria-labelledby="show-kind">
+              {SHOW_KINDS.map((k) => (
+                <button
+                  key={k.kind}
+                  type="button"
+                  role="radio"
+                  aria-checked={kind === k.kind}
+                  className={kind === k.kind ? "selected" : ""}
+                  onClick={() => setKind(k.kind)}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <span className="field-hint">{SHOW_KINDS.find((k) => k.kind === kind)?.hint}</span>
+          </div>
+        )}
+        {kind === "anime" && (
+          <div className="field">
+            <span className="field-label" id="anime-titles">
+              Titles
+            </span>
+            <div className="segmented" role="radiogroup" aria-labelledby="anime-titles">
+              {(["english", "romaji"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={animeTitles === v}
+                  className={animeTitles === v ? "selected" : ""}
+                  onClick={() => setAnimeTitles(v)}
+                >
+                  {v === "english" ? "English" : "Romaji"}
+                </button>
+              ))}
+            </div>
+            <span className="field-hint">
+              {animeTitles === "english"
+                ? "\"Frieren: Beyond Journey's End\"; romaji where there is no English title."
+                : "Japanese in Latin letters: \"Sousou no Frieren\"."}
+            </span>
           </div>
         )}
         <div className="field">
@@ -248,7 +434,7 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
           </button>
         </div>
       </form>
-    </div>
+    </Backdrop>
   );
 }
 
@@ -298,14 +484,14 @@ function FolderPicker(props: { onPick: (path: string) => void; onCancel: () => v
         {list?.parent && (
           <li>
             <button type="button" className="link" onClick={() => setAt(list.parent)}>
-              ↑ ..
+              <ArrowUpIcon aria-hidden /> Up one folder
             </button>
           </li>
         )}
         {list?.dirs.map((d) => (
           <li key={d.path}>
             <button type="button" className="link" onClick={() => setAt(d.path)}>
-              📁 {d.name}
+              <FolderIcon aria-hidden /> {d.name}
             </button>
           </li>
         ))}
@@ -425,31 +611,44 @@ function MetadataPanel() {
     fromEnv: boolean,
     env: string,
     hint: ReactNode,
+    builtIn = false,
   ) =>
     fromEnv ? (
       <p className="muted small">
         The {what} key is set on the server with {env}.
       </p>
     ) : (
-      <Field label={has ? `Replace the ${what} key` : `${what} API key`} hint={hint}>
+      <Field label={builtIn ? `Your own ${what} key` : has ? `Replace the ${what} key` : `${what} API key`} hint={hint}>
         <input
           type="password"
           value={keys[field]}
           onChange={(e) => setKeys({ ...keys, [field]: e.target.value })}
           autoComplete="off"
           spellCheck={false}
-          placeholder={has ? "••••••••  (leave empty to keep the current key)" : ""}
+          placeholder={
+            builtIn ? "Using Muncher's key. Paste yours to use it instead." : has ? "••••••••  (leave empty to keep the current key)" : ""
+          }
         />
       </Field>
     );
+  const builtInAvailable = settings.builtInTmdb || settings.builtInFanart;
+  const ownTMDb = settings.hasKey && !settings.keyFromEnv && !settings.tmdbIsBuiltIn;
+  const ownFanart = settings.hasFanartKey && !settings.fanartKeyFromEnv && !settings.fanartIsBuiltIn;
+  // What removing an own key leads to: Muncher's key again, or none.
+  const afterRemove = (builtIn: boolean, otherwise: string) =>
+    builtIn && settings.useBuiltIn ? "Muncher's built-in key is used again." : otherwise;
   return (
     <section className="panel metadata-panel">
       <div className="panel-head">
         <h2>Metadata</h2>
         <span className="badges">
-          {settings.hasKey ? <span className="badge ok-badge">TMDb connected</span> : <span className="badge warn-badge">No TMDb key</span>}
+          {settings.hasKey ? (
+            <span className="badge ok-badge">{settings.tmdbIsBuiltIn ? "TMDb: Muncher's key" : "TMDb connected"}</span>
+          ) : (
+            <span className="badge warn-badge">No TMDb key</span>
+          )}
           {settings.hasOmdbKey && <span className="badge ok-badge">OMDb</span>}
-          {settings.hasFanartKey && <span className="badge ok-badge">fanart.tv</span>}
+          {settings.hasFanartKey && <span className="badge ok-badge">{settings.fanartIsBuiltIn ? "fanart.tv: Muncher's key" : "fanart.tv"}</span>}
         </span>
       </div>
       <p className="muted small">
@@ -460,6 +659,31 @@ function MetadataPanel() {
         , NFO files next to your media, and posters or fanart in the media folders. NFO files and local artwork win over TMDb;
         fields you edit by hand win over both. Without a key, only the files are used. Requests need a TMDb key too.
       </p>
+      {builtInAvailable && (
+        <div className="setting-row">
+          <div>
+            <strong>Use Muncher&apos;s keys</strong>
+            <div className="muted small">
+              For TMDb and fanart.tv when you have not added a key of your own. Turn off to use only your own keys.
+            </div>
+          </div>
+          <label className="switch" title={settings.useBuiltIn ? "Turn off" : "Turn on"}>
+            <input
+              type="checkbox"
+              checked={settings.useBuiltIn}
+              disabled={busy}
+              onChange={(e) =>
+                void save(
+                  { useBuiltIn: e.target.checked },
+                  e.target.checked ? "Muncher's keys are used where you have none." : "Only your own keys are used now.",
+                )
+              }
+            />
+            <span aria-hidden />
+            <span className="sr-only">Use Muncher&apos;s keys</span>
+          </label>
+        </div>
+      )}
       <form onSubmit={submit}>
         <div className="grid2">
           <Field label="Language" hint="For titles and descriptions, e.g. en-US, sk-SK, de-DE">
@@ -479,6 +703,7 @@ function MetadataPanel() {
             Free for personal use: create an account at themoviedb.org, then Settings → API. Paste the API key or the read access
             token. It is checked with TMDb, stored encrypted and never shown again.
           </>,
+          settings.tmdbIsBuiltIn,
         )}
         <div className="grid2">
           {keyField(
@@ -508,6 +733,7 @@ function MetadataPanel() {
               </a>
               . Shows need TheTVDB ids, which TMDb usually knows.
             </>,
+            settings.fanartIsBuiltIn,
           )}
         </div>
         <Alert>{error}</Alert>
@@ -516,16 +742,23 @@ function MetadataPanel() {
           <button type="submit" className="primary" disabled={busy}>
             {busy ? "Checking…" : "Save"}
           </button>
-          {settings.hasKey && !settings.keyFromEnv && (
+          {ownTMDb && (
             <button
               type="button"
               className="danger"
               disabled={busy}
               onClick={() =>
-                removeKey("tmdbKey", "TMDb", "Titles keep their current metadata; new titles only get what their files and NFO files say.")
+                removeKey(
+                  "tmdbKey",
+                  "TMDb",
+                  afterRemove(
+                    settings.builtInTmdb,
+                    "Titles keep their current metadata; new titles only get what their files and NFO files say.",
+                  ),
+                )
               }
             >
-              Remove TMDb key
+              Remove my TMDb key
             </button>
           )}
           {settings.hasOmdbKey && !settings.omdbKeyFromEnv && (
@@ -533,14 +766,16 @@ function MetadataPanel() {
               Remove OMDb key
             </button>
           )}
-          {settings.hasFanartKey && !settings.fanartKeyFromEnv && (
+          {ownFanart && (
             <button
               type="button"
               className="danger"
               disabled={busy}
-              onClick={() => removeKey("fanartKey", "fanart.tv", "Its artwork disappears with each title's next refresh.")}
+              onClick={() =>
+                removeKey("fanartKey", "fanart.tv", afterRemove(settings.builtInFanart, "Its artwork disappears with each title's next refresh."))
+              }
             >
-              Remove fanart.tv key
+              Remove my fanart.tv key
             </button>
           )}
         </div>

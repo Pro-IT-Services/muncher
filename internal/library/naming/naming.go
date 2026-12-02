@@ -314,7 +314,27 @@ var (
 	specialsRE  = regexp.MustCompile(`(?i)^(specials?|extras? season)$`)
 	bareEpRE    = regexp.MustCompile(`(?i)^(?:e|ep|episode)?[ ._\-]*(\d{1,3})(?:[^0-9]|$)`)
 	absoluteRE  = regexp.MustCompile(`(?:^|\s)-\s(\d{2,4})(?:v\d)?(?:\s|$|\[|\()`)
+	// Anime: a season in the title before the episode number, as fansub
+	// releases write it ("Title S2 - 05", "Title Season 2 - 05", "Title 2nd Season - 05").
+	animeSeasonRE = regexp.MustCompile(`(?i)(?:^|\s)(?:s(\d{1,2})|season\s*(\d{1,2})|(\d{1,2})(?:st|nd|rd|th)\s+season)\s+-\s+(\d{1,4})(?:v\d)?(?:\s|$|\[|\()`)
+	// A fansub release starts with the group in brackets: "[Group] Title - 01".
+	fansubRE = regexp.MustCompile(`^\[[^\]]+\]`)
 )
+
+// dropVersion removes a release version ("v2") right after an episode number.
+func dropVersion(rest string) string {
+	if len(rest) >= 2 && (rest[0] == 'v' || rest[0] == 'V') && rest[1] >= '0' && rest[1] <= '9' {
+		return rest[2:]
+	}
+	return rest
+}
+
+// yearLike reports whether a number after " - " is a year ("Akira - 1988"),
+// not an episode.
+func yearLike(n string) bool {
+	y, _ := strconv.Atoi(n)
+	return len(n) == 4 && y >= 1900 && y <= time.Now().Year()+2
+}
 
 // seasonFromDir returns the season a folder name stands for.
 func seasonFromDir(name string) (int, bool) {
@@ -398,11 +418,21 @@ func ParseEpisode(rel string) (Episode, bool) {
 		e.Season = seasonFromFolder
 		e.Episode, _ = strconv.Atoi(stem[m[2]:m[3]])
 		rest = stem[m[3]:]
-	case len(dirs) > 0 && absoluteRE.MatchString(stem):
+	case (len(dirs) > 0 || fansubRE.MatchString(stem)) && animeSeasonRE.MatchString(stem):
+		m := animeSeasonRE.FindStringSubmatchIndex(stem)
+		for g := 2; g <= 6; g += 2 { // whichever way the season was written
+			if m[g] >= 0 {
+				e.Season, _ = strconv.Atoi(stem[m[g]:m[g+1]])
+				break
+			}
+		}
+		e.Episode, _ = strconv.Atoi(stem[m[8]:m[9]])
+		prefix, rest = stem[:m[0]], dropVersion(stem[m[9]:])
+	case (len(dirs) > 0 || fansubRE.MatchString(stem)) && absoluteRE.MatchString(stem) && !yearLike(absoluteRE.FindStringSubmatch(stem)[1]):
 		m := absoluteRE.FindStringSubmatchIndex(stem)
 		e.Season, e.Absolute = 1, true
 		e.Episode, _ = strconv.Atoi(stem[m[2]:m[3]])
-		prefix, rest = stem[:m[0]], stem[m[3]:]
+		prefix, rest = stem[:m[0]], dropVersion(stem[m[3]:])
 	default:
 		return Episode{}, false
 	}

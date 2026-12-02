@@ -234,11 +234,11 @@ func (s *Service) Run(ctx context.Context) {
 			case jobs.JobView:
 				// Only when it has given up (no retries left).
 				if v.State == "failed" && v.Attempts >= v.MaxAttempts {
-					s.ToAdmins(ctx, "A background task failed: "+v.Kind, v.LastError, "/admin")
+					s.ToAdmins(ctx, "A background task failed: "+v.Kind, v.LastError, "/admin/maintenance")
 				}
 			case activity.ActivityView:
 				if v.Kind == "library.scanned" && v.Severity == "warn" {
-					s.ToAdmins(ctx, "A library folder could not be reached", v.Message, "/admin")
+					s.ToAdmins(ctx, "A library folder could not be reached", v.Message, "/admin/libraries")
 				}
 			}
 		}

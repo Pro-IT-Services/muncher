@@ -77,6 +77,52 @@ func testLibraries(t *testing.T, s db.Store) {
 	_, err = s.Libraries().Get(ctx(), l.ID)
 	wantErr(t, err, db.ErrNotFound)
 	wantErr(t, s.Libraries().Delete(ctx(), l.ID), db.ErrNotFound)
+
+	// Anime and documentary libraries (movies and shows together) are kinds
+	// like the others; an unknown kind is refused by the database.
+	for _, k := range []domain.LibraryKind{domain.LibraryAnime, domain.LibraryDocumentaries} {
+		m := newLibrary(t, s, k, "/media/"+string(k))
+		if got, err := s.Libraries().Get(ctx(), m.ID); err != nil || got.Kind != k {
+			t.Fatalf("%s library: %+v %v", k, got, err)
+		}
+	}
+
+	// A mixed library lists its movies and shows together, or one kind.
+	anime := newLibrary(t, s, domain.LibraryAnime, "/media/anime2")
+	viewer := newUser("mixed-viewer", domain.RoleOwner)
+	must(t, s.Users().Create(ctx(), viewer))
+	film := newItem(anime, domain.ItemMovie, "movie:your name:2016", "Your Name.", "", "")
+	must(t, s.Items().Insert(ctx(), film))
+	addFile(t, s, anime, film, "/media/anime2/Your Name.mkv", "yn")
+	series := newItem(anime, domain.ItemShow, "show:frieren", "Frieren", "", "")
+	must(t, s.Items().Insert(ctx(), series))
+	sea := newItem(anime, domain.ItemSeason, "season:frieren:1", "Season 1", series.ID, series.ID)
+	sea.IndexNumber = ip(1)
+	must(t, s.Items().Insert(ctx(), sea))
+	ep := newItem(anime, domain.ItemEpisode, "episode:frieren:1:1", "Episode 1", sea.ID, series.ID)
+	ep.IndexNumber, ep.ParentIndexNumber = ip(1), ip(1)
+	must(t, s.Items().Insert(ctx(), ep))
+	addFile(t, s, anime, ep, "/media/anime2/Frieren/01.mkv", "fr1")
+	must(t, s.Items().RefreshAvailability(ctx(), anime.ID))
+	for _, c := range []struct {
+		kind domain.ItemKind
+		want int
+	}{{"", 2}, {domain.ItemMovie, 1}, {domain.ItemShow, 1}} {
+		cards, err := s.Items().TopCardsOfKind(ctx(), viewer.ID, anime.ID, c.kind, db.SortTitle, "", 10, 0)
+		must(t, err)
+		n, err := s.Items().CountTopOfKind(ctx(), viewer.ID, anime.ID, c.kind, "")
+		must(t, err)
+		if len(cards) != c.want || n != int64(c.want) {
+			t.Fatalf("mixed library, kind %q: %d cards, count %d", c.kind, len(cards), n)
+		}
+		if c.kind == domain.ItemShow && cards[0].EpisodeCount != 1 {
+			t.Fatalf("show card without its episodes: %+v", cards[0])
+		}
+	}
+	bad := &domain.Library{ID: db.NewID(), Name: "Bad", Kind: "cartoons", CreatedAt: db.Now(), UpdatedAt: db.Now(), Paths: []string{"/media/bad"}}
+	if err := s.Libraries().Insert(ctx(), bad); err == nil {
+		t.Fatal("a library of an unknown kind was stored")
+	}
 }
 
 func testCatalogue(t *testing.T, s db.Store) {

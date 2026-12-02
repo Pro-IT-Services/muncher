@@ -5,10 +5,12 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"muncher/internal/auth"
 	"muncher/internal/config"
+	"muncher/internal/metadata"
 	"muncher/internal/setup"
 )
 
@@ -53,8 +55,10 @@ func setupRoutes(d SetupDeps) []route {
 	}
 
 	info := func(w http.ResponseWriter, r *http.Request) {
+		tmdb, fanart := metadata.BuiltIn()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"name": "Muncher", "version": d.Version, "mode": "setup", "setup": d.Wizard.Status(),
+			"builtInKeys": map[string]bool{"tmdb": tmdb, "fanart": fanart},
 		})
 	}
 
@@ -84,6 +88,9 @@ func setupRoutes(d SetupDeps) []route {
 		if !decodeJSON(w, r, &req) || !tokenOK(w, r, req.Token) {
 			return
 		}
+		if req.Metadata != nil && !checkMetadataChoice(w, r, d.Log, req.Metadata) {
+			return
+		}
 		err := d.Wizard.Complete(r.Context(), req)
 		var ve *setup.ValidationError
 		switch {
@@ -99,13 +106,40 @@ func setupRoutes(d SetupDeps) []route {
 		}
 	}
 
+	// checkMetadata lets the wizard's metadata step catch a wrong key at once.
+	checkMetadata := func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Token    string               `json:"token"`
+			Metadata setup.MetadataChoice `json:"metadata"`
+		}
+		if !decodeJSON(w, r, &req) || !tokenOK(w, r, req.Token) || !checkMetadataChoice(w, r, d.Log, &req.Metadata) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+
 	return []route{
 		{"GET", "/api/v1/system/info", http.HandlerFunc(info)},
+		{"POST", "/api/v1/setup/metadata/check", http.HandlerFunc(checkMetadata)},
 		{"GET", "/api/v1/openapi.yaml", http.HandlerFunc(serveSpec)},
 		{"POST", "/api/v1/setup/token", http.HandlerFunc(checkToken)},
 		{"POST", "/api/v1/setup/database/test", http.HandlerFunc(testDB)},
 		{"POST", "/api/v1/setup/complete", http.HandlerFunc(complete)},
 	}
+}
+
+// checkMetadataChoice tidies the wizard's metadata answers, checks the
+// language and country, and checks any own keys with their providers (as
+// the settings do). It answers the request itself when something is wrong.
+func checkMetadataChoice(w http.ResponseWriter, r *http.Request, log *slog.Logger, m *setup.MetadataChoice) bool {
+	m.Language, m.Country = strings.TrimSpace(m.Language), strings.ToUpper(strings.TrimSpace(m.Country))
+	m.TMDbKey, m.FanartKey, m.OMDbKey = strings.TrimSpace(m.TMDbKey), strings.TrimSpace(m.FanartKey), strings.TrimSpace(m.OMDbKey)
+	st := metadata.Settings{Language: m.Language, Country: m.Country, TMDbKey: m.TMDbKey, FanartKey: m.FanartKey, OMDbKey: m.OMDbKey}
+	if err := st.Validate(); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		return false
+	}
+	return checkProviderKeys(r.Context(), w, log, st, m.TMDbKey != "", m.OMDbKey != "", m.FanartKey != "")
 }
 
 func retryAfter(d time.Duration) string {

@@ -249,6 +249,12 @@ func (a *App) enterSetup(token string, store db.Store) {
 	a.store = store
 	a.mu.Unlock()
 	w := setup.New(token, a.paths.DataDir, a.boot, store, a.log, a.enterNormal)
+	w.SaveMetadata = func(ctx context.Context, s db.Store, m setup.MetadataChoice) error {
+		return metadata.SaveSettings(ctx, s, a.box, metadata.Settings{
+			Language: m.Language, Country: m.Country, UseBuiltIn: m.UseBuiltIn,
+			TMDbKey: m.TMDbKey, FanartKey: m.FanartKey, OMDbKey: m.OMDbKey,
+		}, metadata.Keep{})
+	}
 	a.setHandler(api.NewSetupHandler(api.SetupDeps{
 		Wizard: w, DataDir: a.paths.DataDir, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 	}))
@@ -343,7 +349,8 @@ func (a *App) enterNormal(store db.Store) {
 	}()
 
 	imageHost := metadata.NewTMDb("", "", "").ImageHost()
-	imageHosts := append(append([]string{imageHost}, metadata.FanartHosts()...), metadata.CoverArtHosts()...)
+	imageHosts := append(append(append([]string{imageHost}, metadata.FanartHosts()...), metadata.CoverArtHosts()...),
+		metadata.AniListHosts()...)
 	imgs := &images.Cache{Store: store, Dir: filepath.Join(a.paths.CacheDir, "images"),
 		Hosts: func() []string { return imageHosts }, FFmpeg: ffmpegPath}
 	// The manager: renames, exports and subtitles as journaled batches.

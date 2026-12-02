@@ -42,6 +42,7 @@ export type SystemInfo = {
   setup?: { needsDatabase: boolean; needsOwner: boolean };
   cast?: boolean; // casting to Chromecast is switched on
   castAddress?: string; // where a Chromecast reaches the server, if set
+  builtInKeys?: { tmdb: boolean; fanart: boolean }; // setup mode: this build has Muncher's own keys
 };
 
 export type User = {
@@ -101,7 +102,8 @@ export type BackupFile = { name: string; kind: string; size: number; createdAt: 
 export type Library = {
   id: string;
   name: string;
-  kind: "movie" | "show" | "music" | "book" | "photo";
+  kind: "movie" | "show" | "anime" | "documentary" | "music" | "book" | "photo";
+  animeTitles?: "english" | "romaji"; // anime libraries
   paths?: string[];
   lastScanAt?: string;
   counts: {
@@ -155,6 +157,22 @@ export type MetadataSettings = {
   omdbKeyFromEnv: boolean;
   hasFanartKey: boolean;
   fanartKeyFromEnv: boolean;
+  musicBrainz: boolean;
+  builtInTmdb: boolean; // this build has Muncher's own TMDb key
+  builtInFanart: boolean;
+  useBuiltIn: boolean; // built-in keys stand in where there is no own key
+  tmdbIsBuiltIn: boolean; // the key in use is Muncher's own
+  fanartIsBuiltIn: boolean;
+};
+
+/** The setup wizard's metadata answers. */
+export type MetadataChoice = {
+  language: string;
+  country: string;
+  useBuiltIn: boolean;
+  tmdbKey?: string;
+  fanartKey?: string;
+  omdbKey?: string;
 };
 
 export type MatchCandidate = {
@@ -172,6 +190,7 @@ export type ItemImage = {
   id: string;
   kind: string;
   source: "remote" | "local";
+  provider?: string; // tmdb, fanart, anilist, local …
   language?: string;
   width?: number;
   height?: number;

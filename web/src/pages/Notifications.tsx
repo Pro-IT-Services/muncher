@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BellIcon } from "@phosphor-icons/react";
 import { api } from "../api";
 import { useLiveEvent } from "../events";
 import { relative } from "../format";
@@ -55,7 +56,7 @@ export function NotificationBell() {
   return (
     <div className="bell" ref={ref}>
       <button className="nav-btn" onClick={toggle} aria-label={unread ? `Notifications, ${unread} new` : "Notifications"} aria-expanded={open}>
-        <span aria-hidden>🔔</span>
+        <BellIcon aria-hidden />
         {unread > 0 && <span className="bell-count">{unread > 9 ? "9+" : unread}</span>}
       </button>
       {open && (

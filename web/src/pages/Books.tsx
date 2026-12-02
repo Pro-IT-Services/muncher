@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, ArrowLeftIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, CircleNotchIcon, HeadphonesIcon, PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon, XIcon } from "@phosphor-icons/react";
 import { api, type Audiobook, type Card, type ItemDetail, type Library, type ReadInfo } from "../api";
 import { chapterAt, chapterStep, closeBook, playBook, seekBook, setRate, setSleep, skipBook, toggleBook, useBook } from "../audiobook";
 import { Alert } from "../components";
@@ -22,12 +23,12 @@ function BookCard({ card }: { card: Card }) {
         <Poster title={card.title} imageId={card.posterId} square={audio} />
         {audio && (
           <span className="badge-kind" title="Audiobook">
-            🎧
+            <HeadphonesIcon aria-hidden />
           </span>
         )}
         {card.played && (
           <span className="watched" title="Finished">
-            ✓
+            <CheckIcon aria-hidden />
           </span>
         )}
         {progress > 0 && (
@@ -299,7 +300,7 @@ export function BookItem({ item, isAdmin, reload }: { item: ItemDetail; isAdmin:
           <div className="actions">
             {audio ? (
               <button className="primary" disabled={!book?.parts.length} onClick={() => void listen()}>
-                ▶ {item.userData.positionMs > 0 && !item.userData.played ? `Resume at ${clock(item.userData.positionMs)}` : "Listen"}
+                <PlayIcon weight="fill" aria-hidden /> {item.userData.positionMs > 0 && !item.userData.played ? `Resume at ${clock(item.userData.positionMs)}` : "Listen"}
               </button>
             ) : (
               (item.versions ?? []).map((v) => {
@@ -450,7 +451,9 @@ export function Reader({ fileId }: { fileId: string }) {
     return (
       <div className="reader">
         <div className="reader-bar">
-          <button onClick={() => history.back()}>← Back</button>
+          <button onClick={() => history.back()}>
+            <ArrowLeftIcon aria-hidden /> Back
+          </button>
         </div>
         <Alert>{error}</Alert>
       </div>
@@ -462,7 +465,7 @@ export function Reader({ fileId }: { fileId: string }) {
     <div className={`reader reader-${theme}`}>
       <div className="reader-bar">
         <button onClick={() => history.back()} aria-label="Back">
-          ←
+          <ArrowLeftIcon aria-hidden />
         </button>
         <span className="reader-title" title={info.title}>
           {info.title}
@@ -486,13 +489,13 @@ export function Reader({ fileId }: { fileId: string }) {
         {info.format !== "pdf" && (
           <>
             <button onClick={() => go(at - 1)} disabled={at <= 0} aria-label="Previous">
-              ‹
+              <CaretLeftIcon aria-hidden />
             </button>
             <span className="muted small">
               {at + 1} / {count}
             </span>
             <button onClick={() => go(at + 1)} disabled={at >= count - 1} aria-label="Next">
-              ›
+              <CaretRightIcon aria-hidden />
             </button>
           </>
         )}
@@ -574,19 +577,21 @@ export function BookBar() {
       <div className="mb-center">
         <div className="mb-controls">
           <button className="icon-btn" aria-label="Previous chapter" title="Previous chapter" onClick={() => chapterStep(-1)}>
-            ⏮
+            <SkipBackIcon weight="fill" aria-hidden />
           </button>
           <button className="icon-btn" aria-label="Back 30 seconds" title="Back 30 seconds" onClick={() => skipBook(-30000)}>
-            ↺30
+            <ArrowCounterClockwiseIcon aria-hidden />
+            <span className="skip-num">30</span>
           </button>
           <button className="icon-btn big" aria-label={s.playing ? "Pause" : "Play"} onClick={toggleBook}>
-            {s.buffering && s.playing ? "…" : s.playing ? "❚❚" : "▶"}
+            {s.buffering && s.playing ? <CircleNotchIcon className="spin" aria-hidden /> : s.playing ? <PauseIcon weight="fill" aria-hidden /> : <PlayIcon weight="fill" aria-hidden />}
           </button>
           <button className="icon-btn" aria-label="Forward 30 seconds" title="Forward 30 seconds" onClick={() => skipBook(30000)}>
-            30↻
+            <span className="skip-num">30</span>
+            <ArrowClockwiseIcon aria-hidden />
           </button>
           <button className="icon-btn" aria-label="Next chapter" title="Next chapter" onClick={() => chapterStep(1)}>
-            ⏭
+            <SkipForwardIcon weight="fill" aria-hidden />
           </button>
         </div>
         <div className="mb-seek">
@@ -636,7 +641,7 @@ export function BookBar() {
           <option value="off">Off</option>
         </select>
         <button className="icon-btn" aria-label="Close the audiobook player" title="Close" onClick={closeBook}>
-          ✕
+          <XIcon aria-hidden />
         </button>
       </div>
     </div>

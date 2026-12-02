@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@phosphor-icons/react": "2.1.10",
     "hls.js": "1.7.4",
     "react": "19.3.1",
     "react-dom": "19.3.1"

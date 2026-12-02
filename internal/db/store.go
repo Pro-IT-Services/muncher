@@ -312,6 +312,10 @@ type ItemRepo interface {
 
 	TopCards(ctx context.Context, userID, libraryID, sort, genre string, limit, offset int) ([]*domain.ItemCard, error)
 	CountTop(ctx context.Context, userID, libraryID, genre string) (int64, error)
+	// TopCardsOfKind and CountTopOfKind narrow a mixed library (anime,
+	// documentaries) to movies or shows; an empty kind lists both.
+	TopCardsOfKind(ctx context.Context, userID, libraryID string, kind domain.ItemKind, sort, genre string, limit, offset int) ([]*domain.ItemCard, error)
+	CountTopOfKind(ctx context.Context, userID, libraryID string, kind domain.ItemKind, genre string) (int64, error)
 	ChildCards(ctx context.Context, userID, parentID string) ([]*domain.ItemCard, error)
 	ContinueWatching(ctx context.Context, userID string, limit int) ([]*domain.ItemCard, error)
 	RecentlyAdded(ctx context.Context, userID string, limit int) ([]*domain.ItemCard, error)

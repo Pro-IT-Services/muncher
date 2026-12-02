@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Library, type SystemInfo, type User } from "../api";
-import { Logo } from "../components";
 import { closeEvents, useLiveEvent } from "../events";
-import { Link, match, navigate, useLocation } from "../router";
+import { match, navigate, useLocation } from "../router";
 import { Home } from "./Home";
 import { LibraryPage } from "./Library";
 import { ItemPage } from "./Item";
 import { Player } from "./Player";
 import { AccountPage } from "./Account";
 import { AdminPage } from "./AdminPage";
-import { CollectionPage, PersonPage, SearchBox, SearchPage } from "./Browse";
+import { CollectionPage, PersonPage, SearchPage } from "./Browse";
 import { LinkPage } from "./Link";
-import { NotificationBell } from "./Notifications";
+import { AboutPage } from "./About";
+import { TopBar, type NavItem } from "./TopBar";
 import { ManagePage } from "./Manage";
 import { DiscoverHome, DiscoverTitlePage, useRequestLimits } from "./Discover";
 import { RequestsPage } from "./Requests";
@@ -44,8 +44,6 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   const showBook = !!book.book && (lastAudio === "book" || music.index < 0);
   const showMusic = music.index >= 0 && !showBook;
   const hasMusic = libraries.some((l) => l.kind === "music");
-  const hasBooks = libraries.some((l) => l.kind === "book");
-  const hasPhotos = libraries.some((l) => l.kind === "photo");
 
   const loadLibraries = useCallback(() => {
     api.get<Library[]>("/api/v1/libraries").then(setLibraries).catch(() => undefined);
@@ -93,7 +91,10 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   else if (match("/search", path)) page = <SearchPage query={params.get("q") ?? ""} />;
   else if (match("/account", path)) page = <AccountPage user={user} onChanged={props.onUserChanged} />;
   else if (match("/link", path)) page = <LinkPage />;
-  else if (match("/admin", path) && isAdmin) page = <AdminPage me={user} libraries={libraries} />;
+  else if (match("/about", path)) page = <AboutPage version={props.info.version} />;
+  else if (match("/admin", path) && isAdmin) page = <AdminPage me={user} libraries={libraries} section="overview" />;
+  else if ((m = match("/admin/:section", path)) && isAdmin)
+    page = <AdminPage key="server" me={user} libraries={libraries} section={m.section} />;
   else if (match("/discover", path))
     page = <DiscoverHome list={params.get("list") ?? "trending"} query={params.get("q") ?? ""} />;
   else if ((m = match("/discover/:type/:id", path)))
@@ -104,81 +105,24 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   else if ((m = match("/issues/:id", path))) page = <IssuePage key={m.id} id={m.id} isAdmin={isAdmin} />;
   else page = <Home libraries={libraries} isAdmin={isAdmin} />;
 
+  const nav: NavItem[] = [
+    { to: "/", label: "Home", active: path === "/" },
+    ...libraries.map((l) => ({ to: `/library/${l.id}`, label: l.name, active: path === `/library/${l.id}` })),
+  ];
+  if (hasMusic) nav.push({ to: "/playlists", label: "Playlists", active: path.startsWith("/playlist") });
+  if (discover) nav.push({ to: "/discover", label: "Discover", active: path.startsWith("/discover") });
+  if (requests) nav.push({ to: "/requests", label: "Requests", active: path === "/requests" });
+  if (isAdmin) nav.push({ to: "/issues", label: "Problems", active: path.startsWith("/issues") });
+  const account: NavItem[] = [{ to: "/account", label: "Account", active: path === "/account" }];
+  if (isAdmin) account.push({ to: "/admin", label: "Server", active: path === "/admin" || path.startsWith("/admin/") });
+  account.push({ to: "/about", label: "About Muncher", active: path === "/about" });
+
   return (
     <div className={showMusic || showBook ? "shell with-player" : "shell"}>
-      <header className="topbar">
-        <Link to="/" className="plain">
-          <Logo size={28} />
-        </Link>
-        <nav className="nav">
-          <Link to="/" className={path === "/" ? "active" : ""}>
-            Home
-          </Link>
-          {libraries.map((l) => (
-            <Link key={l.id} to={`/library/${l.id}`} className={path === `/library/${l.id}` ? "active" : ""}>
-              {l.name}
-            </Link>
-          ))}
-          {hasMusic && (
-            <Link to="/playlists" className={path.startsWith("/playlist") ? "active" : ""}>
-              Playlists
-            </Link>
-          )}
-          {discover && (
-            <Link to="/discover" className={path.startsWith("/discover") ? "active" : ""}>
-              Discover
-            </Link>
-          )}
-        </nav>
-        <span className="spacer" />
-        <SearchBox initial={path === "/search" ? (params.get("q") ?? "") : ""} />
-        {requests && (
-          <Link to="/requests" className={path === "/requests" ? "nav-btn active" : "nav-btn"}>
-            Requests
-          </Link>
-        )}
-        {isAdmin && (
-          <Link to="/issues" className={path.startsWith("/issues") ? "nav-btn active" : "nav-btn"}>
-            Problems
-          </Link>
-        )}
-        <NotificationBell />
-        {isAdmin && (
-          <Link to="/admin" className={path === "/admin" ? "nav-btn active" : "nav-btn"}>
-            Server
-          </Link>
-        )}
-        <Link to="/account" className={path === "/account" ? "nav-btn active" : "nav-btn"}>
-          {user.displayName || user.username}
-        </Link>
-        <button onClick={() => void signOut()}>Sign out</button>
-      </header>
+      <TopBar items={nav} account={account} userName={user.displayName || user.username} search={path === "/search" ? (params.get("q") ?? "") : ""} onSignOut={() => void signOut()} />
       <main className="content">{page}</main>
       {showMusic && <MusicBar />}
       {showBook && <BookBar />}
-      <footer className="muted footnote">
-        Muncher {props.info.version} · Metadata and artwork from{" "}
-        <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">
-          TMDb
-        </a>
-        . This product uses the TMDb API but is not endorsed or certified by TMDb.
-        {hasBooks && " Book details come from the books themselves."}
-        {hasPhotos && " Place names from GeoNames (geonames.org), CC BY 4.0."}
-        {hasMusic && (
-          <>
-            {" "}
-            Music data from{" "}
-            <a href="https://musicbrainz.org/" target="_blank" rel="noopener noreferrer">
-              MusicBrainz
-            </a>{" "}
-            and the{" "}
-            <a href="https://coverartarchive.org/" target="_blank" rel="noopener noreferrer">
-              Cover Art Archive
-            </a>
-            .
-          </>
-        )}
-      </footer>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"muncher/internal/buildinfo"
 	"muncher/internal/db"
 	"muncher/internal/secrets"
 )
@@ -20,6 +21,7 @@ const (
 	keyOMDb     = "metadata.omdb_key"   // encrypted
 	keyFanart   = "metadata.fanart_key" // encrypted
 	keyMBOff    = "metadata.musicbrainz_off"
+	keyOwnOnly  = "metadata.builtin_keys_off" // "1": the admin chose to use only their own keys
 )
 
 // Settings are the admin's metadata preferences.
@@ -38,7 +40,17 @@ type Settings struct {
 	// MusicBrainzOff stops music lookups on musicbrainz.org and the Cover
 	// Art Archive; music then uses file tags and local art only.
 	MusicBrainzOff bool
+	// UseBuiltIn lets Muncher's own keys (see buildinfo) stand in for a
+	// provider the admin has no key for. On unless the admin turned it off.
+	UseBuiltIn bool
+	// TMDbBuiltIn and FanartBuiltIn are true when the key in use is
+	// Muncher's own. Such a key is never stored.
+	TMDbBuiltIn   bool
+	FanartBuiltIn bool
 }
+
+// BuiltIn reports which providers this build has its own keys for.
+func BuiltIn() (tmdb, fanart bool) { return buildinfo.TMDbKey != "", buildinfo.FanartKey != "" }
 
 // Keep lists the stored keys a save leaves untouched.
 type Keep struct{ TMDb, OMDb, Fanart bool }
@@ -90,8 +102,10 @@ func setString(ctx context.Context, r db.Repos, key, v string) error {
 	return r.Settings().Set(ctx, key, string(b))
 }
 
-// LoadSettings reads the settings. MUNCHER_TMDB_KEY, MUNCHER_OMDB_KEY and
-// MUNCHER_FANART_KEY override stored keys.
+// LoadSettings reads the settings. For each provider the key is the first of:
+// MUNCHER_TMDB_KEY, MUNCHER_OMDB_KEY or MUNCHER_FANART_KEY on the server; the
+// admin's own stored key; Muncher's built-in key, unless the admin turned
+// built-in keys off.
 // A key that cannot be decrypted (database moved to another server) is
 // treated as missing.
 func LoadSettings(ctx context.Context, store db.Store, box *secrets.Box) (Settings, error) {
@@ -121,6 +135,19 @@ func LoadSettings(ctx context.Context, store db.Store, box *secrets.Box) (Settin
 	if s.FanartKey, s.FanartFromEnv, err = loadKey(ctx, store, box, keyFanart, "MUNCHER_FANART_KEY"); err != nil {
 		return s, err
 	}
+	ownOnly, err := getString(ctx, store, keyOwnOnly)
+	if err != nil {
+		return s, err
+	}
+	s.UseBuiltIn = ownOnly != "1"
+	if s.UseBuiltIn {
+		if s.TMDbKey == "" && buildinfo.TMDbKey != "" {
+			s.TMDbKey, s.TMDbBuiltIn = buildinfo.TMDbKey, true
+		}
+		if s.FanartKey == "" && buildinfo.FanartKey != "" {
+			s.FanartKey, s.FanartBuiltIn = buildinfo.FanartKey, true
+		}
+	}
 	return s, nil
 }
 
@@ -148,7 +175,9 @@ func SaveSettings(ctx context.Context, store db.Store, box *secrets.Box, s Setti
 		key, value string
 		keep       bool
 	}
-	keys := []entry{{keyTMDb, s.TMDbKey, keep.TMDb}, {keyOMDb, s.OMDbKey, keep.OMDb}, {keyFanart, s.FanartKey, keep.Fanart}}
+	// A built-in key is never stored as if it were the admin's.
+	keys := []entry{{keyTMDb, s.TMDbKey, keep.TMDb || s.TMDbBuiltIn}, {keyOMDb, s.OMDbKey, keep.OMDb},
+		{keyFanart, s.FanartKey, keep.Fanart || s.FanartBuiltIn}}
 	enc := make([]string, len(keys))
 	for i, k := range keys {
 		var err error
@@ -168,6 +197,13 @@ func SaveSettings(ctx context.Context, store db.Store, box *secrets.Box, s Setti
 			off = "1"
 		}
 		if err := setString(ctx, r, keyMBOff, off); err != nil {
+			return err
+		}
+		ownOnly := ""
+		if !s.UseBuiltIn {
+			ownOnly = "1"
+		}
+		if err := setString(ctx, r, keyOwnOnly, ownOnly); err != nil {
 			return err
 		}
 		for i, k := range keys {

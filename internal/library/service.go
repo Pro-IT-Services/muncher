@@ -191,7 +191,7 @@ func (s *Service) Create(ctx context.Context, name string, kind domain.LibraryKi
 		return nil, err
 	}
 	if !kind.Valid() {
-		return nil, invalid("the type must be movie or show")
+		return nil, invalid("the type must be movie, show, anime, documentary, music, book or photo")
 	}
 	clean, err := s.CleanPaths(ctx, "", paths)
 	if err != nil {

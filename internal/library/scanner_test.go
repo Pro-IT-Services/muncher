@@ -493,3 +493,42 @@ func TestContentHashSeesMovesNotEdits(t *testing.T) {
 	}
 	_ = time.Now
 }
+
+// Anime and documentary libraries hold films and series together: a file is
+// an episode when its name says so, and a film otherwise, even inside a
+// series' folder.
+func TestMixedLibraryScan(t *testing.T) {
+	e := newEnv(t, domain.LibraryAnime)
+	e.write("Naruto/Season 01/Naruto - S01E01.mkv", "n1")
+	e.write("Naruto/Season 01/Naruto - S01E02.mkv", "n2")
+	e.write("Naruto/Naruto the Movie (2004).mkv", "nm")
+	e.write("Frieren/[SubsPlease] Sousou no Frieren - 01 (1080p).mkv", "f1")
+	e.write("Frieren/[SubsPlease] Sousou no Frieren - 02 (1080p).mkv", "f2")
+	e.write("[SubsPlease] Dandadan - 03 (1080p) [ABCD1234].mkv", "d3")
+	e.write("Spirited Away (2001)/Spirited Away (2001).mkv", "sa")
+	e.write("[Group] Kimi no Na wa (2016) [1080p].mkv", "kn")
+
+	r := e.scan()
+	if r.Found != 8 || r.Added != 8 || len(r.Unparsed) != 0 {
+		t.Fatalf("scan: %+v", r)
+	}
+	kinds := map[string]domain.ItemKind{}
+	for _, c := range e.top() {
+		kinds[c.Title] = c.Kind
+	}
+	want := map[string]domain.ItemKind{
+		"Naruto": domain.ItemShow, "Naruto the Movie": domain.ItemMovie, "Frieren": domain.ItemShow,
+		"Dandadan": domain.ItemShow, "Spirited Away": domain.ItemMovie, "Kimi no Na wa": domain.ItemMovie,
+	}
+	if len(kinds) != len(want) {
+		t.Fatalf("top-level items: %v", kinds)
+	}
+	for title, k := range want {
+		if kinds[title] != k {
+			t.Errorf("%s: %s, want %s (all: %v)", title, kinds[title], k, kinds)
+		}
+	}
+	if c := e.byTitle("Frieren"); c.EpisodeCount != 2 {
+		t.Fatalf("frieren: %+v", c)
+	}
+}

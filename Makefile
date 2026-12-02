@@ -1,7 +1,9 @@
 # Muncher build tasks. Run from the repository root inside the dev WSL distro.
 
 VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS     := -s -w -X muncher/internal/buildinfo.Version=$(VERSION)
+# Muncher's own TMDb and fanart.tv keys go into release builds from the build
+# environment (a CI secret), never from the repository. Unset: no built-in keys.
+LDFLAGS     := -s -w -X muncher/internal/buildinfo.Version=$(VERSION)                -X muncher/internal/buildinfo.TMDbKey=$(MUNCHER_BUILD_TMDB_KEY)                -X muncher/internal/buildinfo.FanartKey=$(MUNCHER_BUILD_FANART_KEY)
 PG_TEST_DSN ?= $(or $(MUNCHER_TEST_PG_DSN),host=/var/run/postgresql dbname=postgres)
 DATA_DIR    ?= .data
 

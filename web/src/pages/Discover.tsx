@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type DiscoverCard, type DiscoverPage, type DiscoverTitle, type RequestLimits } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Backdrop, Field } from "../components";
 import { useLiveEvent } from "../events";
 import { Portrait, Poster } from "../media";
+import { count } from "../format";
 import { Link, navigate } from "../router";
 import { RequestRow, StatusBadge } from "./Requests";
 
@@ -326,7 +327,7 @@ function RequestDialog(props: { title: DiscoverTitle; limits: RequestLimits; onl
   }
 
   return (
-    <div className="modal-backdrop" onClick={props.onClose}>
+    <Backdrop onClose={props.onClose}>
       <form className="card modal" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={`Request ${t.title}`}>
         <h2>
           Request {t.title}
@@ -342,7 +343,7 @@ function RequestDialog(props: { title: DiscoverTitle; limits: RequestLimits; onl
                   checked={seasons.includes(s.number)}
                   onChange={(e) => setSeasons(e.target.checked ? [...seasons, s.number].sort((a, b) => a - b) : seasons.filter((n) => n !== s.number))}
                 />{" "}
-                {s.name || `Season ${s.number}`} <span className="muted small">({s.episodeCount} episodes)</span>
+                {s.name || `Season ${s.number}`} <span className="muted small">({count(s.episodeCount, "episode")})</span>
               </label>
             ))}
           </div>
@@ -369,6 +370,6 @@ function RequestDialog(props: { title: DiscoverTitle; limits: RequestLimits; onl
           </button>
         </div>
       </form>
-    </div>
+    </Backdrop>
   );
 }
