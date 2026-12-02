@@ -1,0 +1,17 @@
+FFmpeg in this folder
+=====================
+
+The ffmpeg and ffprobe programs in this folder are jellyfin-ffmpeg @VERSION@,
+a build of FFmpeg (https://ffmpeg.org) made for media servers by the
+Jellyfin project. Muncher runs them as separate programs to read, convert
+and stream your media.
+
+They are licensed under the GNU General Public License, version 3 or later;
+the licence is in COPYING.GPLv3 next to this file. Their source code is at
+
+  https://github.com/jellyfin/jellyfin-ffmpeg/tree/v@VERSION@
+
+FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
+
+To use another FFmpeg instead, set MUNCHER_FFMPEG and MUNCHER_FFPROBE to
+its programs, or remove this folder and install FFmpeg on the system.

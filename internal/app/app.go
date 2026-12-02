@@ -488,7 +488,8 @@ func pruneCache(ctx context.Context, c db.Cache, log *slog.Logger) {
 	}
 }
 
-// findFFmpeg locates ffmpeg: MUNCHER_FFMPEG, then next to ffprobe, then PATH.
+// findFFmpeg locates ffmpeg: MUNCHER_FFMPEG, then next to MUNCHER_FFPROBE,
+// then the copy shipped with Muncher (release downloads), then PATH.
 func findFFmpeg() (string, error) {
 	if p := os.Getenv("MUNCHER_FFMPEG"); p != "" {
 		if _, err := os.Stat(p); err != nil {
@@ -504,6 +505,9 @@ func findFFmpeg() (string, error) {
 		if p := filepath.Join(filepath.Dir(fp), name); fileExists(p) {
 			return p, nil
 		}
+	}
+	if p := probe.Bundled("ffmpeg"); p != "" {
+		return p, nil
 	}
 	return exec.LookPath("ffmpeg")
 }

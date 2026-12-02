@@ -20,7 +20,8 @@ import (
 // ErrNotFound is returned when no ffprobe binary is available.
 var ErrNotFound = errors.New("ffprobe not found; install FFmpeg or set MUNCHER_FFPROBE")
 
-// Find locates ffprobe: an explicit path, then MUNCHER_FFPROBE, then PATH.
+// Find locates ffprobe: an explicit path, then MUNCHER_FFPROBE, then the
+// copy shipped with Muncher (see Bundled), then PATH.
 func Find(explicit string) (string, error) {
 	for _, p := range []string{explicit, os.Getenv("MUNCHER_FFPROBE")} {
 		if p != "" {
@@ -29,6 +30,9 @@ func Find(explicit string) (string, error) {
 			}
 			return p, nil
 		}
+	}
+	if p := Bundled("ffprobe"); p != "" {
+		return p, nil
 	}
 	p, err := exec.LookPath("ffprobe")
 	if err != nil {

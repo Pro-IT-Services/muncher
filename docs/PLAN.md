@@ -168,6 +168,12 @@ Implementation notes (Phase 2):
   key. The setup wizard's Metadata step offers "Use Muncher's keys" or "Use my own keys" (checked
   with the providers there) plus language and country; Server, Metadata can switch built-in keys off.
   A built-in key is never stored. OMDb has no built-in key (1,000 requests a day per key).
+- Bundled FFmpeg (2026-12-02): release downloads (muncher-<platform>.tar.xz, .zip for Windows) carry
+  jellyfin-ffmpeg's portable ffmpeg and ffprobe in an ffmpeg folder next to Muncher, with the GPL
+  text and a notice saying where the source is. Muncher looks there after MUNCHER_FFMPEG and
+  MUNCHER_FFPROBE and before PATH; the Server page says which FFmpeg is in use. The version and the
+  SHA-256 of every archive are pinned in packaging/ffmpeg/ffmpeg.lock (scripts/package.sh refuses a
+  mismatch). The plain binaries stay in each release for systems with their own FFmpeg.
 - Anime and documentary libraries (2026-12-02): two more library kinds, chosen under TV shows when a
   library is added (Shows, Anime, Documentaries). Both are "mixed": a file is an episode when its
   name says so (S01E02, "Title - 05", "Title S2 - 05", a season folder) and a movie otherwise, so

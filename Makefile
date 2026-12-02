@@ -7,7 +7,7 @@ LDFLAGS     := -s -w -X muncher/internal/buildinfo.Version=$(VERSION)           
 PG_TEST_DSN ?= $(or $(MUNCHER_TEST_PG_DSN),host=/var/run/postgresql dbname=postgres)
 DATA_DIR    ?= .data
 
-.PHONY: all check build build-go web generate generate-check test vet vuln audit run dev-api dev-web cross clean
+.PHONY: all check build build-go web generate generate-check test vet vuln audit run dev-api dev-web cross package clean
 
 all: check build
 
@@ -65,6 +65,10 @@ cross:
 	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/muncher-windows-amd64.exe ./cmd/muncher
 	GOOS=darwin  GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/muncher-darwin-arm64 ./cmd/muncher
 
+## package: release downloads with jellyfin-ffmpeg bundled (dist/*.tar.xz, dist/*.zip; run make web and make cross first)
+package:
+	scripts/package.sh
+
 clean:
-	rm -rf bin web/dist
+	rm -rf bin dist web/dist
 	find internal/webui/dist -mindepth 1 ! -name .keep -delete

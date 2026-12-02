@@ -16,6 +16,7 @@ import (
 	"muncher/internal/playback/decision"
 	"muncher/internal/playback/hls"
 	"muncher/internal/playback/markers"
+	"muncher/internal/probe"
 	"muncher/internal/subtitle"
 )
 
@@ -371,7 +372,9 @@ func (s *server) playbackSettingsJSON(r *http.Request) (map[string]any, error) {
 		return nil, err
 	}
 	out := map[string]any{"settings": st, "current": s.Playback.Hardware(r.Context()).Backend,
-		"fingerprinting": markers.Available(r.Context(), s.Playback.FFmpeg)}
+		"fingerprinting": markers.Available(r.Context(), s.Playback.FFmpeg),
+		// The FFmpeg in use came with Muncher (release downloads) or from the system.
+		"ffmpegBundled": probe.IsBundled(s.Playback.FFmpeg)}
 	if d := s.Playback.Detection(); d != nil {
 		out["detection"] = d
 	}
