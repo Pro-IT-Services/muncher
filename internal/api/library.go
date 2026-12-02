@@ -662,6 +662,11 @@ func (s *server) subtitleVTT(w http.ResponseWriter, r *http.Request) {
 		s.libraryError(w, "get subtitle", err)
 		return
 	}
+	s.serveVTT(w, r, st)
+}
+
+// serveVTT sends a text subtitle (embedded or next to the video) as WebVTT.
+func (s *server) serveVTT(w http.ResponseWriter, r *http.Request, st *domain.Stream) {
 	if st.Kind != "subtitle" || !subtitle.IsText(st.Codec) {
 		writeError(w, http.StatusUnprocessableEntity, "not_text", "picture subtitles are burned into the video instead")
 		return

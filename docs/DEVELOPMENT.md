@@ -132,6 +132,14 @@ Subtitle downloads need an OpenSubtitles.com account and API consumer key, enter
 Subtitle downloads. `MUNCHER_OPENSUBTITLES_URL` points the client at a stand-in server (tests use
 one); leave it unset otherwise.
 
+### Trying apps made for Jellyfin
+
+`MUNCHER_JELLYFIN_LISTEN=:8096 ./bin/muncher …` starts the Jellyfin-compatible API without
+touching the setting (Server → Apps for Jellyfin does the same from the web). From WSL, apps on
+a phone need the port forwarded from Windows (`netsh interface portproxy`) or WSL's mirrored
+networking. `docs/jellyfin-apps.md` is the checklist for each app. Requests are logged as
+`jellyfin request` at debug level.
+
 ## Test media
 
 `scripts/make-test-media.sh` builds a ~100 MB library of short generated clips with realistic names

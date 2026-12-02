@@ -204,3 +204,41 @@ type UserItemData struct {
 	Favorite     bool
 	UpdatedAt    time.Time
 }
+
+// Item query sort orders (besides the browse sorts in db).
+const (
+	QuerySortTitle    = "title"
+	QuerySortAdded    = "added"
+	QuerySortYear     = "year"
+	QuerySortPremiere = "premiere"
+	QuerySortRating   = "rating"
+	QuerySortPlayed   = "played"
+	QuerySortRandom   = "random"
+	QuerySortIndex    = "index" // season, then episode number
+)
+
+// ItemQuery finds available items a user may see, for clients that browse
+// with many filters (the Jellyfin-compatible API).
+type ItemQuery struct {
+	UserID     string
+	LibraryIDs []string // within these libraries; empty: every library
+	// ParentID lists a show's seasons or a season's episodes; with
+	// Recursive, a show's episodes too.
+	ParentID  string
+	Recursive bool
+	TopLevel  bool // only movies and shows (a library's own items)
+	Kinds     []ItemKind
+	IDs       []string
+	Genre     string // folded name
+	PersonID  string
+	Favorite  *bool
+	Played    *bool
+	Resumable bool // started, not finished
+	Years     []int
+	// NameStartsWith matches the start of the sort title (folded, lower case).
+	NameStartsWith string
+	Sort           string
+	Desc           bool
+	Limit          int // 0: no limit
+	Offset         int
+}

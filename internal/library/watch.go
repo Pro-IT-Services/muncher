@@ -103,6 +103,24 @@ func SetPlayed(ctx context.Context, store db.Store, userID, itemID string, playe
 	})
 }
 
+// SetFavorite marks an item as a favourite of the user, or not.
+func SetFavorite(ctx context.Context, store db.Store, userID, itemID string, favorite bool) (*domain.UserItemData, error) {
+	if _, err := store.Items().Get(ctx, itemID); err != nil {
+		return nil, err
+	}
+	var out *domain.UserItemData
+	err := store.InTx(ctx, func(r db.Repos) error {
+		d, err := loadUserData(ctx, r, userID, itemID)
+		if err != nil {
+			return err
+		}
+		d.Favorite, d.UpdatedAt = favorite, db.Now()
+		out = d
+		return r.UserData().Upsert(ctx, d)
+	})
+	return out, err
+}
+
 func episodesUnder(ctx context.Context, store db.Store, userID string, it *domain.Item) ([]string, error) {
 	children, err := store.Items().ChildCards(ctx, userID, it.ID)
 	if err != nil {

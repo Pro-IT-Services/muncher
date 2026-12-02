@@ -339,6 +339,48 @@ Implementation notes (Phase 6):
   declines and issues. `fulfil_test.go` covers the adapters against the stand-ins (Sonarr 3 and
   4). Checked in the browser against the stand-ins. Verifying against real Radarr and Sonarr is
   the remaining step.
+- Fixed after Phase 6 (with Phase 7): a stored Radarr or Sonarr key is only ever sent to the
+  address it was entered for (testing or saving another address needs the key again), and
+  Discover and requests treat titles in libraries a person cannot see as not there for them, so
+  their existence is not revealed. Reporting a problem checks visibility in the service too.
+
+Implementation notes (Phase 7, first part: the Jellyfin-compatible API):
+
+- Agreed app list (2026-12-02): Findroid, Swiftfin, Infuse, Jellyfin for Android TV / Fire TV.
+  Muncher's web interface stays the web client; the official Jellyfin phone app and the webOS
+  and Tizen apps show Jellyfin's own web interface from the server and are not covered.
+  Chromecast, offline downloads and watch together follow as the next parts of Phase 7.
+- Written from the public description of Jellyfin's HTTP API (D3 stays open: no Jellyfin code),
+  answering as Jellyfin 10.10.7 for the calls these apps make. It runs on its own port (8096 by
+  default, off until an admin switches it on under Server → Apps for Jellyfin, or
+  `MUNCHER_JELLYFIN_LISTEN`), because the apps expect the API at the server's root. Paths are
+  case-insensitive and an `/emby` or `/jellyfin` prefix is ignored, as in Jellyfin. Apps on the
+  network can find it through Jellyfin's discovery on UDP 7359.
+- Sign-in uses Muncher's accounts, devices and tokens: the `Authorization: MediaBrowser …`
+  header (also `X-Emby-Authorization`, `X-Emby-Token`, `api_key`) names the app and device, so
+  apps appear in the user's devices and can be signed out from there. Quick Connect is Muncher's
+  TV sign-in code: approve it under Account → Link a TV or from another app.
+- Items are Muncher's items with Jellyfin's ids (the same UUIDs without dashes) and units (ticks
+  of 100 ns). Libraries are CollectionFolders. Browsing goes through one new store query
+  (`ItemRepo.Query`: library, parent, recursion, kinds, ids, genre, person, favourite, played,
+  resumable, years, name prefix, sort, paging) with the same access rules as everywhere,
+  conformance-tested on both databases. Search uses the existing full-text search. Artwork
+  follows Jellyfin's types (Primary, Backdrop, Logo, Thumb, Banner), borrowing the show's for
+  seasons and episodes, and is served without sign-in like Jellyfin's (ids are long and random).
+- Playback: PlaybackInfo turns the app's device profile into a Muncher profile and asks the same
+  decision as the web player. A file it can play is streamed as it is (ranges); otherwise the
+  answer has an HLS address, and the conversion starts when the app opens it, through the same
+  sessions, hardware encoding and limits as the web player. Playlists carry the token, as apps
+  fetch the parts without headers. Text subtitles are served as WebVTT; picture subtitles stay
+  in a file played as it is and are drawn into a converted one. Progress reports update watch
+  state with the web player's rules (watched at 90 %, no resume under 30 s) and the play history.
+- Not answered yet: WebSocket live updates and remote control, SyncPlay, trailers and extras,
+  music, live TV, downloads, metadata editing from apps; images are not resized.
+- Exit criterion so far: `internal/app/jellyfin_test.go` signs in, finds libraries, browses
+  movies and a show, loads artwork, plays a file directly with a subtitle, plays a converted HLS
+  stream (real FFmpeg), reports progress to the end, marks watched and favourite, signs in a TV
+  with Quick Connect and checks library access, with the calls these apps make. Trying the
+  apps themselves on devices is the remaining step: the checklist is `docs/jellyfin-apps.md`.
 
 ### 4.2 Dependency policy
 
@@ -677,7 +719,7 @@ Each phase ends with something usable and has exit criteria. A phase does not st
 | 4. Household | Roles, library access, parental limits, device management, device-code sign-in, play history and stats, notifications, scheduled backups | Multi-user household scenario passes end to end. **Status 2026-12-02: done.** The scenario test passes on SQLite and PostgreSQL, the access rules have their own conformance test, and the pages were checked in the browser |
 | 5. Manager | Rename and organise with preview and undo, bulk edit, NFO and artwork export, reports, subtitle download | Rename of a test library applies, survives a crash mid-way, and undoes cleanly. **Status 2026-12-02: done.** Covered by a real crash-and-resume test, a scanned-library rename and undo, and an API test on both databases; checked in the browser. OMDb, fanart.tv and provider caching moved on to Phase 6 (see notes) |
 | 6. Requests | Discover, workflow, quotas, Radarr/Sonarr/webhook adapters, automatic availability, issues; OMDb and fanart.tv providers, provider response caching (from Phase 5) | Request to available loop verified against real Radarr and Sonarr instances. **Status 2026-12-02: built**; the loop passes end to end against stand-ins and in the browser; the run against real Radarr and Sonarr is still to do (see notes) |
-| 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play |
+| 7. Client reach | Jellyfin-compatible API (D1), Chromecast, offline downloads, watch together | Agreed list of third-party apps can sign in, browse and play. **Status 2026-12-02: Jellyfin-compatible API built** for Findroid, Swiftfin, Infuse and Jellyfin for Android TV (agreed list); scripted end to end in tests, to be tried on devices with `docs/jellyfin-apps.md`. Chromecast, offline downloads and watch together not started |
 | 8. More media | Music, then Live TV and DVR, photos, books, DLNA, plugin/extension mechanism | Planned separately when Phase 6 is done |
 
 ## 11. Risks
