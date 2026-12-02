@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,11 @@ type Device struct {
 	// Index is the CUDA device number (NVIDIA, in PCI order) or the
 	// Windows display adapter number.
 	Index int `json:"index"`
+	// PCIDevice is the PCI device id ("2204"), which finds the device among
+	// Vulkan's; Vulkan is its Vulkan device number for FFmpeg ("" when it has
+	// none), used to tone map HDR with libplacebo.
+	PCIDevice string `json:"pciDevice,omitempty"`
+	Vulkan    string `json:"vulkan,omitempty"`
 	// Backends are the ways to convert video on it, preferred first.
 	Backends []Backend `json:"backends"`
 }
@@ -103,7 +109,7 @@ func (s System) Linux(ctx context.Context) []Device {
 			continue // NVIDIA cards are found below; VA-API on them is not supported
 		}
 		devID := strings.TrimPrefix(s.read(base+"/device"), "0x")
-		d := Device{ID: "dri:" + node, Vendor: vendor, Node: "/dev/dri/" + node}
+		d := Device{ID: "dri:" + node, Vendor: vendor, Node: "/dev/dri/" + node, PCIDevice: strings.ToLower(devID)}
 		switch vendor {
 		case "intel":
 			d.BuiltIn = !intelDiscrete(devID)
@@ -117,7 +123,33 @@ func (s System) Linux(ctx context.Context) []Device {
 		d.Name = s.pciName(vendor, devID)
 		out = append(out, d)
 	}
-	return append(out, s.nvidia(ctx)...)
+	out = append(out, s.nvidia(ctx)...)
+	if d, ok := s.v4l2(); ok {
+		out = append(out, d)
+	}
+	return out
+}
+
+// v4l2 finds the memory-to-memory video codecs of ARM boards (Raspberry Pi
+// and the like), which FFmpeg reaches through V4L2; they count as one device.
+func (s System) v4l2() (Device, bool) {
+	names, _ := filepath.Glob(s.path("/sys/class/video4linux/video*/name"))
+	sort.Strings(names)
+	var codecs []string
+	for _, n := range names {
+		name := s.read(strings.TrimPrefix(n, s.Root))
+		low := strings.ToLower(name)
+		codec := strings.Contains(low, "codec") || strings.Contains(low, "m2m") || strings.Contains(low, "encoder") ||
+			strings.Contains(low, "decoder") || strings.HasSuffix(low, "-enc") || strings.HasSuffix(low, "-dec")
+		if codec && !slices.Contains(codecs, name) {
+			codecs = append(codecs, name)
+		}
+	}
+	if len(codecs) == 0 {
+		return Device{}, false
+	}
+	return Device{ID: "v4l2", Name: "V4L2 video codec (" + strings.Join(codecs, ", ") + ")", Vendor: "other", BuiltIn: true,
+		Backends: []Backend{V4L2}}, true
 }
 
 // intelDiscrete: Intel Arc and Data Center cards (Alchemist, Battlemage).
@@ -168,14 +200,19 @@ func (s System) pciName(vendor, dev string) string {
 // nvidia lists NVIDIA cards in PCI order, which is the CUDA order FFmpeg
 // sees with CUDA_DEVICE_ORDER=PCI_BUS_ID (set for every FFmpeg it runs).
 func (s System) nvidia(ctx context.Context) []Device {
-	type card struct{ bus, name string }
+	type card struct{ bus, name, dev string }
 	var cards []card
 	if s.Run != nil {
-		if out, err := s.Run(ctx, "nvidia-smi", "--query-gpu=pci.bus_id,name", "--format=csv,noheader"); err == nil {
+		if out, err := s.Run(ctx, "nvidia-smi", "--query-gpu=pci.bus_id,pci.device_id,name", "--format=csv,noheader"); err == nil {
 			for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-				bus, name, ok := strings.Cut(line, ",")
-				if ok {
-					cards = append(cards, card{normalizeBus(bus), strings.TrimSpace(name)})
+				f := strings.SplitN(line, ",", 3)
+				if len(f) == 3 {
+					// pci.device_id is "0x220410DE": the device, then the vendor.
+					dev := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(f[1]), "0x"))
+					if len(dev) == 8 {
+						dev = dev[:4]
+					}
+					cards = append(cards, card{normalizeBus(f[0]), strings.TrimSpace(f[2]), dev})
 				}
 			}
 		}
@@ -189,7 +226,7 @@ func (s System) nvidia(ctx context.Context) []Device {
 					name = strings.TrimSpace(v)
 				}
 			}
-			cards = append(cards, card{normalizeBus(filepath.Base(d)), name})
+			cards = append(cards, card{normalizeBus(filepath.Base(d)), name, ""})
 		}
 	}
 	sort.Slice(cards, func(i, j int) bool { return cards[i].bus < cards[j].bus })
@@ -198,7 +235,7 @@ func (s System) nvidia(ctx context.Context) []Device {
 		if !strings.HasPrefix(c.name, "NVIDIA") {
 			c.name = "NVIDIA " + c.name
 		}
-		out = append(out, Device{ID: "nvidia:" + c.bus, Name: c.name, Vendor: "nvidia", Index: i, Backends: []Backend{NVENC}})
+		out = append(out, Device{ID: "nvidia:" + c.bus, Name: c.name, Vendor: "nvidia", Index: i, PCIDevice: c.dev, Backends: []Backend{NVENC}})
 	}
 	return out
 }
@@ -256,7 +293,7 @@ func parseAdapter(log string, i int) (Device, bool) {
 	}
 	vendor := vendorName(m[1])
 	name := strings.TrimSpace(m[3])
-	d := Device{ID: "adapter:" + strconv.Itoa(i), Name: name, Vendor: vendor, Index: i}
+	d := Device{ID: "adapter:" + strconv.Itoa(i), Name: name, Vendor: vendor, Index: i, PCIDevice: strings.ToLower(m[2])}
 	switch vendor {
 	case "intel":
 		d.BuiltIn = !intelDiscrete(strings.ToLower(m[2])) && !strings.Contains(name, "Arc(TM) A") && !strings.Contains(name, "Arc(TM) B")

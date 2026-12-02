@@ -386,6 +386,89 @@ build_libva() {
 	sed -i.bak -e "s|^Libs:.*|& -ldl|" "$PREFIX/lib/pkgconfig/libva.pc"
 }
 
+# Windows has no iconv of its own (FFmpeg's subtitle charsets, zvbi).
+build_libiconv() {
+	autotools libiconv --disable-nls
+}
+
+# Only the headers: FFmpeg loads the system's Vulkan loader when it runs.
+build_vulkan_headers() {
+	cmake_build vulkan-headers . -DVULKAN_HEADERS_ENABLE_MODULE=OFF -DVULKAN_HEADERS_ENABLE_TESTS=OFF
+	printf 'prefix=%s\nincludedir=${prefix}/include\nName: vulkan\nDescription: Vulkan headers (the loader is loaded at run time)\nVersion: %s\nCflags: -I${includedir}\n' \
+		"$PREFIX" "$(version vulkan-headers)" >"$PREFIX/lib/pkgconfig/vulkan.pc"
+}
+
+# The shader compiler libplacebo builds its GPU programs with.
+build_glslang() {
+	cmake_build glslang . -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF -DENABLE_GLSLANG_BINARIES=OFF -DBUILD_EXTERNAL=OFF \
+		-DALLOW_EXTERNAL_SPIRV_TOOLS=OFF -DENABLE_SPVREMAPPER=OFF
+}
+
+# GPU tone mapping (HDR and Dolby Vision to SDR), scaling and subtitles on Vulkan.
+build_libplacebo() {
+	# glslang's static libraries are found through the vulkan-sdk folder (the
+	# prefix); one lookup of libplacebo forgets that folder.
+	sed -i.bak "s|cxx.find_library('glslang', required: required, static: static)|cxx.find_library('glslang', required: required, static: static, dirs: vulkan_lib_dirs)|" 		"$SRC/libplacebo/src/glsl/meson.build"
+	meson_build libplacebo -Dprefer_static=true -Dvulkan-sdk="$PREFIX" -Dvulkan=enabled -Dvk-proc-addr=disabled \
+		-Dvulkan-registry="$PREFIX/share/vulkan/registry/vk.xml" \
+		-Dglslang=enabled -Dshaderc=disabled -Dopengl=disabled -Dd3d11=disabled -Dlcms=disabled \
+		-Ddovi=enabled -Dlibdovi=disabled -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false \
+		-Dunwind=disabled -Dxxhash=disabled
+	local cxx=-lstdc++
+	[ "$OS" = darwin ] && cxx=-lc++
+	# Its static library needs glslang and the C++ runtime after it.
+	local gl
+	gl=$(cd "$PREFIX/lib" && ls libglslang*.a libSPIRV*.a libGenericCodeGen.a libMachineIndependent.a libOSDependent.a 2>/dev/null |
+		sed -e 's/^lib/-l/' -e 's/\.a$//' | tr '\n' ' ')
+	sed -i.bak -e "s|^Libs.private:.*|& $gl $cxx|" "$PREFIX/lib/pkgconfig/libplacebo.pc"
+	# Meson writes static libraries as file paths, which FFmpeg's configure
+	# puts before the objects that need them: -l options instead.
+	sed -i.bak -E '/^Libs/ s#(/[^ ]*/)?lib([A-Za-z0-9_+-]+)\.a#-l\2#g' "$PREFIX/lib/pkgconfig/libplacebo.pc"
+	grep -q '^Libs.private' "$PREFIX/lib/pkgconfig/libplacebo.pc" || echo "Libs.private: $gl $cxx" >>"$PREFIX/lib/pkgconfig/libplacebo.pc"
+}
+
+# TLS for HTTPS and SRT streams.
+build_mbedtls() {
+	cmake_build mbedtls . -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF -DUSE_SHARED_MBEDTLS_LIBRARY=OFF \
+		-DUSE_STATIC_MBEDTLS_LIBRARY=ON -DMBEDTLS_FATAL_WARNINGS=OFF
+	if [ "$OS" = windows ]; then
+		for pc in mbedcrypto mbedtls; do
+			[ -f "$PREFIX/lib/pkgconfig/$pc.pc" ] && sed -i.bak -e "s|^Libs:.*|& -lbcrypt -lws2_32|" "$PREFIX/lib/pkgconfig/$pc.pc"
+		done
+	fi
+}
+
+# SRT, the low-latency streaming protocol (IPTV sources).
+build_srt() {
+	cmake_build srt . -DENABLE_APPS=OFF -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_UNITTESTS=OFF -DENABLE_CXX_DEPS=OFF \
+		-DUSE_ENCLIB=mbedtls -DSSL_INCLUDE_DIRS="$PREFIX/include" \
+		-DSSL_LIBRARIES="$PREFIX/lib/libmbedtls.a;$PREFIX/lib/libmbedx509.a;$PREFIX/lib/libmbedcrypto.a"
+	local cxx=-lstdc++
+	[ "$OS" = darwin ] && cxx=-lc++
+	sed -i.bak -e "s|^Libs:.*|& -lmbedtls -lmbedx509 -lmbedcrypto $cxx $( [ "$OS" = windows ] && echo -lws2_32 -lbcrypt)|" "$PREFIX/lib/pkgconfig/srt.pc"
+	# Its libraries as -l options (file paths land before the objects needing them).
+	sed -i.bak -E '/^Libs/ s#(/[^ ]*/)?lib([A-Za-z0-9_+-]+)\.a#-l\2#g' "$PREFIX/lib/pkgconfig/srt.pc"
+}
+
+# Teletext subtitles of TV recordings and streams.
+build_zvbi() {
+	cd "$SRC/zvbi"
+	[ -x configure ] || ./autogen.sh
+	local more=()
+	[ "$OS" = windows ] && more=(--with-libiconv-prefix="$PREFIX")
+	autotools zvbi --disable-nls --without-x --without-doxygen --disable-proxy --disable-dvb --disable-v4l --disable-bktr \
+		--disable-examples --disable-tests "${more[@]}"
+}
+
+# Blu-ray folders and ISO images (its own copy of libudfread reads the ISO).
+build_libbluray() {
+	meson_build libbluray -Dbdj_jar=disabled -Dembed_udfread=true -Dfontconfig=disabled -Dfreetype=disabled -Dlibxml2=disabled \
+		-Denable_tools=false -Denable_devtools=false -Denable_examples=false -Denable_docs=false
+	# libbluray loads libaacs/libbdplus (if present) with dlopen.
+	[ "$OS" = linux ] && sed -i.bak -e "s|^Libs:.*|& -ldl|" "$PREFIX/lib/pkgconfig/libbluray.pc"
+	true
+}
+
 # ── FFmpeg ──────────────────────────────────────────────────────────────
 build_ffmpeg() {
 	local b=$SRC/ffmpeg/_build
@@ -395,12 +478,13 @@ build_ffmpeg() {
 	local args=(
 		--prefix="$PREFIX"
 		--pkg-config=pkg-config --pkg-config-flags=--static
-		--enable-gpl --disable-doc --disable-ffplay --disable-debug --disable-autodetect
+		--enable-gpl --enable-version3 --disable-doc --disable-ffplay --disable-debug --disable-autodetect
 		--enable-static --disable-shared
 		--enable-zlib --enable-libx264 --enable-libx265 --enable-libsvtav1 --enable-libdav1d
 		--enable-libopus --enable-libmp3lame --enable-libzimg
 		--enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libass
 		--enable-chromaprint
+		--enable-iconv --enable-mbedtls --enable-libsrt --enable-libzvbi --enable-libbluray
 		--extra-cflags="-I$PREFIX/include" --extra-ldflags="-L$PREFIX/lib"
 	)
 	case $TARGET in
@@ -408,6 +492,7 @@ build_ffmpeg() {
 		args+=(--enable-pthreads --enable-libfontconfig
 			--enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-cuda-llvm
 			--enable-libvpl --enable-vaapi --enable-libdrm
+			--enable-vulkan --enable-libplacebo --enable-v4l2-m2m
 			--extra-ldflags="-static-libgcc -static-libstdc++" --extra-libs="-lpthread -lm -ldl")
 		[ -n "$CROSS" ] && args+=(--enable-cross-compile --arch=aarch64 --target-os=linux --cross-prefix="$CROSS")
 		;;
@@ -416,6 +501,7 @@ build_ffmpeg() {
 			--enable-w32threads --enable-d3d11va --enable-dxva2 --enable-mediafoundation
 			--enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-cuda-llvm
 			--enable-libvpl --enable-amf
+			--enable-vulkan --enable-libplacebo
 			--extra-ldflags="-static -static-libgcc -static-libstdc++" --extra-libs="-lpthread -lm")
 		;;
 	darwin-arm64)
@@ -431,10 +517,11 @@ build_ffmpeg() {
 # ── run ─────────────────────────────────────────────────────────────────
 LIBS=(zlib x264 x265 svt-av1 dav1d opus lame zimg freetype fribidi harfbuzz)
 case $OS in
-linux) LIBS+=(expat fontconfig libass chromaprint nv-codec-headers libvpl libdrm libva) ;;
-windows) LIBS+=(libass chromaprint nv-codec-headers amf-headers libvpl) ;;
+linux) LIBS+=(expat fontconfig libass chromaprint nv-codec-headers libvpl libdrm libva vulkan-headers glslang libplacebo) ;;
+windows) LIBS+=(libiconv libass chromaprint nv-codec-headers amf-headers libvpl vulkan-headers glslang libplacebo) ;;
 darwin) LIBS+=(libass chromaprint) ;;
 esac
+LIBS+=(mbedtls srt zvbi libbluray)
 for l in "${LIBS[@]}"; do step "$l"; done
 step ffmpeg
 
@@ -449,7 +536,7 @@ for p in ffmpeg ffprobe; do
 	cp "$PREFIX/bin/$p$exe" "$stage/"
 	$STRIP "$stage/$p$exe" 2>/dev/null || true
 done
-cp "$SRC/ffmpeg/COPYING.GPLv2" "$stage/LICENSE.txt"
+cp "$SRC/ffmpeg/COPYING.GPLv3" "$stage/LICENSE.txt"
 {
 	echo "FFmpeg $(version ffmpeg) for Muncher ($TARGET)"
 	echo
@@ -458,7 +545,7 @@ cp "$SRC/ffmpeg/COPYING.GPLv2" "$stage/LICENSE.txt"
 	echo
 	for l in "${LIBS[@]}"; do printf '  %-18s %s\n' "$l" "$(version "$l")"; done
 	echo
-	echo "FFmpeg is licensed under the GNU General Public License version 2 or later"
+	echo "FFmpeg is licensed under the GNU General Public License version 3 or later"
 	echo "(LICENSE.txt), as built here. The complete sources of everything in this"
 	echo "build, with the script that builds it, are published next to it as"
 	echo "muncher-ffmpeg-sources.tar on the same release page."

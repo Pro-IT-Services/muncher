@@ -25,6 +25,7 @@ import (
 
 	"muncher/internal/db"
 	"muncher/internal/domain"
+	"muncher/internal/probe"
 )
 
 // ── chapters ─────────────────────────────────────────────────────────────
@@ -97,7 +98,7 @@ func Fingerprint(ctx context.Context, ffmpeg, file string, seconds int, fromEnd 
 	} else {
 		args = append(args, "-t", strconv.Itoa(seconds))
 	}
-	args = append(args, "-i", file, "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-f", "chromaprint", "-fp_format", "raw", "-")
+	args = append(args, "-i", probe.Input(file), "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-f", "chromaprint", "-fp_format", "raw", "-")
 	out, err := exec.CommandContext(ctx, ffmpeg, args...).Output()
 	if err != nil {
 		var ee *exec.ExitError

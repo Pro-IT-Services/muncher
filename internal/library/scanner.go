@@ -75,6 +75,7 @@ type found struct {
 	size  int64
 	mtime time.Time
 	subs  []extSub // external subtitle files next to it
+	disc  bool     // a Blu-ray folder (path is the folder)
 }
 
 // extSub is a subtitle file and what its name says relative to the video's.
@@ -333,6 +334,18 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 			if p != root && (((audio || photo) && naming.SystemDir(name)) || (!audio && !photo && naming.IgnoredDir(name))) {
 				return filepath.SkipDir
 			}
+			// A copied Blu-ray disc is one title; its streams are not
+			// separate files. Its rel gets an extension of its own, so a
+			// dotted folder name ("Film.2009.BluRay") keeps its last part.
+			if p != root && !audio && !photo && probe.IsDiscFolder(p) {
+				rel, err := filepath.Rel(root, p)
+				if err != nil {
+					return filepath.SkipDir
+				}
+				size, mtime, _ := probe.DiscFolder(p)
+				out = append(out, found{path: p, rel: filepath.ToSlash(rel) + ".bdmv", size: size, mtime: mtime, disc: true})
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !d.Type().IsRegular() {
@@ -367,7 +380,7 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 			out = append(out, found{path: p, rel: filepath.ToSlash(rel), size: info.Size(), mtime: info.ModTime()})
 		case naming.IsSubtitle(name):
 			subsByDir[filepath.Dir(p)] = append(subsByDir[filepath.Dir(p)], name)
-		case naming.IsVideo(name) && !strings.HasPrefix(name, "."):
+		case (naming.IsVideo(name) || probe.IsDiscImage(name)) && !strings.HasPrefix(name, "."):
 			info, err := d.Info()
 			if err != nil {
 				return nil
@@ -389,6 +402,9 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 	for i := range out {
 		dir := filepath.Dir(out[i].path)
 		stem := strings.TrimSuffix(filepath.Base(out[i].path), filepath.Ext(out[i].path))
+		if out[i].disc {
+			stem = filepath.Base(out[i].path) // a folder: its whole name
+		}
 		for _, sub := range subsByDir[dir] {
 			if info, ok := naming.MatchSubtitle(stem, sub); ok {
 				out[i].subs = append(out[i].subs, extSub{path: filepath.Join(dir, sub), info: info})

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { CircleNotchIcon, ClockIcon, DotsThreeIcon, HeartIcon, PauseIcon, PlayIcon, QueueIcon, RepeatIcon, RepeatOnceIcon, ShuffleIcon, SkipBackIcon, SkipForwardIcon, XIcon } from "@phosphor-icons/react";
 import { api, imageUrl, type Card, type ItemDetail, type Library, type Playlist, type Track } from "../api";
-import { Alert, Backdrop } from "../components";
+import { Alert, Backdrop, ask } from "../components";
 import { useLiveEvent } from "../events";
 import { clock, duration, Poster } from "../media";
 import { count } from "../format";
@@ -149,6 +149,7 @@ export function TrackTable({ tracks, album = false, onChange, onRemove, onMove }
                     className="icon-btn play-num"
                     aria-label={isCurrent && music.playing ? t("Pause {title}", { title: track.title }) : t("Play {title}", { title: track.title })}
                     disabled={!track.fileId}
+                    title={track.fileId ? undefined : t("The file of this song is missing.")}
                     onClick={() => (isCurrent ? toggle() : playTracks(tracks, i))}
                   >
                     <span className="n">{album ? (track.number ?? i + 1) : i + 1}</span>
@@ -281,8 +282,8 @@ export function AddToPlaylistDialog({ itemIds, onClose }: { itemIds: string[]; o
           </ul>
         )}
         <form className="inline-form" onSubmit={create}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("New playlist")} aria-label={t("New playlist name")} maxLength={200} />
-          <button className="primary" disabled={!name.trim()}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("New playlist")} aria-label={t("New playlist name")} maxLength={200} required pattern=".*\S.*" title={t("Enter a name.")} />
+          <button className="primary">
             {t("Make playlist")}
           </button>
           <button type="button" onClick={onClose}>
@@ -596,8 +597,8 @@ export function PlaylistsPage() {
         <h1>{t("Playlists")}</h1>
         <span className="spacer" />
         <form className="inline-form" onSubmit={create}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("New playlist")} aria-label={t("New playlist name")} maxLength={200} />
-          <button className="primary" disabled={!name.trim()}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("New playlist")} aria-label={t("New playlist name")} maxLength={200} required pattern=".*\S.*" title={t("Enter a name.")} />
+          <button className="primary">
             {t("Make playlist")}
           </button>
         </form>
@@ -659,7 +660,7 @@ export function PlaylistPage({ id }: { id: string }) {
     void act(() => api.put<Playlist>(`/api/v1/playlists/${id}/order`, { entryIds: ids }));
   }
   async function remove() {
-    if (!confirm(t("Delete the playlist {name}? The songs stay in the library.", { name: p!.name }))) return;
+    if (!(await ask(t("Delete the playlist {name}? The songs stay in the library.", { name: p!.name })))) return;
     try {
       await api.del(`/api/v1/playlists/${id}`);
       navigate("/playlists", true);
@@ -682,8 +683,8 @@ export function PlaylistPage({ id }: { id: string }) {
                 void act(() => api.patch<Playlist>(`/api/v1/playlists/${id}`, { name })).then(() => setRenaming(false));
               }}
             >
-              <input value={name} onChange={(e) => setName(e.target.value)} aria-label={t("Playlist name")} maxLength={200} autoFocus />
-              <button className="primary" disabled={!name.trim()}>
+              <input value={name} onChange={(e) => setName(e.target.value)} aria-label={t("Playlist name")} maxLength={200} autoFocus required pattern=".*\S.*" title={t("Enter a name.")} />
+              <button className="primary">
                 {t("Save")}
               </button>
               <button type="button" onClick={() => setRenaming(false)}>

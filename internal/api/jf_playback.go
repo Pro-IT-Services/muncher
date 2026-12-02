@@ -22,6 +22,7 @@ import (
 	"muncher/internal/playback"
 	"muncher/internal/playback/decision"
 	"muncher/internal/playback/hls"
+	"muncher/internal/probe"
 	"muncher/internal/subtitle"
 )
 
@@ -556,6 +557,9 @@ func (s *jfServer) jfPlaybackInfo(w http.ResponseWriter, r *http.Request) {
 		if !src.SupportsTranscoding && !direct {
 			direct = allowDirect // nothing else to offer
 		}
+		if src.file.Container == probe.DiscContainer {
+			direct = false // a Blu-ray disc is only played converted
+		}
 		src.SupportsDirectPlay, src.SupportsDirectStream = direct, direct
 		if direct {
 			src.DirectStreamURL = streamURL(it.ID, src.ID, token)
@@ -635,7 +639,7 @@ func (s *jfServer) jfStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer fh.Close()
 	st, err := fh.Stat()
-	if err != nil {
+	if err != nil || !st.Mode().IsRegular() { // a Blu-ray folder is only played converted
 		jfError(w, http.StatusNotFound, "Not found")
 		return
 	}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type MediaRequest, type Target } from "../api";
-import { Alert, Backdrop, Field } from "../components";
+import { Alert, Backdrop, Field, ask } from "../components";
 import { useLiveEvent } from "../events";
 import { relative, when } from "../format";
 import { N_, t } from "../i18n";
@@ -96,7 +96,7 @@ export function RequestRow({ r, isAdmin, onChanged, compact = false }: { r: Medi
   const [busy, setBusy] = useState(false);
 
   async function act(path: string, body?: unknown, confirmText?: string) {
-    if (confirmText && !confirm(confirmText)) return;
+    if (confirmText && !(await ask(confirmText))) return;
     setBusy(true);
     setError("");
     try {
@@ -122,11 +122,11 @@ export function RequestRow({ r, isAdmin, onChanged, compact = false }: { r: Medi
 
   async function remove(own: boolean) {
     if (
-      !confirm(
+      !(await ask(
         own
           ? t("Withdraw your request for {title}?", { title: r.title })
           : t("Remove the request for {title}? This cannot be undone.", { title: r.title }),
-      )
+      ))
     )
       return;
     try {

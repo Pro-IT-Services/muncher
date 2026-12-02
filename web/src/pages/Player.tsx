@@ -25,7 +25,7 @@ type Started = {
   hls: boolean;
   durationMs: number;
   video?: { width: number; height: number; bitrate: number; toneMap: boolean };
-  subtitle?: { id: string; mode: "vtt" | "embedded" | "burn"; url?: string };
+  subtitle?: { id: string; mode: "vtt" | "embedded" | "burn"; url?: string; assUrl?: string; fontsUrl?: string };
   markers: Marker[];
   trickplay?: Trickplay;
 };
@@ -463,6 +463,43 @@ export function Player({ itemId }: { itemId: string }) {
     else setQuality(Number(value));
   }
 
+  // Styled subtitles (ASS: anime signs, positions, karaoke, the file's own
+  // fonts) are drawn by libass over the video; plain WebVTT when that fails.
+  const assCanvas = useRef<HTMLCanvasElement>(null);
+  const [assFailed, setAssFailed] = useState("");
+  const sub = started?.subtitle;
+  const assUrl = sub?.mode === "vtt" && sub.assUrl && assFailed !== sub.assUrl ? sub.assUrl : "";
+  const fontsUrl = sub?.fontsUrl ?? "";
+  const playId = started?.playId ?? "";
+  useEffect(() => {
+    const video = videoRef.current;
+    const canvas = assCanvas.current;
+    if (!assUrl || !video || !canvas) return;
+    let gone = false;
+    let renderer: { destroy(): Promise<void> } | null = null;
+    (async () => {
+      try {
+        const [{ default: JASSUB }, fonts] = await Promise.all([
+          import("jassub"),
+          fontsUrl ? api.get<{ fonts: string[] }>(fontsUrl).then((r) => r.fonts).catch(() => []) : Promise.resolve([]),
+        ]);
+        if (gone) return;
+        // Fonts come only from the file and the built-in default: never
+        // looked up on the viewer's computer or online.
+        const r = new JASSUB({ video, canvas, subUrl: assUrl, fonts, queryFonts: false });
+        renderer = r;
+        await r.ready;
+      } catch (e) {
+        console.warn("styled subtitles failed, showing plain ones", e);
+        if (!gone) setAssFailed(assUrl);
+      }
+    })();
+    return () => {
+      gone = true;
+      void renderer?.destroy();
+    };
+  }, [assUrl, fontsUrl, playId]);
+
   // Seek bar.
   const barRef = useRef<HTMLDivElement>(null);
   const timeAt = (clientX: number) => {
@@ -538,10 +575,12 @@ export function Player({ itemId }: { itemId: string }) {
         onEnded={() => void onEnded()}
         onError={onVideoError}
       >
-        {started?.subtitle?.mode === "vtt" && started.subtitle.url && (
+        {started?.subtitle?.mode === "vtt" && started.subtitle.url && !assUrl && (
           <track key={started.subtitle.id} kind="subtitles" src={started.subtitle.url} default label={t("Subtitles")} />
         )}
       </video>
+      {/* A canvas can be handed to the renderer only once: a new one per stream. */}
+      {assUrl && <canvas key={`${playId}-${assUrl}`} ref={assCanvas} className="ass-subtitles" aria-hidden />}
 
       {buffering && !paused && <div className="spinner" aria-label={t("Loading")} />}
 

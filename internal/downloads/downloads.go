@@ -25,6 +25,7 @@ import (
 	"muncher/internal/events"
 	"muncher/internal/jobs"
 	"muncher/internal/library"
+	"muncher/internal/probe"
 	"muncher/internal/subtitle"
 )
 
@@ -292,7 +293,7 @@ var qualities = map[string]struct {
 // the audio track (-1 for none); subs lists text subtitle indexes to keep.
 func Args(input, output, quality string, videoIndex, audio int, subs []int) []string {
 	q := qualities[quality]
-	a := []string{"-hide_banner", "-nostdin", "-nostats", "-loglevel", "error", "-y", "-i", input,
+	a := []string{"-hide_banner", "-nostdin", "-nostats", "-loglevel", "error", "-y", "-i", probe.Input(input),
 		"-map", "0:" + strconv.Itoa(videoIndex)}
 	if audio >= 0 {
 		a = append(a, "-map", "0:"+strconv.Itoa(audio))

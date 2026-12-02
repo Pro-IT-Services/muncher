@@ -16,6 +16,7 @@ import (
 	"muncher/internal/domain"
 	"muncher/internal/events"
 	"muncher/internal/library/naming"
+	"muncher/internal/probe"
 	"muncher/internal/secrets"
 )
 
@@ -105,7 +106,17 @@ func (r *Refresher) RefreshItem(ctx context.Context, itemID string, opt Options)
 // ── locating files ───────────────────────────────────────────────────────
 
 // primaryFile returns the path of an item's first present file ("" if none).
+// A Blu-ray folder stands as a file inside it, so its artwork and NFO are
+// looked for in the folder, next to BDMV, as Kodi keeps them.
 func (r *Refresher) primaryFile(ctx context.Context, itemID string) string {
+	p := r.firstFile(ctx, itemID)
+	if p != "" && probe.IsDiscFolder(p) {
+		return filepath.Join(p, filepath.Base(p)+".bdmv")
+	}
+	return p
+}
+
+func (r *Refresher) firstFile(ctx context.Context, itemID string) string {
 	versions, err := r.Store.Media().ListVersions(ctx, itemID)
 	if err != nil {
 		return ""

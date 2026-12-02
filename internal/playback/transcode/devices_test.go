@@ -49,7 +49,7 @@ func TestDiscoverLinux(t *testing.T) {
 	})
 	smi := func(_ context.Context, name string, _ ...string) ([]byte, error) {
 		// Out of PCI order on purpose.
-		return []byte("00000000:41:00.0, NVIDIA RTX A2000\n00000000:01:00.0, NVIDIA GeForce RTX 3060\n"), nil
+		return []byte("00000000:41:00.0, 0x25B210DE, NVIDIA RTX A2000\n00000000:01:00.0, 0x250410DE, NVIDIA GeForce RTX 3060\n"), nil
 	}
 	got := System{Root: root, Run: smi}.Linux(context.Background())
 	want := []Device{

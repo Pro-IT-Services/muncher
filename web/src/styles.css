@@ -91,6 +91,10 @@ button.small { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 1.2rem; }
 .actions > button, .actions > a.button { white-space: nowrap; }
+/* What an action still waits for, just above its buttons. */
+.needs { margin: 0.9rem 0 -0.6rem; font-size: 0.85rem; color: var(--info); text-align: right; }
+.needs svg { vertical-align: -0.15em; margin-right: 0.35em; }
+.inline-form .needs, .bulk-bar .needs { margin: 0; text-align: left; }
 
 .alert { border-radius: 8px; padding: 0.65rem 0.85rem; margin: 0.8rem 0; font-size: 0.9rem; border: 1px solid; }
 .alert-error { color: var(--error); border-color: rgb(255 122 107 / 0.4); background: rgb(255 122 107 / 0.08); }
@@ -378,6 +382,7 @@ button.danger { color: var(--error); border-color: rgb(255 122 107 / 0.4); }
 /* ── Player ───────────────────────────────────────────────────────────── */
 .player { position: fixed; inset: 0; background: #000; z-index: var(--z-player); }
 .player video { width: 100%; height: 100%; background: #000; }
+.ass-subtitles { position: absolute; pointer-events: none; }
 .player-top {
   position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 0.8rem; padding: 0.9rem 1rem;
   background: linear-gradient(rgb(0 0 0 / 0.75), transparent); opacity: 0; transition: opacity 0.25s;
@@ -398,6 +403,8 @@ button.danger { color: var(--error); border-color: rgb(255 122 107 / 0.4); }
 .modal-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.6); display: grid; place-items: center; padding: 1.5rem; z-index: var(--z-modal); overflow-y: auto; }
 .modal { max-width: 640px; max-height: calc(100vh - 3rem); overflow-y: auto; }
 .modal h2 { font-size: 1.3rem; margin-bottom: 1.2rem; }
+.modal.ask { max-width: 480px; width: 100%; }
+.modal.ask p { margin: 0; line-height: 1.5; }
 .list.compact li { padding: 0.35rem 0; }
 .picker { border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem; background: var(--bg); }
 .picker-head { display: flex; gap: 0.5rem; }

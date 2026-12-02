@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react";
 import { api } from "../api";
-import { Alert, Field } from "../components";
+import { Alert, Field, ask } from "../components";
 import { count, relative, reasonName } from "../format";
 import { Link } from "../router";
 import { N_, t } from "../i18n";
@@ -16,6 +16,7 @@ type Result = {
   encodes: Record<string, boolean>;
   decode: Record<string, boolean>;
   toneMap: boolean;
+  placebo?: boolean; // tone maps with libplacebo on Vulkan
   fps?: number;
   error?: string;
 };
@@ -74,6 +75,7 @@ const NAMES: Record<string, string> = {
   vaapi: N_("VA-API (Intel, AMD)"),
   videotoolbox: N_("Apple VideoToolbox"),
   amf: N_("AMD AMF"),
+  v4l2m2m: N_("V4L2 (ARM boards)"),
   software: N_("Processor"),
   copy: N_("Video unchanged"),
 };
@@ -166,7 +168,7 @@ export function PlaybackSettings() {
         <div className="grid2">
           <Field label={t("Hardware acceleration")}>
             <select value={draft.hwaccel} onChange={(e) => setDraft({ ...draft, hwaccel: e.target.value })}>
-              {["auto", "none", "nvenc", "qsv", "vaapi", "amf", "videotoolbox"].map((k) => (
+              {["auto", "none", "nvenc", "qsv", "vaapi", "amf", "videotoolbox", "v4l2m2m"].map((k) => (
                 <option key={k} value={k}>
                   {backendName(k)}
                 </option>
@@ -237,7 +239,7 @@ export function PlaybackSettings() {
                       <span className="muted">{backendName(r.backend)}:</span>{" "}
                       {t("decodes {codecs}", { codecs: codecList(r.decode) || t("nothing") })} ·{" "}
                       {t("encodes {codecs}", { codecs: codecList(r.encodes) })}
-                      {r.toneMap ? ` · ${t("HDR to SDR on the device")}` : ""}
+                      {r.toneMap ? ` · ${r.placebo ? t("HDR and Dolby Vision to SDR on the device (libplacebo)") : t("HDR to SDR on the device")}` : ""}
                       {r.fps ? ` · ${t("{fps} frames/s at 1080p", { fps: Math.round(r.fps) })}` : ""}
                     </div>
                   ))}
@@ -329,7 +331,7 @@ export function Streams() {
   }, [load]);
 
   async function stop(s: Session) {
-    if (!confirm(t("Stop {user}'s stream of {title}?", { user: s.username, title: s.itemTitle }))) return;
+    if (!(await ask(t("Stop {user}'s stream of {title}?", { user: s.username, title: s.itemTitle })))) return;
     await api.del(`/api/v1/admin/playback/sessions/${s.id}`).catch((e) => setError(message(e)));
     load();
   }

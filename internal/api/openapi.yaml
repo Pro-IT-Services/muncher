@@ -465,6 +465,49 @@ paths:
               schema: { type: string }
         "422": { $ref: "#/components/responses/Error" }
 
+  /api/v1/streams/{id}/subtitle.ass:
+    get:
+      summary: An ASS or SSA subtitle (embedded or next to the video) as ASS text (UTF-8), styles and all
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: ASS
+          content:
+            text/x-ssa:
+              schema: { type: string }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/streams/{id}/fonts:
+    get:
+      summary: The fonts the subtitle's video file carries (Matroska attachments), for drawing its styled subtitles
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Font URLs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fonts: { type: array, items: { type: string } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/streams/{id}/fonts/{n}:
+    get:
+      summary: One of those fonts (TrueType, OpenType or WOFF)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: n, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: The font file
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/Error" }
+
   /api/v1/admin/libraries:
     post:
       summary: Add a library (admins); its first scan starts at once
@@ -3371,6 +3414,8 @@ components:
             id: { type: string }
             mode: { type: string, enum: [vtt, embedded, burn] }
             url: { type: string }
+            assUrl: { type: string, description: "ASS and SSA subtitles: the track as ASS, for players that draw it with libass (signs, positions, animation)" }
+            fontsUrl: { type: string, description: "With assUrl: the list of fonts the video file carries" }
         markers:
           type: array
           items:
@@ -3394,7 +3439,7 @@ components:
     PlaybackSettings:
       type: object
       properties:
-        hwaccel: { type: string, enum: [auto, none, nvenc, qsv, vaapi, videotoolbox, amf], description: "auto: every graphics device that works; none: the processor only; or one way to use alone" }
+        hwaccel: { type: string, enum: [auto, none, nvenc, qsv, vaapi, videotoolbox, amf, v4l2m2m], description: "auto: every graphics device that works; none: the processor only; or one way to use alone" }
         device: { type: string, deprecated: true, description: No longer used; devices are found by themselves }
         maxTranscodes: { type: integer, minimum: 0, maximum: 64 }
         trickplay: { type: boolean }
@@ -3423,6 +3468,8 @@ components:
         builtIn: { type: boolean, description: The graphics part of the processor, not a card }
         node: { type: string, description: Render node (Linux) }
         index: { type: integer, description: CUDA device number or Windows adapter number }
+        pciDevice: { type: string, description: PCI device id }
+        vulkan: { type: string, description: "Its Vulkan device number for FFmpeg; empty when it has none" }
         backends: { type: array, items: { type: string } }
         results:
           type: array
@@ -3434,6 +3481,7 @@ components:
               encodes: { type: object, additionalProperties: { type: boolean }, description: "h264, hevc, av1" }
               decode: { type: object, additionalProperties: { type: boolean }, description: "h264, hevc, hevc10, av1" }
               toneMap: { type: boolean, description: Turns HDR into SDR on the device }
+              placebo: { type: boolean, description: "...with libplacebo on its Vulkan (also Dolby Vision), not natively" }
               fps: { type: number, description: 1080p H.264 conversion speed }
               error: { type: string }
 

@@ -20,6 +20,7 @@ import (
 	"muncher/internal/db"
 	"muncher/internal/domain"
 	"muncher/internal/playback/decision"
+	"muncher/internal/probe"
 )
 
 // Layout of the thumbnails.
@@ -115,7 +116,7 @@ func (g *Generator) Generate(ctx context.Context, versionID string) error {
 	vf := fmt.Sprintf("fps=1/%d:round=down,scale=%d:%d:flags=bicubic,format=yuvj420p,tile=%dx%d",
 		int(Interval.Seconds()), Width, height, Cols, Rows)
 	cmd := exec.CommandContext(cctx, g.FFmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
-		"-skip_frame", "nokey", "-i", file.Path, "-map", fmt.Sprintf("0:%d", src.Video.Index),
+		"-skip_frame", "nokey", "-i", probe.Input(file.Path), "-map", fmt.Sprintf("0:%d", src.Video.Index),
 		"-an", "-sn", "-dn", "-vf", vf, "-fps_mode", "passthrough", "-q:v", "5", "-start_number", "0",
 		filepath.Join(tmp, "%d.jpg"))
 	var stderr bytes.Buffer

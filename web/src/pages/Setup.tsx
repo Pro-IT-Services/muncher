@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError, type DatabaseConfig, type DbTestResult, type MetadataChoice, type SystemInfo } from "../api";
-import { Alert, Field, Logo } from "../components";
+import { Alert, Field, Logo, Needs, needs } from "../components";
 import { LANGUAGES, METADATA_TAGS, browserLanguage, languageLabel, t } from "../i18n";
 
 type Step = "token" | "database" | "metadata" | "owner" | "done";
@@ -118,6 +118,7 @@ function TokenStep(props: { token: string; setToken: (t: string) => void; onNext
         />
       </Field>
       <Alert>{error}</Alert>
+      <Needs list={needs(!props.token.trim() && t("Enter the setup token."))} />
       <div className="actions">
         <button className="primary" disabled={busy || !props.token.trim()}>
           {t("Continue")}
@@ -262,7 +263,7 @@ function DatabaseStep(props: {
         <button type="button" onClick={() => void test()} disabled={busy}>
           {t("Test connection")}
         </button>
-        <button className="primary" disabled={busy || (result !== null && !result.ok)}>
+        <button className="primary" disabled={busy || (result !== null && !result.ok)} title={result !== null && !result.ok ? t("Fix the connection and test it again.") : undefined}>
           {t("Continue")}
         </button>
       </div>
@@ -477,7 +478,7 @@ function OwnerStep(props: {
           {t("Back")}
         </button>
         <span className="spacer" />
-        <button className="primary" disabled={busy || mismatch}>
+        <button className="primary" disabled={busy || mismatch} title={mismatch ? t("The passwords do not match.") : undefined}>
           {busy ? t("Setting up…") : t("Finish setup")}
         </button>
       </div>

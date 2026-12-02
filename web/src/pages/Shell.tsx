@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Library, type SystemInfo, type User } from "../api";
 import { closeEvents, useLiveEvent } from "../events";
 import { match, navigate, useLocation } from "../router";
+import { AskHost } from "../components";
 import { Home } from "./Home";
 import { LibraryPage } from "./Library";
 import { ItemPage } from "./Item";
@@ -67,7 +68,13 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
 
   // The player takes the whole window.
   const play = match("/play/:id", path);
-  if (play) return <Player itemId={play.id} />;
+  if (play)
+    return (
+      <>
+        <Player itemId={play.id} />
+        <AskHost />
+      </>
+    );
   const read = match("/read/:id", path);
   if (read) return <Reader key={read.id} fileId={read.id} />;
 
@@ -133,6 +140,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
       {!user.language && <LanguagePrompt onChosen={props.onUserChanged} />}
       {showMusic && <MusicBar />}
       {showBook && <BookBar />}
+      <AskHost />
     </div>
   );
 }

@@ -81,7 +81,7 @@ func (d *Detection) Options(p Policy) []Hardware {
 			if !r.Encode || (p.Backend != "" && p.Backend != "auto" && p.Backend != string(r.Backend)) {
 				continue
 			}
-			out = append(out, hardwareOf(dev.Device, r.Backend, r.Decode))
+			out = append(out, hardwareOf(dev.Device, r))
 		}
 	}
 	return out
@@ -89,7 +89,8 @@ func (d *Detection) Options(p Policy) []Hardware {
 
 // Pick orders the options for one source video: first the devices that
 // decode it as well as encode, then those that only encode (the processor
-// decodes), and the processor last. A device already converting its
+// decodes), and the processor last. For HDR, devices that also turn it into
+// SDR themselves come first in each group. A device already converting its
 // limit of streams is left out. The first is used; the rest are tried in
 // turn if it fails.
 func Pick(opts []Hardware, v *decision.Video, p Policy, using func(deviceID string) int) []Hardware {
@@ -107,6 +108,23 @@ func Pick(opts []Hardware, v *decision.Video, p Policy, using func(deviceID stri
 		} else {
 			encodeOnly = append(encodeOnly, h)
 		}
+	}
+	if v != nil && v.HDR != "" {
+		toneMapFirst := func(hs []Hardware) []Hardware {
+			out := make([]Hardware, 0, len(hs))
+			for _, h := range hs {
+				if h.ToneMap {
+					out = append(out, h)
+				}
+			}
+			for _, h := range hs {
+				if !h.ToneMap {
+					out = append(out, h)
+				}
+			}
+			return out
+		}
+		both, encodeOnly = toneMapFirst(both), toneMapFirst(encodeOnly)
 	}
 	return append(append(both, encodeOnly...), Hardware{Backend: Software})
 }

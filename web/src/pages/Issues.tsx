@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Issue, type ItemDetail } from "../api";
-import { Alert, Backdrop, Field } from "../components";
+import { Alert, Backdrop, Field, Needs, needs, ask } from "../components";
 import { useLiveEvent } from "../events";
 import { count, relative, when } from "../format";
 import { N_, t } from "../i18n";
@@ -111,7 +111,7 @@ export function IssuePage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   }
 
   async function remove() {
-    if (!confirm(t("Remove this report and its replies?"))) return;
+    if (!(await ask(t("Remove this report and its replies?")))) return;
     try {
       await api.del(`/api/v1/admin/issues/${id}`);
       navigate("/issues", true);
@@ -156,6 +156,7 @@ export function IssuePage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
           <textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={3} maxLength={2000} required />
         </Field>
         <Alert>{error}</Alert>
+        <Needs list={needs(!reply.trim() && t("Write a reply."))} />
         <div className="actions">
           <button className="primary" disabled={busy || !reply.trim()}>
             {t("Send")}
@@ -217,6 +218,7 @@ export function ReportIssueDialog({ item, onClose }: { item: ItemDetail; onClose
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={2000} required />
         </Field>
         <Alert>{error}</Alert>
+        <Needs list={needs(!body.trim() && t("Describe the problem."))} />
         <div className="actions">
           <button className="primary" disabled={busy || !body.trim()}>
             {t("Report")}

@@ -26,7 +26,7 @@ description: |-
   included.
 vendor: Pro IT Services
 homepage: https://github.com/Pro-IT-Services/muncher
-license: All rights reserved; the bundled FFmpeg is GPL-2.0-or-later
+license: All rights reserved; the bundled FFmpeg is GPL-3.0-or-later
 
 contents:
   - src: ${STAGE}/muncher

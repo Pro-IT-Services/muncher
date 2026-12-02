@@ -15,7 +15,7 @@ import {
   ToggleRightIcon,
 } from "@phosphor-icons/react";
 import { api, type Activity, type Library, type MetadataSettings, type User } from "../api";
-import { Alert, Backdrop, Field } from "../components";
+import { Alert, Backdrop, Field, Needs, needs, ask } from "../components";
 import { LANGUAGES, METADATA_TAGS, languageLabel, t, N_ } from "../i18n";
 import { useLiveEvent } from "../events";
 import { FeaturesPanel } from "./AdminFeatures";
@@ -171,12 +171,12 @@ function Libraries({ libraries }: { libraries: Library[] }) {
 
   async function removeMissing(l: Library) {
     if (
-      !confirm(
+      !(await ask(
         t(
           "Forget {files} in {library}? Titles left without any file, and their watch history, are removed from the catalogue. Files on disk are not touched.",
           { files: count(l.counts.missingFiles, "missing file"), library: l.name },
         ),
-      )
+      ))
     )
       return;
     try {
@@ -188,7 +188,7 @@ function Libraries({ libraries }: { libraries: Library[] }) {
   }
 
   async function remove(l: Library) {
-    if (!confirm(t("Remove the library \"{name}\"? Its catalogue and watch history are deleted. Files on disk are not touched.", { name: l.name }))) return;
+    if (!(await ask(t("Remove the library \"{name}\"? Its catalogue and watch history are deleted. Files on disk are not touched.", { name: l.name })))) return;
     try {
       await api.del(`/api/v1/admin/libraries/${l.id}`);
       setEditing(null);
@@ -302,6 +302,7 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
   const [animeTitles, setAnimeTitles] = useState<"english" | "romaji">(l?.animeTitles ?? "english");
   const tvKind = kind === "show" || kind === "anime" || kind === "documentary";
   const [paths, setPaths] = useState<string[]>(l?.paths ?? []);
+  const missing = needs(!name.trim() && t("Enter a name."), paths.length === 0 && t("Add at least one folder."));
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -434,6 +435,7 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
           </span>
         </div>
         <Alert>{error}</Alert>
+        <Needs list={missing} />
         <div className="actions">
           {props.onDelete && (
             <button type="button" className="danger" onClick={props.onDelete}>
@@ -444,7 +446,7 @@ function LibraryDialog(props: { library: Library | null; onClose: () => void; on
           <button type="button" onClick={props.onClose}>
             {t("Cancel")}
           </button>
-          <button className="primary" disabled={busy || paths.length === 0 || !name.trim()}>
+          <button className="primary" disabled={busy || missing.length > 0}>
             {l ? t("Save") : t("Add and scan")}
           </button>
         </div>
@@ -613,8 +615,8 @@ function MetadataPanel() {
     void save(body, any ? t("Accepted. Metadata is being fetched again for every library.") : t("Saved."));
   }
 
-  function removeKey(field: string, what: string, consequence: string) {
-    if (!confirm(t("Remove the {service} key? {consequence}", { service: what, consequence }))) return;
+  async function removeKey(field: string, what: string, consequence: string) {
+    if (!(await ask(t("Remove the {service} key? {consequence}", { service: what, consequence })))) return;
     void save({ [field]: "" }, t("{service} key removed.", { service: what }));
   }
 
@@ -795,7 +797,7 @@ function MetadataPanel() {
               className="danger"
               disabled={busy}
               onClick={() =>
-                removeKey(
+                void removeKey(
                   "tmdbKey",
                   "TMDb",
                   afterRemove(
@@ -809,7 +811,7 @@ function MetadataPanel() {
             </button>
           )}
           {settings.hasOmdbKey && !settings.omdbKeyFromEnv && (
-            <button type="button" className="danger" disabled={busy} onClick={() => removeKey("omdbKey", "OMDb", t("Scores already fetched stay until the next refresh."))}>
+            <button type="button" className="danger" disabled={busy} onClick={() => void removeKey("omdbKey", "OMDb", t("Scores already fetched stay until the next refresh."))}>
               {t("Remove OMDb key")}
             </button>
           )}
@@ -819,7 +821,7 @@ function MetadataPanel() {
               className="danger"
               disabled={busy}
               onClick={() =>
-                removeKey("fanartKey", "fanart.tv", afterRemove(settings.builtInFanart, t("Its artwork disappears with each title's next refresh.")))
+                void removeKey("fanartKey", "fanart.tv", afterRemove(settings.builtInFanart, t("Its artwork disappears with each title's next refresh.")))
               }
             >
               {t("Remove my fanart.tv key")}

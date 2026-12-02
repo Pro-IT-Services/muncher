@@ -82,7 +82,7 @@ func (p *Prober) Probe(ctx context.Context, file string) (*Result, error) {
 		"-v", "error", "-hide_banner",
 		"-print_format", "json",
 		"-show_format", "-show_streams", "-show_chapters",
-		"-i", file)
+		"-i", Input(file))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -95,7 +95,11 @@ func (p *Prober) Probe(ctx context.Context, file string) (*Result, error) {
 		}
 		return nil, fmt.Errorf("ffprobe: %v: %s", err, msg)
 	}
-	return Parse(stdout.Bytes(), filepath.Ext(file))
+	r, err := Parse(stdout.Bytes(), filepath.Ext(file))
+	if err == nil && IsDisc(file) {
+		r.Container = DiscContainer
+	}
+	return r, err
 }
 
 // ── ffprobe JSON ─────────────────────────────────────────────────────────

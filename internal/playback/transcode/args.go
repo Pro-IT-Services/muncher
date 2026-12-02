@@ -39,7 +39,8 @@ const (
 	QSV          Backend = "qsv"
 	VAAPI        Backend = "vaapi"
 	VideoToolbox Backend = "videotoolbox"
-	AMF          Backend = "amf" // AMD on Windows
+	AMF          Backend = "amf"     // AMD on Windows
+	V4L2         Backend = "v4l2m2m" // ARM boards' video codecs (Raspberry Pi and the like)
 )
 
 // Hardware is the encoder to use, on which device, and what it can decode.
@@ -56,6 +57,11 @@ type Hardware struct {
 	// DeviceID and Name say which device this is (Device.ID, Device.Name).
 	DeviceID string
 	Name     string
+	// ToneMap: the device turns HDR into SDR itself (Quick Sync and Intel's
+	// VA-API natively, others through libplacebo on VulkanDevice, the
+	// device's Vulkan number, which also gets Dolby Vision's colours right).
+	ToneMap      bool
+	VulkanDevice string
 	// Decode lists source codecs the hardware decodes ("h264", "hevc",
 	// "hevc10", "av1"); others are decoded in software and uploaded.
 	Decode map[string]bool
@@ -86,9 +92,10 @@ func Args(j Job, hw Hardware) []string {
 	}
 	burn := p.Subtitle.Mode == decision.SubBurn
 	hwDecode := transcode && hw.Backend != Software && canDecode(hw, j.Src.Video)
+	placebo := transcode && usePlacebo(hw, p.Video, burn, hwDecode)
 
 	if transcode {
-		a = append(a, hwInit(hw, hwDecode)...)
+		a = append(a, hwInit(hw, hwDecode, placebo)...)
 	}
 	// Seek before opening the input: fast, and for copied video it lands
 	// exactly on the keyframe the chunk starts with.
@@ -97,7 +104,7 @@ func Args(j Job, hw Hardware) []string {
 	}
 	a = append(a, "-copyts", "-start_at_zero", "-fflags", "+genpts", "-analyzeduration", "20M", "-probesize", "20M")
 	if hwDecode {
-		a = append(a, hwDecoder(j.Src.Video.Codec)...)
+		a = append(a, hwDecoder(hw, j.Src.Video)...)
 	}
 	a = append(a, "-i", j.Input)
 	extSub := burn && p.Subtitle.Index < 0 && j.ExternalSubtitle != ""
@@ -110,7 +117,7 @@ func Args(j Job, hw Hardware) []string {
 
 	// Streams.
 	if transcode {
-		chain := videoFilters(j, hw, hwDecode)
+		chain := videoFilters(j, hw, hwDecode, placebo)
 		if burn {
 			sub := fmt.Sprintf("[0:%d]", p.Subtitle.Index)
 			if extSub {
@@ -146,6 +153,14 @@ func Args(j Job, hw Hardware) []string {
 	if p.Audio.Index >= 0 {
 		if p.Audio.Copy {
 			a = append(a, "-c:a", "copy")
+			if transcode && j.Start > 0 {
+				// The seek lands on the keyframe before Start. Converted video
+				// is cut exactly at Start, but copied audio would begin at that
+				// keyframe, seconds earlier. Players align the stream to its
+				// earliest packet, so the whole stream (and its subtitles) would
+				// run that much off, starting with seconds of silence.
+				a = append(a, "-copypriorss:a", "0")
+			}
 		} else {
 			a = append(a, "-c:a", "aac", "-ac", strconv.Itoa(p.Audio.Channels), "-b:a", strconv.FormatInt(p.Audio.Bitrate, 10))
 		}
@@ -193,24 +208,54 @@ func canDecode(hw Hardware, v *decision.Video) bool {
 	return hw.Decode[key]
 }
 
-// hwDecoder names FFmpeg's own decoder where another one would be picked
-// first that cannot use the GPU (dav1d for AV1).
-func hwDecoder(codec string) []string {
-	if codec == "av1" {
+// hwDecoder names the decoder where FFmpeg would otherwise pick one that
+// cannot use the hardware: its own AV1 decoder rather than dav1d, and the
+// V4L2 decoders of ARM boards.
+func hwDecoder(hw Hardware, v *decision.Video) []string {
+	if hw.Backend == V4L2 {
+		return []string{"-c:v", v.Codec + "_v4l2m2m"}
+	}
+	if v.Codec == "av1" {
 		return []string{"-c:v", "av1"}
 	}
 	return nil
 }
 
-func hwInit(hw Hardware, decode bool) []string {
+// usePlacebo: HDR is turned into SDR with libplacebo on the device's Vulkan
+// (it tone maps nothing else natively). On VA-API it needs the frames to stay
+// on the device all the way, so not with burnt-in subtitles.
+func usePlacebo(hw Hardware, out *decision.VideoOut, burn, hwDecode bool) bool {
+	if out == nil || !out.ToneMap || hw.VulkanDevice == "" {
+		return false
+	}
+	switch hw.Backend {
+	case NVENC, AMF:
+		return true
+	case VAAPI:
+		return hwDecode && !burn
+	}
+	return false
+}
+
+func hwInit(hw Hardware, decode, placebo bool) []string {
 	dev := hw.Device
 	if dev == "" {
 		dev = "/dev/dri/renderD128"
 	}
 	adapter := "d3d11va=dx:" + strconv.Itoa(hw.Index)
+	vulkan := "vulkan=vk:" + hw.VulkanDevice
 	switch hw.Backend {
 	case NVENC:
 		cuda := "cuda=cu:" + strconv.Itoa(hw.Index)
+		if placebo {
+			// libplacebo works on the Vulkan device; NVENC takes its frames
+			// from system memory.
+			a := []string{"-init_hw_device", cuda, "-init_hw_device", vulkan, "-filter_hw_device", "vk"}
+			if decode {
+				a = append(a, "-hwaccel", "cuda", "-hwaccel_device", "cu", "-hwaccel_output_format", "cuda")
+			}
+			return a
+		}
 		if decode {
 			return []string{"-init_hw_device", cuda, "-filter_hw_device", "cu", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda"}
 		}
@@ -227,13 +272,22 @@ func hwInit(hw Hardware, decode bool) []string {
 	case AMF:
 		// AMF encodes frames from system memory; the adapter decodes.
 		a := []string{"-init_hw_device", adapter}
+		if placebo {
+			a = append(a, "-init_hw_device", vulkan, "-filter_hw_device", "vk")
+		}
 		if decode {
 			a = append(a, "-hwaccel", "d3d11va", "-hwaccel_device", "dx", "-hwaccel_output_format", "d3d11")
 		}
 		return a
 	case VAAPI:
 		a := []string{"-init_hw_device", "vaapi=va:" + dev, "-filter_hw_device", "va"}
-		if decode {
+		if placebo {
+			// Vulkan on the same device, sharing the decoded frames.
+			a = []string{"-init_hw_device", "vaapi=va:" + dev, "-init_hw_device", "vulkan=vk@va", "-filter_hw_device", "vk"}
+		}
+		if decode && placebo {
+			a = append(a, "-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi")
+		} else if decode {
 			a = append(a, "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi")
 		}
 		return a
@@ -274,13 +328,45 @@ var tonemapCPU = []string{
 	"tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv", "format=yuv420p",
 }
 
-func videoFilters(j Job, hw Hardware, hwDecode bool) chain {
+// placeboFilter scales and turns HDR (and Dolby Vision, with its own colour
+// data) into SDR BT.709 with libplacebo on the Vulkan device.
+func placeboFilter(out *decision.VideoOut, format string) string {
+	return fmt.Sprintf("libplacebo=w=%d:h=%d:format=%s:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"+
+		":tonemapping=auto:apply_dolbyvision=1", out.Width, out.Height, format)
+}
+
+func videoFilters(j Job, hw Hardware, hwDecode, placebo bool) chain {
 	out := j.Plan.Video
 	src := j.Src.Video
 	w, h := strconv.Itoa(out.Width), strconv.Itoa(out.Height)
 	scaled := out.Width != src.Width || out.Height != src.Height
 	burn := j.Plan.Subtitle.Mode == decision.SubBurn
 	var c chain
+
+	if placebo {
+		switch hw.Backend {
+		case NVENC:
+			// Scaled on the GPU first, so only the output size crosses to
+			// Vulkan; NVENC then encodes from system memory.
+			if hwDecode {
+				f := dlFormat(src)
+				c.cpu = []string{"scale_cuda=" + w + ":" + h + ":format=" + f, "hwdownload", "format=" + f}
+			}
+			c.cpu = append(c.cpu, placeboFilter(out, "yuv420p"))
+			return c
+		case AMF:
+			if hwDecode {
+				c.cpu = []string{"hwdownload", "format=" + dlFormat(src)}
+			}
+			c.cpu = append(c.cpu, placeboFilter(out, "yuv420p"))
+			return c
+		case VAAPI:
+			// The frames stay on the device: mapped to Vulkan and back.
+			c.cpu = []string{"hwmap=derive_device=vulkan", "format=vulkan", placeboFilter(out, "nv12"),
+				"hwmap=derive_device=vaapi", "format=vaapi"}
+			return c
+		}
+	}
 
 	switch hw.Backend {
 	case NVENC:
@@ -345,7 +431,8 @@ func videoFilters(j Job, hw Hardware, hwDecode bool) chain {
 		c.cpu = append(c.cpu, cpuScale(out, scaled)...)
 		return c
 	}
-	// Software and VideoToolbox encode from system memory.
+	// Software, VideoToolbox and V4L2 encode from system memory (V4L2's
+	// decoders also give system-memory frames).
 	c.cpu = cpuScale(out, scaled)
 	return c
 }
@@ -395,6 +482,8 @@ func encoder(hw Hardware, out *decision.VideoOut) []string {
 	case AMF:
 		a = []string{"-c:v", "h264_amf", "-usage", "transcoding", "-quality", "speed", "-rc", "vbr_peak", "-profile:v", "high",
 			"-bf", "0", "-g", "9999"}
+	case V4L2:
+		a = []string{"-c:v", "h264_v4l2m2m", "-pix_fmt", "yuv420p", "-g", "9999"}
 	default:
 		a = []string{"-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
 			"-x264-params", "scenecut=0:open_gop=0", "-g", "9999"}
