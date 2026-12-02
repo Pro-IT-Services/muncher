@@ -10,6 +10,6 @@
 release ffmpeg-9.1-1
 
 # platform      file                                    sha256
-linux-amd64     muncher-ffmpeg-linux-amd64.tar.xz       TBD
-linux-arm64     muncher-ffmpeg-linux-arm64.tar.xz       TBD
-windows-amd64   muncher-ffmpeg-windows-amd64.zip        TBD
+linux-amd64     muncher-ffmpeg-linux-amd64.tar.xz       e846049e1b04d538259e218304bdcdb2f3c9359a8feef9e41d5ca73289f7902e
+linux-arm64     muncher-ffmpeg-linux-arm64.tar.xz       b1e539521ae1de9e6f6166ef8fceffe3be3f94ec17bb41845823e9f0adb7bff8
+windows-amd64   muncher-ffmpeg-windows-amd64.zip        fde049fa95cdbc3c2ce6cdc432457b16a5124799f4c57d701b209439b98bb306
