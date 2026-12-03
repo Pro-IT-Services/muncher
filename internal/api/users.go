@@ -19,6 +19,7 @@ import (
 	"muncher/internal/lang"
 	"muncher/internal/metadata"
 	"muncher/internal/notify"
+	"muncher/internal/playback"
 	"muncher/internal/ratings"
 )
 
@@ -559,19 +560,45 @@ type Prefs struct {
 	AudioLanguage    string `json:"audioLanguage"`    // ISO 639 code; "" for the file's default
 	SubtitleLanguage string `json:"subtitleLanguage"` // "" for none
 	SubtitleMode     string `json:"subtitleMode"`     // off, forced, always
+	// SubtitleStyle is the viewer's own look for text subtitles; null
+	// follows the server's.
+	SubtitleStyle *playback.SubtitleStyle `json:"subtitleStyle"`
+	// ServerSubtitleStyle is the server's look (read only).
+	ServerSubtitleStyle playback.SubtitleStyle `json:"serverSubtitleStyle"`
 }
 
-func (s *server) getPrefs(w http.ResponseWriter, r *http.Request) {
+func (s *server) prefsOf(r *http.Request, stored string) Prefs {
 	var p Prefs
-	_ = json.Unmarshal([]byte(principal(r).User.Prefs), &p)
+	_ = json.Unmarshal([]byte(stored), &p)
 	if p.SubtitleMode == "" {
 		p.SubtitleMode = "forced"
 	}
-	writeJSON(w, http.StatusOK, p)
+	if p.SubtitleStyle != nil && p.SubtitleStyle.Validate() != nil {
+		p.SubtitleStyle = nil
+	}
+	p.ServerSubtitleStyle = playback.DefaultSubtitleStyle
+	if s.Playback != nil {
+		if st, err := s.Playback.LoadSettings(r.Context()); err == nil {
+			p.ServerSubtitleStyle = st.Subtitles
+		}
+	}
+	return p
+}
+
+func (s *server) getPrefs(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.prefsOf(r, principal(r).User.Prefs))
 }
 
 func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
-	var p Prefs
+	var p struct {
+		AudioLanguage    string `json:"audioLanguage"`
+		SubtitleLanguage string `json:"subtitleLanguage"`
+		SubtitleMode     string `json:"subtitleMode"`
+		// Left out: kept as it is; null: back to the server's look.
+		SubtitleStyle json.RawMessage `json:"subtitleStyle"`
+		// Sent back as received; ignored.
+		ServerSubtitleStyle json.RawMessage `json:"serverSubtitleStyle"`
+	}
 	if !decodeJSON(w, r, &p) {
 		return
 	}
@@ -584,6 +611,22 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 	all := map[string]any{}
 	_ = json.Unmarshal([]byte(principal(r).User.Prefs), &all)
 	all["audioLanguage"], all["subtitleLanguage"], all["subtitleMode"] = p.AudioLanguage, p.SubtitleLanguage, p.SubtitleMode
+	switch raw := strings.TrimSpace(string(p.SubtitleStyle)); raw {
+	case "":
+	case "null":
+		delete(all, "subtitleStyle")
+	default:
+		var st playback.SubtitleStyle
+		if err := json.Unmarshal(p.SubtitleStyle, &st); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", "subtitleStyle is not a subtitle style")
+			return
+		}
+		if err := st.Validate(); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+			return
+		}
+		all["subtitleStyle"] = st
+	}
 	raw, _ := json.Marshal(all)
 	if len(raw) > 16<<10 {
 		writeError(w, http.StatusUnprocessableEntity, "invalid", "preferences too large")
@@ -593,7 +636,7 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "save preferences", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, p)
+	writeJSON(w, http.StatusOK, s.prefsOf(r, string(raw)))
 }
 
 type historyJSON struct {

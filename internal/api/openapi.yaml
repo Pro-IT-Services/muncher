@@ -3355,6 +3355,11 @@ components:
         audioLanguage: { type: string }
         subtitleLanguage: { type: string }
         subtitleMode: { type: string, enum: [off, forced, always] }
+        subtitleStyle:
+          description: "Your own subtitle look; null follows the server's. Left out of a PUT: kept as it is."
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/SubtitleStyle" }]
+        serverSubtitleStyle: { $ref: "#/components/schemas/SubtitleStyle", readOnly: true }
 
     Notification:
       type: object
@@ -3458,6 +3463,18 @@ components:
               id: { type: string, example: "nvidia:0000:01:00.0" }
               enabled: { type: boolean }
               maxStreams: { type: integer, minimum: 0, maximum: 64, description: "0: no limit; when full, the next device takes new streams" }
+        subtitles: { $ref: "#/components/schemas/SubtitleStyle" }
+
+    SubtitleStyle:
+      type: object
+      description: How text subtitles look (styled ASS/SSA and picture subtitles keep their own look)
+      properties:
+        size: { type: integer, minimum: 50, maximum: 200, description: Percent of the normal size }
+        position: { type: integer, minimum: 0, maximum: 40, description: "Gap under the lowest line, percent of the picture's height" }
+        color: { type: string, enum: [white, yellow, cyan, green] }
+        background: { type: integer, minimum: 0, maximum: 100, description: "Opacity of a dark box behind the text; 0 for none" }
+        outline: { type: boolean, description: Dark edge and shadow around the letters }
+        font: { type: string, enum: [sans, serif, mono] }
 
     GraphicsDevice:
       type: object

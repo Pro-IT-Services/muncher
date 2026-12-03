@@ -24,5 +24,8 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <!-- An empty file: the official Jellyfin phone app, which shows this page on
+         the Jellyfin port, waits for a request to main.*.bundle.js (public/). -->
+    <script src="/main.muncher.bundle.js" defer></script>
   </body>
 </html>

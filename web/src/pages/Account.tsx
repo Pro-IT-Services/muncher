@@ -7,10 +7,18 @@ import { Link } from "../router";
 import { DownloadsPanel } from "./Downloads";
 import { arrange, type Place } from "../nav";
 import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react";
+import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from "../subtitleStyle";
+import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export type Prefs = { audioLanguage: string; subtitleLanguage: string; subtitleMode: "off" | "forced" | "always" };
+export type Prefs = {
+  audioLanguage: string;
+  subtitleLanguage: string;
+  subtitleMode: "off" | "forced" | "always";
+  subtitleStyle: SubtitleStyle | null; // null: the server's look
+  serverSubtitleStyle?: SubtitleStyle;
+};
 
 export function AccountPage({ user, places, onChanged }: { user: User; places: Place[]; onChanged: () => void }) {
   return (
@@ -263,6 +271,18 @@ function Preferences() {
             </select>
           </Field>
         </div>
+        <Field label={t("Subtitle look")}>
+          <select
+            value={prefs.subtitleStyle ? "own" : "server"}
+            onChange={(e) =>
+              setPrefs({ ...prefs, subtitleStyle: e.target.value === "own" ? { ...(prefs.serverSubtitleStyle ?? DEFAULT_SUBTITLE_STYLE) } : null })
+            }
+          >
+            <option value="server">{t("As set on this server")}</option>
+            <option value="own">{t("My own")}</option>
+          </select>
+        </Field>
+        {prefs.subtitleStyle && <SubtitleStyleEditor value={prefs.subtitleStyle} onChange={(s) => setPrefs({ ...prefs, subtitleStyle: s })} />}
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <button type="submit" className="primary">

@@ -10,6 +10,8 @@ import { clock, displayTitle, episodeCode } from "../media";
 import { pauseMusic } from "../music";
 import { navigate, useLocation } from "../router";
 import { TogetherBar, useTogether } from "./Together";
+import { DEFAULT_SUBTITLE_STYLE, textCSS, type SubtitleStyle } from "../subtitleStyle";
+import { hasNativeFullscreen, setNativeFullscreen } from "../nativeApp";
 
 const REPORT_EVERY_MS = 10_000;
 
@@ -52,7 +54,17 @@ function methodLabel(s: Started): string {
   }
 }
 
-type Prefs = { audioLanguage: string; subtitleLanguage: string; subtitleMode: "off" | "forced" | "always" };
+type Prefs = {
+  audioLanguage: string;
+  subtitleLanguage: string;
+  subtitleMode: "off" | "forced" | "always";
+  subtitleStyle?: SubtitleStyle | null;
+  serverSubtitleStyle?: SubtitleStyle;
+};
+
+/** "+0.3" or "-1.5": a subtitle delay in seconds (later is positive). */
+const delayText = (d: number) =>
+  new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" }).format(d);
 
 const sameLang = (a?: string, b?: string) => !!a && !!b && (a === b || a.slice(0, 2) === b.slice(0, 2));
 
@@ -121,12 +133,22 @@ export function Player({ itemId }: { itemId: string }) {
   const current = useRef<Started | null>(null);
 
   const prefs = useRef<Prefs | null>(null);
+  const nativeFullscreen = useRef(false);
+  // Leaving the player ends the app's full screen.
+  useEffect(
+    () => () => {
+      if (nativeFullscreen.current) setNativeFullscreen(false);
+    },
+    [],
+  );
+  const [subStyle, setSubStyle] = useState<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
   useEffect(pauseMusic, []); // a video stops the music
   useEffect(() => {
     // Preferences first, so the first stream already has the right tracks.
     Promise.all([api.get<ItemDetail>(`/api/v1/items/${itemId}`), api.get<Prefs>("/api/v1/me/prefs").catch(() => null)])
       .then(([it, p]) => {
         prefs.current = p;
+        setSubStyle(p?.subtitleStyle ?? p?.serverSubtitleStyle ?? DEFAULT_SUBTITLE_STYLE);
         setItem(it);
       })
       .catch((e) => setError(String(e.message ?? e)));
@@ -377,40 +399,6 @@ export function Player({ itemId }: { itemId: string }) {
   }, []);
   useEffect(() => () => window.clearTimeout(idleTimer.current), []);
 
-  // Keyboard.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const v = videoRef.current;
-      if (!v || (e.target as HTMLElement)?.tagName === "SELECT") return;
-      wake();
-      switch (e.key) {
-        case " ":
-        case "k":
-          e.preventDefault();
-          if (v.paused) void v.play();
-          else v.pause();
-          break;
-        case "ArrowRight":
-          v.currentTime = Math.min(v.duration || Infinity, v.currentTime + 10);
-          break;
-        case "ArrowLeft":
-          v.currentTime = Math.max(0, v.currentTime - 10);
-          break;
-        case "f":
-          void toggleFullscreen();
-          break;
-        case "m":
-          v.muted = !v.muted;
-          break;
-        case "Escape":
-          if (menu) setMenu(false);
-          else if (!document.fullscreenElement) back(item);
-          break;
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [item, menu, wake]);
 
   async function onEnded() {
     if (part + 1 < parts.length) {
@@ -450,9 +438,21 @@ export function Player({ itemId }: { itemId: string }) {
   }
 
   async function toggleFullscreen() {
+    // Inside the Jellyfin phone app: the app's own full screen (its web
+    // view has none).
+    if (hasNativeFullscreen()) {
+      nativeFullscreen.current = !nativeFullscreen.current;
+      setNativeFullscreen(nativeFullscreen.current);
+      return;
+    }
     const el = document.querySelector(".player");
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
-    else await el?.requestFullscreen().catch(() => undefined);
+    else if (el?.requestFullscreen) await el.requestFullscreen().catch(() => undefined);
+    else {
+      // iPhone Safari: only the video itself goes full screen.
+      const v = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+      v?.webkitEnterFullscreen?.();
+    }
   }
 
   function changeTrack(kind: "audio" | "sub" | "quality", value: string | number) {
@@ -463,9 +463,105 @@ export function Player({ itemId }: { itemId: string }) {
     else setQuality(Number(value));
   }
 
+  // Subtitle timing (seconds; later is positive), remembered per file and
+  // track, and showing or hiding them without restarting the stream.
+  const [delay, setDelay] = useState(0);
+  const [subsHidden, setSubsHidden] = useState(false);
+  const [flash, setFlash] = useState("");
+  const flashTimer = useRef(0);
+  const delayRef = useRef(0);
+  delayRef.current = delay;
+  const delayKey = file && subId ? `muncher.subDelay.${file.id}.${subId}` : "";
+  useEffect(() => {
+    setDelay(delayKey ? Number(localStorage.getItem(delayKey)) || 0 : 0);
+  }, [delayKey]);
+  const say = useCallback((text: string) => {
+    setFlash(text);
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(""), 1500);
+  }, []);
+  useEffect(() => () => window.clearTimeout(flashTimer.current), []);
+  const changeDelay = useCallback(
+    (to: number) => {
+      const d = Math.round(Math.max(-600, Math.min(600, to)) * 10) / 10;
+      delayRef.current = d; // presses faster than the screen updates add up
+      setDelay(d);
+      if (delayKey) {
+        if (d === 0) localStorage.removeItem(delayKey);
+        else localStorage.setItem(delayKey, String(d));
+      }
+      say(t("Subtitles: {delay} s", { delay: delayText(d) }));
+    },
+    [delayKey, say],
+  );
+  // Plain (WebVTT) subtitles: the browser reads and times the cues (kept
+  // hidden: browsers cannot be told reliably where to put them), shifted by
+  // the delay; Muncher draws the current ones over the picture, at the
+  // chosen height and in the chosen look.
+  const trackRef = useRef<HTMLTrackElement>(null);
+  const cueBox = useRef<HTMLDivElement>(null);
+  const cueBase = useRef(new WeakMap<TextTrackCue, { start: number; end: number }>());
+  const drawCues = useCallback(() => {
+    const box = cueBox.current;
+    const track = trackRef.current?.track;
+    if (!box) return;
+    box.replaceChildren();
+    if (!track?.activeCues) return;
+    const cues = (Array.from(track.activeCues) as VTTCue[]).sort((a, b) => a.startTime - b.startTime);
+    for (const c of cues) {
+      const line = document.createElement("div");
+      const text = document.createElement("span");
+      // The cue's own markup (italics, bold), as the browser parsed it: no
+      // HTML from the file reaches the page.
+      text.append(c.getCueAsHTML());
+      line.append(text);
+      box.append(line);
+    }
+  }, []);
+  const applyCues = useCallback(() => {
+    const track = trackRef.current?.track;
+    if (!track) return;
+    track.mode = "hidden";
+    for (const c of Array.from(track.cues ?? [])) {
+      let b = cueBase.current.get(c);
+      if (!b) {
+        b = { start: c.startTime, end: c.endTime };
+        cueBase.current.set(c, b);
+      }
+      c.startTime = Math.max(0, b.start + delay);
+      c.endTime = Math.max(0, b.end + delay);
+    }
+    drawCues();
+  }, [delay, drawCues]);
+  // Where the picture lies inside the player (black bars left out).
+  const [picture, setPicture] = useState({ x: 0, y: 0, w: 0, h: 0, ch: 0, bar: 0 });
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const measure = () => {
+      const cw = v.clientWidth;
+      const ch = v.clientHeight;
+      const ratio = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : cw / (ch || 1);
+      const w = Math.min(cw, ch * ratio);
+      const h = w / ratio;
+      // The control bar's height: subtitles move above it while it shows.
+      const bar = (v.parentElement?.querySelector(".controls") as HTMLElement | null)?.offsetHeight ?? 0;
+      setPicture({ x: v.offsetLeft + (cw - w) / 2, y: v.offsetTop + (ch - h) / 2, w, h, ch, bar });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(v);
+    v.addEventListener("loadedmetadata", measure);
+    return () => {
+      ro.disconnect();
+      v.removeEventListener("loadedmetadata", measure);
+    };
+  }, [item]);
+
   // Styled subtitles (ASS: anime signs, positions, karaoke, the file's own
   // fonts) are drawn by libass over the video; plain WebVTT when that fails.
   const assCanvas = useRef<HTMLCanvasElement>(null);
+  const assRenderer = useRef<{ timeOffset: number; resize(force?: boolean): Promise<void> } | null>(null);
   const [assFailed, setAssFailed] = useState("");
   const sub = started?.subtitle;
   const assUrl = sub?.mode === "vtt" && sub.assUrl && assFailed !== sub.assUrl ? sub.assUrl : "";
@@ -486,8 +582,9 @@ export function Player({ itemId }: { itemId: string }) {
         if (gone) return;
         // Fonts come only from the file and the built-in default: never
         // looked up on the viewer's computer or online.
-        const r = new JASSUB({ video, canvas, subUrl: assUrl, fonts, queryFonts: false });
+        const r = new JASSUB({ video, canvas, subUrl: assUrl, fonts, queryFonts: false, timeOffset: -delayRef.current });
         renderer = r;
+        assRenderer.current = r;
         await r.ready;
       } catch (e) {
         console.warn("styled subtitles failed, showing plain ones", e);
@@ -496,9 +593,79 @@ export function Player({ itemId }: { itemId: string }) {
     })();
     return () => {
       gone = true;
+      assRenderer.current = null;
       void renderer?.destroy();
     };
   }, [assUrl, fontsUrl, playId]);
+  useEffect(() => {
+    const r = assRenderer.current;
+    if (!r) return;
+    // libass draws at the picture's time plus this offset.
+    r.timeOffset = -delay;
+    void r.resize(true).catch(() => undefined);
+  }, [delay]);
+  useEffect(() => {
+    applyCues();
+    const el = trackRef.current;
+    const track = el?.track;
+    el?.addEventListener("load", applyCues);
+    track?.addEventListener("cuechange", drawCues);
+    return () => {
+      el?.removeEventListener("load", applyCues);
+      track?.removeEventListener("cuechange", drawCues);
+    };
+  }, [applyCues, drawCues, started, assUrl]);
+
+  // Keyboard.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const v = videoRef.current;
+      if (!v || (e.target as HTMLElement)?.tagName === "SELECT") return;
+      wake();
+      switch (e.key) {
+        case " ":
+        case "k":
+          e.preventDefault();
+          if (v.paused) void v.play();
+          else v.pause();
+          break;
+        case "ArrowRight":
+          v.currentTime = Math.min(v.duration || Infinity, v.currentTime + 10);
+          break;
+        case "ArrowLeft":
+          v.currentTime = Math.max(0, v.currentTime - 10);
+          break;
+        case "f":
+          void toggleFullscreen();
+          break;
+        case "m":
+          v.muted = !v.muted;
+          break;
+        // Subtitle timing: Z earlier, X later (0.1 s; with Shift 1 s); V hides them.
+        case "z":
+        case "Z":
+        case "x":
+        case "X":
+          if (!subId) break;
+          e.preventDefault();
+          changeDelay(delayRef.current + (e.key.toLowerCase() === "z" ? -1 : 1) * (e.shiftKey ? 1 : 0.1));
+          break;
+        case "v":
+          if (!subId) break;
+          setSubsHidden((h) => {
+            say(h ? t("Subtitles shown") : t("Subtitles hidden"));
+            return !h;
+          });
+          break;
+        case "Escape":
+          if (menu) setMenu(false);
+          else if (!document.fullscreenElement) back(item);
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [item, menu, wake, subId, changeDelay, say]);
 
   // Seek bar.
   const barRef = useRef<HTMLDivElement>(null);
@@ -576,11 +743,38 @@ export function Player({ itemId }: { itemId: string }) {
         onError={onVideoError}
       >
         {started?.subtitle?.mode === "vtt" && started.subtitle.url && !assUrl && (
-          <track key={started.subtitle.id} kind="subtitles" src={started.subtitle.url} default label={t("Subtitles")} />
+          <track ref={trackRef} key={started.subtitle.id} kind="subtitles" src={started.subtitle.url} default label={t("Subtitles")} />
         )}
       </video>
       {/* A canvas can be handed to the renderer only once: a new one per stream. */}
-      {assUrl && <canvas key={`${playId}-${assUrl}`} ref={assCanvas} className="ass-subtitles" aria-hidden />}
+      {assUrl && (
+        <canvas key={`${playId}-${assUrl}`} ref={assCanvas} className="ass-subtitles" style={subsHidden ? { visibility: "hidden" } : undefined} aria-hidden />
+      )}
+      {started?.subtitle?.mode === "vtt" && !assUrl && (
+        <div
+          ref={cueBox}
+          className="subs-overlay"
+          aria-live="off"
+          style={{
+            left: picture.x,
+            width: picture.w,
+            bottom: Math.max(
+              picture.ch - (picture.y + picture.h) + (picture.h * subStyle.position) / 100,
+              idle && !paused && !menu ? 0 : picture.bar + 8,
+            ),
+            visibility: subsHidden ? "hidden" : undefined,
+            ...textCSS(subStyle, picture.h),
+            // The box goes behind each line, not the whole block.
+            backgroundColor: undefined,
+            ["--sub-bg" as string]: `rgb(0 0 0 / ${subStyle.background / 100})`,
+          }}
+        />
+      )}
+      {flash && (
+        <div className="player-flash" role="status">
+          {flash}
+        </div>
+      )}
 
       {buffering && !paused && <div className="spinner" aria-label={t("Loading")} />}
 
@@ -717,6 +911,26 @@ export function Player({ itemId }: { itemId: string }) {
               ))}
             </select>
           </label>
+          {subId && (
+            <div>
+              <span className="muted small">{t("Subtitle timing")}</span>
+              <div className="sub-delay">
+                <button type="button" className="small" aria-label={t("Show subtitles earlier")} onClick={() => changeDelay(delayRef.current - 0.1)}>
+                  {delayText(-0.1)}
+                </button>
+                <output aria-live="polite">{delayText(delay)} s</output>
+                <button type="button" className="small" aria-label={t("Show subtitles later")} onClick={() => changeDelay(delayRef.current + 0.1)}>
+                  {delayText(0.1)}
+                </button>
+                {delay !== 0 && (
+                  <button type="button" className="small link" onClick={() => changeDelay(0)}>
+                    {t("Reset")}
+                  </button>
+                )}
+              </div>
+              <span className="muted small keys-hint">{t("Keys: Z earlier, X later (with Shift by 1 s), V hides them.")}</span>
+            </div>
+          )}
           <label>
             <span className="muted small">{t("Quality")}</span>
             <select aria-label={t("Quality")} value={quality} onChange={(e) => changeTrack("quality", Number(e.target.value))}>

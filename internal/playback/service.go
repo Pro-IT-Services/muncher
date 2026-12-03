@@ -44,6 +44,8 @@ type Settings struct {
 	// the automatic order (cards first, then built-in graphics, fastest
 	// first).
 	Devices []DeviceSetting `json:"devices"`
+	// Subtitles is how text subtitles look unless a viewer chose otherwise.
+	Subtitles SubtitleStyle `json:"subtitles"`
 }
 
 // DeviceSetting is how one graphics device is used.
@@ -71,7 +73,8 @@ func (s Settings) Policy() transcode.Policy {
 }
 
 // DefaultSettings are used until an admin changes them.
-var DefaultSettings = Settings{HWAccel: "auto", MaxTranscodes: 3, Trickplay: true, Markers: true, Devices: []DeviceSetting{}}
+var DefaultSettings = Settings{HWAccel: "auto", MaxTranscodes: 3, Trickplay: true, Markers: true, Devices: []DeviceSetting{},
+	Subtitles: DefaultSubtitleStyle}
 
 const settingsKey = "playback.settings"
 
@@ -101,7 +104,7 @@ func (s Settings) Validate() error {
 	if s.MaxTranscodes < 0 || s.MaxTranscodes > 64 {
 		return errors.New("simultaneous transcodes must be 0 (no limit) to 64")
 	}
-	return nil
+	return s.Subtitles.Validate()
 }
 
 // Service is the playback module.
@@ -140,6 +143,10 @@ func (s *Service) LoadSettings(ctx context.Context) (Settings, error) {
 		if err := json.Unmarshal([]byte(raw), &st); err != nil {
 			return DefaultSettings, nil
 		}
+		// Saved before subtitles had a look of their own.
+		if st.Subtitles.Size == 0 {
+			st.Subtitles = DefaultSubtitleStyle
+		}
 	}
 	s.mu.Lock()
 	s.settings = &st
@@ -150,6 +157,14 @@ func (s *Service) LoadSettings(ctx context.Context) (Settings, error) {
 
 // SaveSettings stores settings.
 func (s *Service) SaveSettings(ctx context.Context, st Settings) error {
+	// Clients that do not know the subtitle look leave it out: keep it.
+	if st.Subtitles == (SubtitleStyle{}) {
+		cur, err := s.LoadSettings(ctx)
+		if err != nil {
+			return err
+		}
+		st.Subtitles = cur.Subtitles
+	}
 	if err := st.Validate(); err != nil {
 		return err
 	}
