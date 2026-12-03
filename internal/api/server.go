@@ -605,6 +605,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	// A page from another origin may sign in (TV apps), but only to get a
+	// token in the answer: it must not set this server's session cookie in
+	// the browser (login cross-site request forgery).
+	if req.UseCookie && crossOrigin(r) {
+		writeError(w, http.StatusForbidden, "cross_origin", "cross-origin request refused")
+		return
+	}
 	raw, p, err := s.Auth.Login(r.Context(), req.Username, req.Password, req.Code, req.Device, clientIP(r))
 	var rl *auth.RateLimitedError
 	switch {

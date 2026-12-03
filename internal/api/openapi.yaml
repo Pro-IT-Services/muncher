@@ -6,6 +6,12 @@ info:
     The Muncher server API. Browsers authenticate with the HttpOnly session
     cookie set by `POST /auth/login` with `useCookie: true`; other clients send
     `Authorization: Bearer <token>`. Errors always have the shape of `Error`.
+
+    Pages from another origin (apps that are web pages, such as the Samsung TV
+    app) may call the API: answers allow any origin, never with credentials.
+    Their unsafe requests must carry a bearer token, except device-code sign-in
+    and password sign-in without `useCookie`; a cookie session and setup are
+    never usable from another origin.
 servers:
   - url: /
 security:

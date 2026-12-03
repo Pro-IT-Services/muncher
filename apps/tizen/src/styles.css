@@ -1,0 +1,222 @@
+/* Muncher on Samsung TVs: the design canvas's foundations at the TV's 1920 × 1080 pixels.
+   Written for Chromium 63 (2019 TVs): no gap on flex boxes, no aspect-ratio, no inset. */
+
+:root {
+  --ground: #0f0d0a;
+  --surface: #1a1712;
+  --raised: #241f18;
+  --line: #352e24;
+  --paper: #f3ede2;
+  --paper-soft: #d8cebe;
+  --quiet: #a89c8a;
+  --amber: #f5b83d;
+  --ink: #17120a;
+  --ok: #6fcf8f;
+  --error: #ff7a6b;
+  --wash: rgba(243, 237, 226, 0.12);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--paper);
+  font-family: "SamsungOne", "Tizen Sans", Inter, Roboto, sans-serif;
+  font-size: 28px;
+  -webkit-font-smoothing: antialiased;
+}
+#root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+[data-focus] { outline: none; cursor: pointer; }
+h1, h2, p { margin: 0; }
+
+/* Type */
+.title { font-size: 104px; line-height: 0.95; font-weight: 800; letter-spacing: -3px; }
+.page-heading { font-size: 60px; font-weight: 800; letter-spacing: -1.6px; }
+.row-heading { font-size: 32px; font-weight: 700; margin: 0 0 22px 48px; }
+.meta { font-size: 28px; color: var(--paper-soft); }
+.meta span { margin-right: 28px; }
+.body { font-size: 30px; line-height: 1.42; color: var(--paper-soft); }
+.caption { font-size: 22px; color: var(--quiet); }
+.error { color: var(--error); }
+
+/* Buttons: amber when focused, a light wash when not. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  height: 72px;
+  padding: 0 32px;
+  margin-right: 18px;
+  border-radius: 20px;
+  background: var(--wash);
+  color: var(--paper);
+  font-size: 27px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: transform 150ms ease-out, background-color 150ms;
+}
+.btn.large { height: 84px; padding: 0 40px; font-size: 30px; }
+.btn svg { width: 30px; height: 30px; margin-right: 14px; fill: currentColor; }
+.btn:focus { background: var(--amber); color: var(--ink); transform: scale(1.05); }
+
+/* The focus style for artwork: lift, amber ring, and a bite out of the top right corner. */
+.card { position: relative; flex: none; margin-right: 32px; transition: transform 150ms ease-out; }
+.card .art {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--raised);
+}
+.card .art img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.card .art .fallback {
+  position: absolute; left: 20px; right: 20px; bottom: 18px;
+  font-size: 28px; font-weight: 700; color: var(--quiet); line-height: 1.15;
+}
+.card:focus { transform: scale(1.07); z-index: 2; }
+.card:focus .art { box-shadow: 0 0 0 5px var(--amber), 0 26px 60px rgba(0, 0, 0, 0.65); overflow: visible; }
+.card:focus .art img { border-radius: 14px; }
+.card:focus .art::after {
+  content: "";
+  position: absolute;
+  top: -22px; right: -22px;
+  width: 50px; height: 50px;
+  border-radius: 50%;
+  background: var(--ground);
+}
+.card:focus .art::before {
+  content: "";
+  position: absolute;
+  top: 2px; right: 30px;
+  width: 15px; height: 15px;
+  border-radius: 50%;
+  background: var(--ground);
+  z-index: 1;
+}
+.card .name { margin-top: 16px; font-size: 26px; font-weight: 600; color: var(--paper-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card:focus .name { color: var(--paper); }
+.card .line { font-size: 22px; color: var(--quiet); white-space: nowrap; }
+.progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(243, 237, 226, 0.2); border-radius: 0 0 14px 14px; overflow: hidden; }
+.progress div { height: 8px; background: var(--amber); }
+.poster .art { width: 220px; height: 330px; }
+.poster { width: 220px; }
+.wide .art { width: 432px; height: 243px; }
+.wide { width: 432px; }
+
+/* Rows scroll sideways inside a fixed-height band. */
+.row { display: flex; overflow: hidden; padding: 24px 48px 16px; }
+
+/* The left rail: icons when closed, names when focus is in it. */
+.rail {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 120px; z-index: 10;
+  display: flex; flex-direction: column; justify-content: center;
+  padding: 0 28px;
+  background: linear-gradient(90deg, rgba(15, 13, 10, 0.9), rgba(15, 13, 10, 0));
+  transition: width 150ms ease-out;
+}
+.rail.open { width: 460px; background: linear-gradient(90deg, #0f0d0a 60%, rgba(15, 13, 10, 0.85)); }
+.rail .who { position: absolute; top: 56px; left: 40px; font-size: 24px; color: var(--quiet); opacity: 0; }
+.rail.open .who { opacity: 1; }
+.rail .entry {
+  display: flex; align-items: center; height: 68px; margin: 3px 0; padding: 0 18px;
+  border-radius: 18px; color: var(--quiet); font-size: 27px; font-weight: 600; white-space: nowrap; overflow: hidden;
+}
+.rail .entry svg { width: 30px; height: 30px; flex: none; margin-right: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rail .entry.current { color: var(--amber); background: rgba(245, 184, 61, 0.14); }
+.rail .entry:focus { color: var(--ink); background: var(--amber); }
+.rail .bottom { position: absolute; bottom: 56px; left: 28px; right: 28px; }
+.rail-dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(15, 13, 10, 0.6); z-index: 9; }
+.screen { position: absolute; left: 120px; top: 0; right: 0; bottom: 0; }
+.screen.full { left: 0; }
+
+/* Home */
+.hero { position: absolute; left: 0; top: 0; right: 0; height: 700px; }
+.hero .backdrop { position: absolute; right: 0; top: 0; width: 1460px; height: 700px; background-size: cover; background-position: center top; }
+.hero .shade-x { position: absolute; right: 0; top: 0; width: 1460px; height: 700px; background: linear-gradient(90deg, #0f0d0a 0%, rgba(15, 13, 10, 0.92) 22%, rgba(15, 13, 10, 0.35) 55%, rgba(15, 13, 10, 0) 80%); }
+.hero .shade-y { position: absolute; left: 0; right: 0; top: 380px; height: 320px; background: linear-gradient(180deg, rgba(15, 13, 10, 0), #0f0d0a 92%); }
+.hero .text { position: absolute; left: 56px; top: 132px; width: 900px; }
+.hero .text .meta { margin-top: 22px; }
+.rows { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; padding-top: 560px; }
+
+/* Library */
+.library { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; padding: 64px 0 0 48px; }
+.library .heading { display: flex; align-items: baseline; }
+.library .heading .caption { margin-left: 24px; font-size: 26px; }
+.sorts { margin: 28px 0 20px; }
+.sorts .btn { height: 60px; font-size: 24px; padding: 0 26px; }
+.grid { display: flex; flex-wrap: wrap; height: 880px; overflow: hidden; padding: 20px 0 0 4px; }
+.grid .card { margin: 0 32px 40px 0; }
+
+/* Title pages */
+.page { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }
+.page .backdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-size: cover; background-position: center top; }
+.page .shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(90deg, #0f0d0a 0%, rgba(15, 13, 10, 0.94) 30%, rgba(15, 13, 10, 0.5) 58%, rgba(15, 13, 10, 0.1) 80%), linear-gradient(0deg, #0f0d0a 0%, rgba(15, 13, 10, 0.85) 22%, rgba(15, 13, 10, 0) 50%); }
+.page .info { position: absolute; left: 136px; top: 110px; width: 1080px; }
+.page .info > * { margin-bottom: 22px; }
+.badges .badge { display: inline-block; margin-right: 10px; padding: 4px 10px; border-radius: 8px; border: 2px solid #5a4e3c; font-size: 20px; font-weight: 700; }
+.cast { display: flex; }
+.cast div { margin-right: 44px; font-size: 23px; font-weight: 600; }
+.cast span { display: block; font-weight: 500; color: var(--quiet); }
+
+/* Show page */
+.seasons { position: absolute; left: 136px; top: 96px; width: 470px; }
+.seasons .title { font-size: 76px; letter-spacing: -2.5px; margin-bottom: 18px; }
+.seasons .entry { display: flex; justify-content: space-between; height: 68px; align-items: center; padding: 0 24px; margin-top: 6px; border-radius: 18px; font-size: 27px; font-weight: 600; color: var(--paper-soft); }
+.seasons .entry.current { color: var(--amber); background: rgba(245, 184, 61, 0.14); }
+.seasons .entry:focus { background: var(--amber); color: var(--ink); }
+.episodes { position: absolute; left: 700px; top: 80px; right: 96px; bottom: 0; overflow: hidden; padding-top: 16px; }
+.episode { position: relative; display: flex; align-items: center; padding: 18px; margin-bottom: 16px; border-radius: 24px; transition: transform 150ms; }
+.episode .still { position: relative; width: 300px; height: 169px; flex: none; border-radius: 14px; overflow: hidden; background: var(--raised); margin-right: 32px; }
+.episode .still img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.episode .name { font-size: 30px; font-weight: 700; color: var(--paper-soft); }
+.episode:focus { background: var(--surface); box-shadow: 0 0 0 5px var(--amber), 0 24px 60px rgba(0, 0, 0, 0.55); transform: scale(1.02); }
+.episode:focus .name { color: var(--paper); }
+.episode .watched { margin-left: auto; color: var(--ok); font-size: 26px; }
+
+/* Sign-in */
+.signin { position: absolute; left: 176px; top: 150px; width: 1100px; }
+.signin > * { margin-bottom: 28px; }
+.signin .title { font-size: 72px; letter-spacing: -2.4px; }
+.signin input {
+  width: 920px; height: 84px; padding: 0 28px; border-radius: 18px; border: 2px solid var(--line);
+  background: var(--raised); color: var(--paper); font: inherit; font-size: 34px; outline: none;
+}
+.signin input:focus { border: 4px solid var(--amber); }
+.code { display: flex; align-items: center; }
+.code span { display: inline-flex; align-items: center; justify-content: center; width: 96px; height: 120px; margin-right: 14px; border-radius: 18px; background: var(--surface); border: 2px solid var(--line); font-size: 68px; font-weight: 800; color: var(--amber); }
+.code i { width: 24px; }
+.logo svg { width: 96px; height: 96px; }
+
+/* Player */
+.player { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #000; }
+.player video, .player object { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.player .shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.75) 0%, transparent 30%, transparent 55%, rgba(0, 0, 0, 0.88) 100%); }
+.player .top { position: absolute; left: 136px; right: 136px; top: 64px; display: flex; justify-content: space-between; }
+.player .top .how { font-size: 22px; color: var(--quiet); }
+.player .bottom { position: absolute; left: 136px; right: 136px; bottom: 40px; }
+.seek { position: relative; height: 44px; display: flex; align-items: center; }
+.seek .track { position: relative; width: 100%; height: 10px; border-radius: 5px; background: rgba(243, 237, 226, 0.25); }
+.seek .done { position: absolute; left: 0; top: 0; height: 10px; border-radius: 5px; background: var(--amber); }
+.seek .knob { position: absolute; top: -9px; width: 28px; height: 28px; margin-left: -14px; border-radius: 50%; background: var(--paper); }
+.seek:focus .knob { top: -13px; width: 36px; height: 36px; margin-left: -18px; box-shadow: 0 0 0 6px rgba(243, 237, 226, 0.25); }
+.seek .intro { position: absolute; top: -6px; height: 22px; border: 2px solid rgba(243, 237, 226, 0.6); border-radius: 4px; }
+.times { display: flex; justify-content: space-between; margin: 16px 0 20px; font-size: 24px; color: var(--paper-soft); }
+.player .btn { height: 60px; font-size: 22px; padding: 0 24px; margin-right: 14px; }
+.skip { position: absolute; right: 136px; bottom: 260px; }
+.skip.low { bottom: 70px; }
+.subtitles { position: absolute; left: 160px; right: 160px; text-align: center; white-space: pre-line; line-height: 1.25; font-weight: 600; pointer-events: none; }
+.subtitles span { padding: 0 8px; }
+.tracks { position: absolute; right: 0; top: 0; bottom: 0; width: 820px; padding: 72px 64px; background: rgba(26, 23, 18, 0.97); border-left: 1px solid var(--line); display: flex; }
+.tracks .col { flex: 1; margin-right: 32px; }
+.tracks h2 { font-size: 26px; color: var(--quiet); margin-bottom: 18px; }
+.tracks .opt { display: flex; justify-content: space-between; padding: 16px 20px; margin-bottom: 6px; border-radius: 16px; font-size: 25px; font-weight: 600; color: var(--paper-soft); }
+.tracks .opt.chosen { color: var(--amber); background: rgba(245, 184, 61, 0.14); }
+.tracks .opt:focus { background: var(--amber); color: var(--ink); }
+.center-msg { position: absolute; left: 0; right: 0; top: 440px; text-align: center; }
+.center-msg .btn { margin-top: 28px; }
+
+/* Dialogs */
+.dialog-dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); z-index: 20; }
+.dialog { position: absolute; left: 560px; top: 330px; width: 800px; padding: 56px; border-radius: 32px; background: var(--surface); z-index: 21; }
+.dialog > * { margin-bottom: 28px; }
