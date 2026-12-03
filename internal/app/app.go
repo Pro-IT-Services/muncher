@@ -437,16 +437,21 @@ func (a *App) enterNormal(store db.Store) {
 	// The Jellyfin-compatible API, on its own port when switched on.
 	if h, err := api.NewJellyfinHandler(deps); err != nil {
 		a.log.Error("Jellyfin-compatible API unavailable", "err", err)
+		a.setHandler(api.NewHandler(deps))
 	} else {
-		jf := &jellyfin{store: store, log: a.log, handler: h}
+		jf := &jellyfin{store: store, log: a.log}
 		jf.serverID, _ = api.JellyfinServerID(a.ctx, store)
 		deps.Jellyfin = jf
+		web := api.NewHandler(deps)
+		// The official Jellyfin phone app opens the server's web interface:
+		// Muncher's, on the same port.
+		jf.handler = api.JellyfinWithWeb(h, web)
 		jf.start(a.ctx)
 		a.mu.Lock()
 		a.jf = jf
 		a.mu.Unlock()
+		a.setHandler(web)
 	}
-	a.setHandler(api.NewHandler(deps))
 	a.log.Info("server is ready")
 }
 

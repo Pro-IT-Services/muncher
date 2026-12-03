@@ -12,7 +12,8 @@ Jellyfin-compatible API (decision D1). The agreed list (2026-12-02):
 Muncher's own web interface stays the web client. The official Jellyfin app for Android phones,
 and the webOS and Tizen TV apps, show Jellyfin's own web interface from the server, which Muncher
 does not have (and could not ship without taking on its licence, see D3), so they are not on
-the list.
+the list. They still connect: the Jellyfin port sends their /web/ to Muncher's web interface, which
+they then show inside the app (Muncher's pages and player, signed in with a Muncher account).
 
 ## Before you start
 

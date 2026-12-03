@@ -418,6 +418,10 @@ Implementation notes (Phase 7, first part: the Jellyfin-compatible API):
 - Agreed app list (2026-12-02): Findroid, Swiftfin, Infuse, Jellyfin for Android TV / Fire TV.
   Muncher's web interface stays the web client; the official Jellyfin phone app and the webOS
   and Tizen apps show Jellyfin's own web interface from the server and are not covered.
+  Since 2026-12-03 the Jellyfin port also serves Muncher's web interface: /web/ (what those apps
+  open) goes to it on the same address, so they connect and show Muncher's interface and player
+  inside them (not Jellyfin's). Only the web interface's own paths (/, /api/v1/, /assets/, its
+  lower-case page paths and root files) go there; everything else stays with the Jellyfin API.
   Chromecast, offline downloads and watch together follow as the next parts of Phase 7.
 - Written from the public description of Jellyfin's HTTP API (D3 stays open: no Jellyfin code),
   answering as Jellyfin 10.10.7 for the calls these apps make. It runs on its own port (8096 by

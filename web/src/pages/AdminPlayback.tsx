@@ -5,11 +5,13 @@ import { Alert, Field, ask } from "../components";
 import { count, relative, reasonName } from "../format";
 import { Link } from "../router";
 import { N_, t } from "../i18n";
+import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from "../subtitleStyle";
+import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type DeviceSetting = { id: string; enabled: boolean; maxStreams: number };
-type Settings = { hwaccel: string; maxTranscodes: number; trickplay: boolean; markers: boolean; devices: DeviceSetting[] };
+type Settings = { hwaccel: string; maxTranscodes: number; trickplay: boolean; markers: boolean; devices: DeviceSetting[]; subtitles: SubtitleStyle };
 type Result = {
   backend: string;
   encode: boolean;
@@ -287,6 +289,9 @@ export function PlaybackSettings() {
           <input type="checkbox" checked={draft.markers} onChange={(e) => setDraft({ ...draft, markers: e.target.checked })} />{" "}
           {t("Find intros and credits")} {view.fingerprinting ? "" : t("(chapter names only: this FFmpeg has no Chromaprint)")}
         </label>
+        <h3>{t("Subtitles")}</h3>
+        <p className="muted small">{t("How subtitles look for everyone who has not chosen their own look in their account.")}</p>
+        <SubtitleStyleEditor value={draft.subtitles ?? DEFAULT_SUBTITLE_STYLE} onChange={(s) => setDraft({ ...draft, subtitles: s })} />
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <div className="actions">
