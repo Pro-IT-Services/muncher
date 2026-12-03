@@ -60,6 +60,20 @@ export function FeaturesPanel() {
             {t("Each person gets picks from the libraries on Home, and More like this on titles, from what they watched. Worked out on this server; nothing is sent anywhere.")}
           </span>
         </label>
+        <label className="check">
+          <input type="checkbox" checked={!!f.watchOrderList} onChange={(e) => setF({ ...f, watchOrderList: e.target.checked })} />
+          <span>
+            <strong>{t("Full watch order on anime pages")}</strong> ·{" "}
+            {t("Every series, film and special of the story, also the ones not in the library. The default for everyone; each person can choose otherwise in their account.")}
+          </span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={f.adminTwoFactor !== false} onChange={(e) => setF({ ...f, adminTwoFactor: e.target.checked })} />
+          <span>
+            <strong>{t("Administrators need two-factor sign-in")}</strong> ·{" "}
+            {t("Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.")}
+          </span>
+        </label>
         <p className="muted small">
           {t("Requests and Discover are switched on and off with the other request settings:")} <Link to="/admin/requests">{t("Requests")}</Link>
         </p>

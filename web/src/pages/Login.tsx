@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { api, browserDevice, type SystemInfo } from "../api";
+import { api, ApiError, browserDevice, type SystemInfo } from "../api";
 import { Alert, Field, Logo } from "../components";
 import { t } from "../i18n";
 
 export function Login(props: { info: SystemInfo; notice?: string; onSignedIn: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -17,11 +19,18 @@ export function Login(props: { info: SystemInfo; notice?: string; onSignedIn: ()
       await api.post("/api/v1/auth/login", {
         username: username.trim(),
         password,
+        code: needsCode ? code.trim() : undefined,
         device: browserDevice(),
         useCookie: true,
       });
       props.onSignedIn();
     } catch (e) {
+      // An account with two-factor sign-in: ask for the code, then try again.
+      if (e instanceof ApiError && e.code === "totp_required" && !needsCode) {
+        setNeedsCode(true);
+        setBusy(false);
+        return;
+      }
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
@@ -51,6 +60,18 @@ export function Login(props: { info: SystemInfo; notice?: string; onSignedIn: ()
             required
           />
         </Field>
+        {needsCode && (
+          <Field label={t("Code from the app, or a recovery code")}>
+            <input
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              autoComplete="one-time-code"
+              inputMode="text"
+              required
+            />
+          </Field>
+        )}
         <Alert>{error}</Alert>
         <div className="actions">
           <span className="spacer" />

@@ -36,6 +36,9 @@ Then open http://<host>:8585 and follow the setup.
 
 - Converted video is written to `/config/cache/transcode` while it plays; mount a
   tmpfs there (`--tmpfs /config/cache/transcode`) to spare the disk.
+- Behind a reverse proxy, name it in `MUNCHER_TRUSTED_PROXIES` (its address on the
+  Docker network, for example `172.18.0.2`) so Muncher sees each visitor's address and
+  HTTPS; see [docs/reverse-proxy.md](../../docs/reverse-proxy.md).
 - PostgreSQL instead of SQLite: choose it in the setup, or set
   `MUNCHER_DB_DRIVER=postgres` and the `MUNCHER_DB_PG_*` variables.
 - Managed libraries (renaming, NFO and artwork files) need the media mount to

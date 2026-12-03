@@ -77,6 +77,10 @@ type Service struct {
 	log     *slog.Logger
 	now     func() time.Time
 
+	// Secrets encrypts two-factor secrets (nil: two-factor sign-in cannot be
+	// set up).
+	Secrets SecretBox
+
 	// OnActivity, if set, is called with each activity entry after it is stored.
 	OnActivity func(*domain.Activity)
 
@@ -95,24 +99,38 @@ func NewService(store db.Store, log *slog.Logger) *Service {
 	return &Service{store: store, limiter: NewLimiter(), log: log, now: db.Now}
 }
 
+// SecretBox encrypts and decrypts small secrets with the server's key.
+type SecretBox interface {
+	Encrypt(plain string) (string, error)
+	Decrypt(value string) (string, error)
+}
+
 // Login verifies credentials and issues a session token for the device.
-// Signing in again from the same device replaces its previous token.
-func (s *Service) Login(ctx context.Context, username, password string, dev DeviceInfo, ip string) (string, *Principal, error) {
+// Signing in again from the same device replaces its previous token. code is
+// the second factor, for accounts that have one (ErrTOTPRequired without).
+func (s *Service) Login(ctx context.Context, username, password, code string, dev DeviceInfo, ip string) (string, *Principal, error) {
 	acct := domain.NormalizeUsername(username)
-	if ok, wait := s.limiter.Allow(ip, acct); !ok {
+	ok, wait, release := s.limiter.Begin(ip, acct)
+	defer release()
+	if !ok {
 		return "", nil, &RateLimitedError{RetryAfter: wait}
 	}
 
 	u, err := s.store.Users().GetByUsername(ctx, acct)
 	if errors.Is(err, db.ErrNotFound) {
-		_, _ = VerifyPassword(password, dummyHash)
+		if _, err := VerifyPasswordCtx(ctx, password, dummyHash); errors.Is(err, ErrBusy) {
+			return "", nil, err
+		}
 		s.limiter.Fail(ip, acct)
 		return "", nil, ErrInvalidCredentials
 	}
 	if err != nil {
 		return "", nil, err
 	}
-	ok, err := VerifyPassword(password, u.PasswordHash)
+	ok, err = VerifyPasswordCtx(ctx, password, u.PasswordHash)
+	if errors.Is(err, ErrBusy) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return "", nil, ErrBusy
+	}
 	if err != nil {
 		s.log.Error("stored password hash unreadable", "user", u.ID, "err", err)
 		return "", nil, ErrInvalidCredentials
@@ -125,14 +143,31 @@ func (s *Service) Login(ctx context.Context, username, password string, dev Devi
 	if u.Disabled {
 		return "", nil, ErrAccountDisabled
 	}
+	switch err := s.CheckTOTP(ctx, u, code); {
+	case errors.Is(err, ErrTOTPRequired):
+		return "", nil, err // the password was right: not a failure
+	case errors.Is(err, ErrTOTPInvalid):
+		s.limiter.Fail(ip, acct)
+		s.audit(ctx, u.ID, "warn", "auth.login_failed", "Wrong two-factor code for "+u.Username, ip)
+		return "", nil, err
+	case err != nil:
+		return "", nil, err
+	}
 	s.limiter.Succeed(ip, acct)
-	return s.Issue(ctx, u, dev, ip, "signed in")
+	return s.issue(ctx, u, dev, ip, "signed in", u.PasswordHash)
 }
 
 // Issue creates a session token for a user's device (after a password
 // check, or a device code the user approved). Signing in again from the same
 // device replaces its previous token.
 func (s *Service) Issue(ctx context.Context, u *domain.User, dev DeviceInfo, ip, how string) (string, *Principal, error) {
+	return s.issue(ctx, u, dev, ip, how, "")
+}
+
+// issue is Issue bound to the password hash a sign-in was checked against:
+// if the password changed (or the account was disabled) meanwhile, no token
+// is issued, so a sign-in that raced a password change cannot outlive it.
+func (s *Service) issue(ctx context.Context, u *domain.User, dev DeviceInfo, ip, how, verifiedHash string) (string, *Principal, error) {
 	if u.Disabled {
 		return "", nil, ErrAccountDisabled
 	}
@@ -150,6 +185,17 @@ func (s *Service) Issue(ctx context.Context, u *domain.User, dev DeviceInfo, ip,
 
 	var entry *domain.Activity
 	err := s.store.InTx(ctx, func(r db.Repos) error {
+		if verifiedHash != "" {
+			// First statement: it takes the user row's lock, so it serializes
+			// with a password change or admin reset.
+			ok, err := r.Users().SetLastLoginIfCredential(ctx, u.ID, now, verifiedHash)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrInvalidCredentials
+			}
+		}
 		d, err := r.Devices().GetByClientID(ctx, u.ID, dev.ID)
 		switch {
 		case errors.Is(err, db.ErrNotFound):

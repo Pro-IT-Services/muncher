@@ -7,8 +7,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"muncher/internal/domain"
 )
 
 // Device-code sign-in (as in RFC 8628) for TVs and other devices without a
@@ -47,7 +45,11 @@ type pendingCode struct {
 	expires    time.Time
 	lastPoll   time.Time
 	approvedBy string
-	denied     bool
+	// approvedWith is the approving session's token: if it is revoked (a
+	// password change, sign-out, removed device) before the device polls,
+	// the approval no longer counts.
+	approvedWith string
+	denied       bool
 }
 
 type deviceCodes struct {
@@ -160,7 +162,8 @@ func (s *Service) LookupDeviceCode(userID, userCode string) (DeviceInfo, error) 
 }
 
 // DecideDeviceCode approves (or declines) a code for the signed-in user.
-func (s *Service) DecideDeviceCode(ctx context.Context, u *domain.User, userCode string, approve bool) (DeviceInfo, error) {
+func (s *Service) DecideDeviceCode(ctx context.Context, by *Principal, userCode string, approve bool) (DeviceInfo, error) {
+	u := by.User
 	dev, err := s.LookupDeviceCode(u.ID, userCode)
 	if err != nil {
 		return dev, err
@@ -171,6 +174,9 @@ func (s *Service) DecideDeviceCode(ctx context.Context, u *domain.User, userCode
 	if p != nil {
 		if approve {
 			p.approvedBy = u.ID
+			if by.Token != nil {
+				p.approvedWith = by.Token.ID
+			}
 		} else {
 			p.denied = true
 		}
@@ -222,8 +228,23 @@ func (s *Service) PollDeviceCode(ctx context.Context, deviceCode, ip string) (st
 	// One use only.
 	delete(c.byDevice, hash)
 	delete(c.byUser, p.userCode)
-	userID, dev := p.approvedBy, p.dev
+	userID, dev, with := p.approvedBy, p.dev, p.approvedWith
 	c.mu.Unlock()
+
+	// The approving session must still be valid.
+	toks, err := s.store.Tokens().ListByUser(ctx, userID)
+	if err != nil {
+		return "", nil, err
+	}
+	live := false
+	for _, t := range toks {
+		if t.ID == with && t.Usable(now) {
+			live = true
+		}
+	}
+	if !live {
+		return "", nil, ErrDeniedCode
+	}
 
 	u, err := s.store.Users().Get(ctx, userID)
 	if err != nil {

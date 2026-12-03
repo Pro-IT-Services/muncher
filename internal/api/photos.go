@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -325,11 +324,12 @@ func (s *server) photoPicture(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "file not available")
 		return
 	}
-	path, _, err := s.safeFile(r, f.ID)
+	pfh, path, _, err := s.openSafe(r, f.ID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "file not available")
 		return
 	}
+	defer pfh.Close()
 	src := photos.Source{FileID: f.ID, Path: path, ContentHash: f.ContentHash, Format: f.Container, Orientation: 1}
 	if it.Kind == domain.ItemHomeVideo {
 		src.Format = "video"
@@ -339,12 +339,7 @@ func (s *server) photoPicture(w http.ResponseWriter, r *http.Request) {
 	size := photos.Size(r.PathValue("size"))
 	if size == "original" {
 		if it.Kind == domain.ItemPhoto && photos.BrowserFormat(src.Format) && src.Orientation <= 1 {
-			fh, err := os.Open(path)
-			if err != nil {
-				writeError(w, http.StatusNotFound, "not_found", "file not available")
-				return
-			}
-			defer fh.Close()
+			fh := pfh
 			st, err := fh.Stat()
 			if err != nil {
 				writeError(w, http.StatusNotFound, "not_found", "file not available")

@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"muncher/internal/auth"
 	"muncher/internal/config"
 )
 
@@ -29,6 +30,38 @@ type client struct {
 	// remote makes requests look relayed from the internet (a forwarded
 	// header), so the setup token is required as for a stranger.
 	remote bool
+	// totp is the signed-in person's two-factor secret, once set up, and
+	// recovery the unused recovery codes.
+	totp     string
+	recovery []string
+}
+
+// enable2FA turns on two-factor sign-in for the signed-in person, as the
+// admin pages demand of administrators.
+func (c *client) enable2FA(password string) {
+	c.t.Helper()
+	st := c.do("POST", "/api/v1/me/2fa/setup", map[string]any{"password": password}, 200)
+	c.totp, _ = st["secret"].(string)
+	out := c.do("POST", "/api/v1/me/2fa/enable", map[string]any{"code": auth.TOTPCode(c.totp, time.Now())}, 200)
+	for _, r := range out["recoveryCodes"].([]any) {
+		c.recovery = append(c.recovery, r.(string))
+	}
+}
+
+// recoveryCode hands out an unused recovery code.
+func (c *client) recoveryCode() string {
+	c.t.Helper()
+	if len(c.recovery) == 0 {
+		c.t.Fatal("no recovery codes left")
+	}
+	r := c.recovery[0]
+	c.recovery = c.recovery[1:]
+	return r
+}
+
+// nextCode is a code not used yet (the one after the current time step).
+func nextCode(secret string) string {
+	return auth.TOTPCode(secret, time.Now().Add(30*time.Second))
 }
 
 func (c *client) do(method, path string, body any, wantStatus int) map[string]any {
@@ -154,7 +187,25 @@ func runSetupFlow(t *testing.T, database map[string]any) {
 	if me["username"] != "Marko" || me["role"] != "owner" {
 		t.Fatalf("me = %v", me)
 	}
+	// The admin pages wait for two-factor sign-in.
+	if e := c.do("GET", "/api/v1/admin/activity", nil, 403); e["error"].(map[string]any)["code"] != "2fa_required" {
+		t.Fatalf("admin pages without two-factor sign-in: %v", e)
+	}
+	if st := c.do("GET", "/api/v1/me/2fa", nil, 200); st["required"] != true || st["enabled"] != false || st["available"] != true {
+		t.Fatalf("2fa status before setup: %v", st)
+	}
+	c.do("POST", "/api/v1/me/2fa/setup", map[string]any{"password": "wrong password!"}, 422)
+	c.enable2FA("a good long phrase")
+	if st := c.do("GET", "/api/v1/me/2fa", nil, 200); st["enabled"] != true || st["recoveryCodesLeft"] != float64(10) {
+		t.Fatalf("2fa status after setup: %v", st)
+	}
+	// Replacing a working setup needs its code, not just the password.
+	c.do("POST", "/api/v1/me/2fa/setup", map[string]any{"password": "a good long phrase"}, 422)
 	c.do("GET", "/api/v1/admin/activity", nil, 200)
+	// Only the owner may lift the requirement, and the owner may.
+	c.do("PUT", "/api/v1/admin/settings/features", map[string]any{"adminTwoFactor": false}, 200)
+	c.do("PUT", "/api/v1/admin/settings/features", map[string]any{"adminTwoFactor": true}, 200)
+	secret := c.totp
 	// The wizard's metadata choice was kept.
 	ms := c.do("GET", "/api/v1/admin/settings/metadata", nil, 200)
 	if ms["language"] != "sk-SK" || ms["country"] != "SK" || ms["useBuiltIn"] != false {
@@ -175,7 +226,12 @@ func runSetupFlow(t *testing.T, database map[string]any) {
 	if c.do("GET", "/api/v1/system/info", nil, 200)["mode"] != "normal" {
 		t.Fatal("restarted server is not in normal mode")
 	}
-	tok := c.do("POST", "/api/v1/auth/login", map[string]any{"username": "Marko", "password": "a good long phrase"}, 200)
+	// Now the password alone is not enough, nor a made-up code.
+	if e := c.do("POST", "/api/v1/auth/login", map[string]any{"username": "Marko", "password": "a good long phrase"}, 401); e["error"].(map[string]any)["code"] != "totp_required" {
+		t.Fatalf("login without the second factor: %v", e)
+	}
+	c.do("POST", "/api/v1/auth/login", map[string]any{"username": "Marko", "password": "a good long phrase", "code": "000000"}, 401)
+	tok := c.do("POST", "/api/v1/auth/login", map[string]any{"username": "Marko", "password": "a good long phrase", "code": nextCode(secret)}, 200)
 	raw, _ := tok["token"].(string)
 	req, _ := http.NewRequest("GET", c.base+"/api/v1/me/devices", nil)
 	req.Header.Set("Authorization", "Bearer "+raw)

@@ -15,12 +15,17 @@ import (
 	"muncher/internal/testmedia"
 )
 
-// signIn returns a client for another person, with its own cookies.
+// signIn returns a client for another person, with its own cookies. The
+// owner (who has two-factor sign-in) signs in with a recovery code.
 func signIn(t *testing.T, owner *client, username, password string) *client {
 	t.Helper()
 	jar, _ := cookiejar.New(nil)
 	c := &client{t: t, base: owner.base, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
-	c.do("POST", "/api/v1/auth/login", map[string]any{"username": username, "password": password, "useCookie": true}, 200)
+	code := ""
+	if username == "owner" {
+		code = owner.recoveryCode()
+	}
+	c.do("POST", "/api/v1/auth/login", map[string]any{"username": username, "password": password, "code": code, "useCookie": true}, 200)
 	return c
 }
 
@@ -127,6 +132,9 @@ func TestHouseholdScenario(t *testing.T) {
 	dad := signIn(t, owner, "dad", "dads long passphrase")
 	kidc := signIn(t, owner, "kid", "kids long passphrase")
 	momc := signIn(t, owner, "mom", "moms long passphrase")
+	// An admin needs two-factor sign-in for the admin pages.
+	momc.do("GET", "/api/v1/admin/users", nil, 403)
+	momc.enable2FA("moms long passphrase")
 
 	// What each person sees.
 	if got := titlesOf(t, dad, "/api/v1/libraries/"+movies+"/items"); len(got) != 3 {

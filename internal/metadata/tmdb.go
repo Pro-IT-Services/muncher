@@ -18,6 +18,7 @@ import (
 	"muncher/internal/db"
 	"muncher/internal/domain"
 	"muncher/internal/lang"
+	"muncher/internal/ratings"
 )
 
 // TMDb endpoints. MUNCHER_TMDB_URL and MUNCHER_TMDB_IMAGE_URL point them at
@@ -586,9 +587,18 @@ func (t *TMDb) movieCertification(m tmdbMovie) string {
 		return ""
 	}
 	if c := pick(t.country); c != "" {
-		return c
+		return withCountry(t.country, c)
 	}
-	return pick("US")
+	return withCountry("US", pick("US"))
+}
+
+// withCountry keeps the issuing country with a label whose meaning depends
+// on it ("C" is for children in Canada, adults only in Mexico).
+func withCountry(country, label string) string {
+	if label != "" && country != "" && ratings.Ambiguous(label) {
+		return strings.ToUpper(country) + ":" + label
+	}
+	return label
 }
 
 type tmdbShow struct {
@@ -672,13 +682,13 @@ func (t *TMDb) Show(ctx context.Context, id string) (*ItemMeta, error) {
 	}
 	for _, r := range s.ContentRatings.Results {
 		if r.ISO31661 == t.country {
-			out.ContentRating = r.Rating
+			out.ContentRating = withCountry(r.ISO31661, r.Rating)
 		}
 	}
 	if out.ContentRating == "" {
 		for _, r := range s.ContentRatings.Results {
 			if r.ISO31661 == "US" {
-				out.ContentRating = r.Rating
+				out.ContentRating = withCountry("US", r.Rating)
 			}
 		}
 	}

@@ -133,6 +133,12 @@ paths:
               properties:
                 username: { type: string }
                 password: { type: string }
+                code:
+                  type: string
+                  description: >
+                    The second factor, for accounts with two-factor sign-in: a 6-digit code from the
+                    authenticator app, or one of the recovery codes. Without it such an account gets
+                    401 totp_required; a wrong or reused code gives 401 totp_invalid.
                 useCookie:
                   type: boolean
                   description: Set the session cookie instead of returning the token.
@@ -151,6 +157,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 
   /api/v1/auth/logout:
     post:
@@ -1296,6 +1303,17 @@ paths:
         "204": { description: Signed out }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/v1/admin/users/{id}/2fa:
+    delete:
+      summary: Turn off another account's two-factor sign-in (a lost phone)
+      description: Admins may do it for users; the owner for admins too.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Turned off }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /api/v1/admin/stats:
     get:
       summary: Play statistics over the last days (admins)
@@ -1344,6 +1362,102 @@ paths:
               properties: { currentPassword: { type: string }, newPassword: { type: string } }
       responses:
         "204": { description: Changed }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/2fa:
+    get:
+      summary: Your two-factor sign-in
+      responses:
+        "200":
+          description: Whether it is on, how many recovery codes are left, and whether the server demands it of you
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TwoFactor" }
+
+  /api/v1/me/2fa/setup:
+    post:
+      summary: Start setting up two-factor sign-in
+      description: >
+        Returns a new secret and its otpauth:// address for an authenticator app. It takes effect
+        once a code from it is confirmed (/me/2fa/enable); an existing setup keeps working until then.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string }
+                code: { type: string, description: "A current or recovery code: needed when two-factor sign-in is already on" }
+      responses:
+        "200":
+          description: The secret
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { secret: { type: string }, uri: { type: string } }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/2fa/enable:
+    post:
+      summary: Confirm the setup with a code from the authenticator app
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties: { code: { type: string } }
+      responses:
+        "200":
+          description: Two-factor sign-in is on; the recovery codes, shown this once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { recoveryCodes: { type: array, items: { type: string } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/2fa/disable:
+    post:
+      summary: Turn off two-factor sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              properties: { password: { type: string }, code: { type: string, description: A current or recovery code } }
+      responses:
+        "204": { description: Turned off }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/2fa/recovery:
+    post:
+      summary: Replace your recovery codes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              properties: { password: { type: string }, code: { type: string } }
+      responses:
+        "200":
+          description: The new recovery codes, shown this once; the old ones stop working
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { recoveryCodes: { type: array, items: { type: string } } }
+        "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
 
   /api/v1/me/prefs:
@@ -1570,6 +1684,38 @@ paths:
           content:
             application/json:
               schema: { type: object }
+
+  /api/v1/admin/duplicates:
+    get:
+      summary: >-
+        Titles the server has more than once, in every library (admins): a movie or episode with several files,
+        or one movie or show catalogued twice (two libraries, two folders). Each copy has its paths and what it is
+        like; differences names what is not the same. Nothing is ever removed.
+      responses:
+        "200":
+          description: Duplicates, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups: { type: array, items: { $ref: "#/components/schemas/DuplicateGroup" } }
+
+  /api/v1/admin/items/{id}/copies:
+    get:
+      summary: The copies of a movie or episode on disk, compared (admins); group is null when there is one
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The comparison
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group: { allOf: [{ $ref: "#/components/schemas/DuplicateGroup" }], nullable: true }
+        "404": { $ref: "#/components/responses/Error" }
 
   /api/v1/admin/manager/batches/{id}:
     get:
@@ -2610,6 +2756,50 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/RecommendedCard" } }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/v1/items/{id}/watch-order:
+    get:
+      summary: Watch order of an anime (series, films, OVAs and specials)
+      description: >
+        For a series, season or film of an anime library matched on AniList: every title joined to it
+        by AniList's prequel and sequel relations, in the order they came out, with side stories
+        marked. Titles in the library (that the caller may see) are linked: films by `itemId`,
+        series seasons by `itemId` (the series) and `seasonId`. Empty for other titles and libraries.
+        For a series, `shelf` is its seasons row in watch order: the seasons and films of the story
+        in the library. `showList` says whether the caller sees the whole list (Prefs.watchOrderList,
+        else Features.watchOrderList).
+        The first look-up of a franchise asks AniList a few questions (cached for a week);
+        502 `provider_unavailable` when it cannot be reached.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The franchise in watch order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        anilistId: { type: integer }
+                        title: { type: string }
+                        format: { type: string, enum: [TV, TV_SHORT, MOVIE, OVA, ONA, SPECIAL] }
+                        year: { type: integer }
+                        date: { type: string, description: "YYYY-MM-DD when the day is known" }
+                        episodes: { type: integer }
+                        side: { type: boolean, description: "A side story, not part of the main line" }
+                        itemId: { type: string, description: "The film, or the series of the season, when in the library" }
+                        seasonId: { type: string }
+                        seasonNumber: { type: integer }
+                        current: { type: boolean, description: "The title asked about" }
+                  shelf: { type: array, items: { $ref: "#/components/schemas/Card" } }
+                  showList: { type: boolean }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
   /api/v1/items/{id}/not-interested:
     post:
       summary: Say the caller is not interested in a movie or show, or take it back
@@ -3052,12 +3242,73 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    DuplicateGroup:
+      type: object
+      properties:
+        kind: { type: string, enum: [versions, titles] }
+        itemKind: { type: string, enum: [movie, episode, show] }
+        title: { type: string }
+        itemId: { type: string }
+        reason: { type: string, description: "titles: tmdb, tvdb, imdb, anilist (the same id there) or name" }
+        identical: { type: boolean, description: Every copy is the same file (same size and fingerprint) }
+        differences:
+          type: array
+          items: { type: string, enum: [edition, container, resolution, videoCodec, hdr, audio, subtitles, size, episodes, duration, bitrate] }
+        newest: { type: string, format: date-time }
+        copies:
+          type: array
+          items:
+            type: object
+            properties:
+              itemId: { type: string }
+              versionId: { type: string }
+              libraryId: { type: string }
+              library: { type: string }
+              title: { type: string }
+              paths: { type: array, items: { type: string }, description: "Files (parts in order); for a show its folder" }
+              size: { type: integer, format: int64 }
+              container: { type: string }
+              durationMs: { type: integer, format: int64 }
+              resolution: { type: string }
+              videoCodec: { type: string }
+              hdr: { type: string }
+              bitrate: { type: integer, format: int64 }
+              edition: { type: string }
+              audio: { type: array, items: { type: string } }
+              subtitles: { type: array, items: { type: string } }
+              episodes: { type: integer }
+              seasons: { type: array, items: { type: integer } }
+              only: { type: array, items: { type: string }, description: Episodes only this show has }
+              modified: { type: string, format: date-time }
+              added: { type: string, format: date-time }
+              missing: { type: boolean }
     Features:
       type: object
       properties:
         issues: { type: boolean, description: People report problems with titles }
         playlists: { type: boolean, description: Music playlists }
         recommendations: { type: boolean, description: Personal picks on Home and More like this on titles }
+        watchOrderList:
+          type: boolean
+          default: false
+          description: >
+            Anime pages list the whole watch order, titles not in the library included. The
+            default for everyone (off); each person may choose otherwise (Prefs.watchOrderList).
+        adminTwoFactor:
+          type: boolean
+          default: true
+          description: >
+            Administrators must turn on two-factor sign-in before they may use the admin pages
+            (until then those answer 403 2fa_required). Only the owner may change it.
+
+    TwoFactor:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        recoveryCodesLeft: { type: integer }
+        setupStarted: { type: boolean }
+        required: { type: boolean, description: The server demands it of this account }
+        available: { type: boolean, description: The server can offer it (it has its secret key) }
 
     Nav:
       type: object
@@ -3509,6 +3760,7 @@ components:
         createdAt: { type: string, format: date-time }
         lastLoginAt: { type: string, format: date-time }
         devices: { type: integer }
+        twoFactor: { type: boolean, description: Two-factor sign-in is on }
 
     UserChange:
       type: object
@@ -3545,6 +3797,11 @@ components:
             recap: { type: string, enum: [auto, ask, off], default: ask }
             credits: { type: string, enum: [auto, ask, off], default: ask }
             preview: { type: string, enum: [auto, ask, off], default: ask }
+        watchOrderList:
+          type: boolean
+          nullable: true
+          description: "The whole watch order on anime pages; null follows the server's default. Left out of a PUT: kept as it is."
+        serverWatchOrderList: { type: boolean, readOnly: true, description: "The server's default (Features.watchOrderList)" }
 
     Notification:
       type: object

@@ -95,17 +95,17 @@ func TestLoginAuthenticateLogout(t *testing.T) {
 	svc, store := newTestService(t)
 	createUser(t, store, "Marko", "a good long phrase")
 
-	_, _, err := svc.Login(ctx, "marko", "wrong password", DeviceInfo{}, "10.0.0.1")
+	_, _, err := svc.Login(ctx, "marko", "wrong password", "", DeviceInfo{}, "10.0.0.1")
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("wrong password: %v", err)
 	}
-	_, _, err = svc.Login(ctx, "nobody", "whatever123", DeviceInfo{}, "10.0.0.1")
+	_, _, err = svc.Login(ctx, "nobody", "whatever123", "", DeviceInfo{}, "10.0.0.1")
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("unknown user: %v", err)
 	}
 
 	dev := DeviceInfo{ID: "browser-1", Name: "Firefox", Client: "Muncher Web", Platform: "web"}
-	raw1, p, err := svc.Login(ctx, "MARKO", "a good long phrase", dev, "10.0.0.1")
+	raw1, p, err := svc.Login(ctx, "MARKO", "a good long phrase", "", dev, "10.0.0.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestLoginAuthenticateLogout(t *testing.T) {
 	}
 
 	// Signing in again on the same device replaces the old token.
-	raw2, _, err := svc.Login(ctx, "marko", "a good long phrase", dev, "10.0.0.1")
+	raw2, _, err := svc.Login(ctx, "marko", "a good long phrase", "", dev, "10.0.0.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,9 +152,9 @@ func TestLoginRateLimited(t *testing.T) {
 	svc, store := newTestService(t)
 	createUser(t, store, "bob", "a good long phrase")
 	for range 5 {
-		_, _, _ = svc.Login(ctx, "bob", "nope nope", DeviceInfo{}, "10.0.0.2")
+		_, _, _ = svc.Login(ctx, "bob", "nope nope", "", DeviceInfo{}, "10.0.0.2")
 	}
-	_, _, err := svc.Login(ctx, "bob", "a good long phrase", DeviceInfo{}, "10.0.0.2")
+	_, _, err := svc.Login(ctx, "bob", "a good long phrase", "", DeviceInfo{}, "10.0.0.2")
 	var rl *RateLimitedError
 	if !errors.As(err, &rl) {
 		t.Fatalf("expected rate limit, got %v", err)

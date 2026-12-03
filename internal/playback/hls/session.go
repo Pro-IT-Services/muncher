@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"muncher/internal/fsroot"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,7 +43,11 @@ type Params struct {
 	// (the last is the processor).
 	Fallbacks        []transcode.Hardware
 	ExternalSubtitle string
-	Index            *Index // keyframes, required when video is copied
+	// Roots are the library folders Input must lie inside. When set, each
+	// FFmpeg run gets the input as a descriptor opened through os.Root, so a
+	// folder swapped for a symlink after the check cannot change what it reads.
+	Roots []string
+	Index *Index // keyframes, required when video is copied
 }
 
 // Session is one viewer's HLS stream of one file.
@@ -105,9 +110,18 @@ type Manager struct {
 	// Ahead is how far FFmpeg may run ahead of the viewer before it is paused.
 	Ahead time.Duration
 
-	mu       sync.Mutex
-	sessions map[string]*Session
-	reserved int // transcode slots taken by sessions still starting
+	// MaxSessions limits all FFmpeg-backed sessions (copies too) on the
+	// server, MaxPerUser those of one user; 0 is unlimited.
+	MaxSessions, MaxPerUser int
+
+	mu            sync.Mutex
+	sessions      map[string]*Session
+	pendingStarts int            // sessions still starting
+	pendingByUser map[string]int // the same, by user
+
+	slotMu     sync.Mutex
+	encoding   int            // video encodes running (holding a slot)
+	encodingBy map[string]int // the same, by user
 }
 
 func (m *Manager) defaults() {
@@ -139,36 +153,62 @@ func (m *Manager) CleanRoot() error {
 	return nil
 }
 
+// MaxDuration is the longest stream a schedule is built for. A container
+// can claim any length; one that claims more is refused rather than
+// allocating chunks for it.
+const MaxDuration = 7 * 24 * 3600.0
+
 // Start creates a session and starts FFmpeg at the requested position.
 func (m *Manager) Start(p Params) (*Session, error) {
-	// Checking the limit and taking a slot happen under one lock, so
-	// simultaneous requests cannot all slip past the limit.
-	transcoding := p.Plan.Video != nil
+	if !(p.Duration > 0 && p.Duration <= MaxDuration) && (p.Plan.Video != nil || p.Src.Video == nil) {
+		return nil, errors.New("the file's length is not believable; it cannot be streamed")
+	}
+	// The same device starting again replaces its previous stream.
 	m.mu.Lock()
 	m.defaults()
-	if transcoding && m.MaxTranscodes > 0 {
-		n := m.reserved
-		for _, s := range m.sessions {
-			if s.Params.Plan.Video != nil && !s.isClosed() {
-				n++
+	var prev []string
+	if p.DeviceID != "" {
+		for id, s := range m.sessions {
+			if s.Params.UserID == p.UserID && s.Params.DeviceID == p.DeviceID {
+				prev = append(prev, id)
 			}
 		}
-		if n >= m.MaxTranscodes {
-			m.mu.Unlock()
-			return nil, ErrBusy
-		}
-	}
-	if transcoding {
-		m.reserved++
 	}
 	m.mu.Unlock()
-	// Released on every failure below; on success the session takes over.
-	defer func() {
-		if transcoding {
-			m.mu.Lock()
-			m.reserved--
-			m.mu.Unlock()
+	for _, id := range prev {
+		m.Stop(id)
+	}
+
+	// Admission: every FFmpeg-backed session, copies included, counts
+	// against the server's and the user's session limits. Counting and
+	// reserving happen under one lock.
+	m.mu.Lock()
+	total, mine := m.pendingStarts, m.pendingByUser[p.UserID]
+	for _, s := range m.sessions {
+		if !s.isClosed() {
+			total++
+			if s.Params.UserID == p.UserID {
+				mine++
+			}
 		}
+	}
+	if (m.MaxSessions > 0 && total >= m.MaxSessions) || (m.MaxPerUser > 0 && mine >= m.MaxPerUser) {
+		m.mu.Unlock()
+		return nil, ErrBusy
+	}
+	m.pendingStarts++
+	if m.pendingByUser == nil {
+		m.pendingByUser = map[string]int{}
+	}
+	m.pendingByUser[p.UserID]++
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.pendingStarts--
+		if m.pendingByUser[p.UserID]--; m.pendingByUser[p.UserID] <= 0 {
+			delete(m.pendingByUser, p.UserID)
+		}
+		m.mu.Unlock()
 	}()
 
 	var chunks []Chunk
@@ -200,15 +240,48 @@ func (m *Manager) Start(p Params) (*Session, error) {
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
-	// The slot passes from the reservation to the session in one step.
 	m.mu.Lock()
 	m.sessions[id] = s
-	if transcoding {
-		m.reserved--
-		transcoding = false // the deferred release must not count it again
-	}
 	m.mu.Unlock()
 	return s, nil
+}
+
+// Transcode slots. A video encode holds a slot only while its FFmpeg runs:
+// the goroutine that waits for FFmpeg gives it back, so a stream stopped for
+// idleness frees its slot at once, and restarting it takes a slot again.
+// One user may hold at most MaxTranscodes-1 of them (1 when the limit is 1
+// or 2), so one account cannot deny transcoding to everyone else.
+// slotMu guards only these counters and is never held while taking another
+// lock, so it may be taken with a session's lock held.
+
+func (m *Manager) userShare() int {
+	if m.MaxTranscodes <= 2 {
+		return 1
+	}
+	return m.MaxTranscodes - 1
+}
+
+func (m *Manager) acquireSlot(user string) error {
+	m.slotMu.Lock()
+	defer m.slotMu.Unlock()
+	if m.MaxTranscodes > 0 && (m.encoding >= m.MaxTranscodes || m.encodingBy[user] >= m.userShare()) {
+		return ErrBusy
+	}
+	if m.encodingBy == nil {
+		m.encodingBy = map[string]int{}
+	}
+	m.encoding++
+	m.encodingBy[user]++
+	return nil
+}
+
+func (m *Manager) releaseSlot(user string) {
+	m.slotMu.Lock()
+	defer m.slotMu.Unlock()
+	m.encoding--
+	if m.encodingBy[user]--; m.encodingBy[user] <= 0 {
+		delete(m.encodingBy, user)
+	}
 }
 
 // Get returns a session, nil if there is none.
@@ -378,16 +451,39 @@ func (s *Session) startRun(n int) error {
 		Input: s.Params.Input, Plan: s.Params.Plan, Src: s.Params.Src,
 		Start: s.Chunks[n].Start, StartChunk: n, StartLength: s.Chunks[n].Duration, OutDir: s.Dir, ExternalSubtitle: s.Params.ExternalSubtitle,
 	}
+	var pin *fsroot.Pinned
+	if len(s.Params.Roots) > 0 && !strings.HasPrefix(job.Input, "bluray:") {
+		p, err := fsroot.Pin(s.Params.Roots, job.Input)
+		if err != nil {
+			return fmt.Errorf("open input: %w", err)
+		}
+		pin = p
+		defer pin.Close() // the child keeps its own copy of the descriptor
+		job.Input = pin.Path
+	}
 	args := transcode.Args(job, s.hw)
 	cmd := exec.Command(s.m.FFmpeg, args...)
+	cmd.ExtraFiles = pin.Extra()
 	r := &run{cmd: cmd, start: n, produced: n - 1, done: make(chan struct{}), stderr: &tail{max: 4096}}
 	cmd.Stderr = r.stderr
+	slot := s.Params.Plan.Video != nil
+	if slot {
+		if err := s.m.acquireSlot(s.Params.UserID); err != nil {
+			return err
+		}
+	}
 	if err := cmd.Start(); err != nil {
+		if slot {
+			s.m.releaseSlot(s.Params.UserID)
+		}
 		return fmt.Errorf("start ffmpeg: %w", err)
 	}
 	s.run = r
 	go func() {
 		r.err = cmd.Wait()
+		if slot {
+			s.m.releaseSlot(s.Params.UserID)
+		}
 		close(r.done)
 	}()
 	if s.m.Log != nil {

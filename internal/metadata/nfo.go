@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"muncher/internal/ratings"
 )
 
 // NFO files are the Kodi format, also written by Jellyfin, Emby and
@@ -249,10 +251,14 @@ func nfoRatingValue(doc nfoDoc) float64 {
 	return best
 }
 
-// contentRating turns "Rated PG-13" or "US:PG-13" into "PG-13".
+// contentRating turns "Rated PG-13" or "US:PG-13" into "PG-13"; a label
+// whose meaning depends on the country keeps it ("MX:C").
 func contentRating(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.LastIndex(s, ":"); i >= 0 && i < len(s)-1 {
+		if l := strings.TrimSpace(s[i+1:]); ratings.Ambiguous(l) && i == 2 {
+			return strings.ToUpper(s[:2]) + ":" + l
+		}
 		s = s[i+1:]
 	}
 	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "Rated "))

@@ -68,7 +68,7 @@ func TestJellyfinPortServesWebUI(t *testing.T) {
 	}
 
 	// Signing in and using Muncher's own API on this address.
-	body, _ := json.Marshal(map[string]any{"username": "owner", "password": "a good long phrase", "useCookie": true})
+	body, _ := json.Marshal(map[string]any{"username": "owner", "password": "a good long phrase", "code": owner.recoveryCode(), "useCookie": true})
 	resp, err := browser.Post(base+"/api/v1/auth/login", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)

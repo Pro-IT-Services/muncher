@@ -317,6 +317,11 @@ func buildSocial(ix *index, rows []domain.WatchRow, now time.Time) *social {
 	return s
 }
 
+// minCrowd is how many other people must have liked a title before what
+// they watch may shape or explain someone's recommendations: with fewer, a
+// "people like you watched" pick would tell what one known person watched.
+const minCrowd = 3
+
 // neighbours scores titles by what people with a similar taste liked; the
 // second result is how much there is to go on (0–1).
 func (s *social) neighbours(user string, mine map[int32]engagement, n int) ([]float32, float64) {
@@ -364,10 +369,17 @@ func (s *social) neighbours(user string, mine map[int32]engagement, n int) ([]fl
 		nbs = nbs[:20]
 	}
 	var total float64
+	crowd := make([]int, n)
 	for _, x := range nbs {
 		total += x.sim
 		for i, w := range s.users[x.u] {
 			cf[i] += float32(x.sim * math.Min(float64(w), 1))
+			crowd[i]++
+		}
+	}
+	for i, c := range crowd {
+		if c < minCrowd {
+			cf[i] = 0
 		}
 	}
 	if total == 0 {
@@ -383,20 +395,25 @@ func (s *social) neighbours(user string, mine map[int32]engagement, n int) ([]fl
 
 // coWatched scores titles by how often the people who liked title x also
 // liked them, normalised by how popular each is (cosine over people).
-func (s *social) coWatched(x int32, n int) []float32 {
+// The requester's own watching is left out, and a pair counts only when at
+// least minCrowd other people liked both.
+func (s *social) coWatched(user string, x int32, n int) []float32 {
 	co := make([]float32, n)
 	if s == nil || int(x) >= len(s.watchers) || len(s.watchers[x]) == 0 {
 		return co
 	}
 	counts := make([]float32, n)
 	for _, u := range s.watchers[x] {
+		if u == user {
+			continue
+		}
 		for i := range s.users[u] {
 			counts[i]++
 		}
 	}
 	nx := float64(len(s.watchers[x]))
 	for i, c := range counts {
-		if c == 0 || int32(i) == x {
+		if c < minCrowd || int32(i) == x {
 			continue
 		}
 		ni := float64(len(s.watchers[i]))

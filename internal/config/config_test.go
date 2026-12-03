@@ -92,3 +92,29 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedProxies(t *testing.T) {
+	t.Setenv("MUNCHER_DB_DRIVER", "")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte("listen: \":8585\"\ndatabase:\n  driver: sqlite\ntrusted_proxies: [\"172.18.0.0/16\", loopback]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, _, _, err := Load(dir)
+	if err != nil || len(b.TrustedProxies) != 2 {
+		t.Fatalf("from the file: %+v %v", b, err)
+	}
+	// The environment wins, and an empty value trusts nobody.
+	t.Setenv("MUNCHER_TRUSTED_PROXIES", "10.0.0.2, 10.0.1.0/24")
+	if b, _, _, err = Load(dir); err != nil || len(b.TrustedProxies) != 1 || b.TrustedProxies[0] != "10.0.0.2, 10.0.1.0/24" {
+		t.Fatalf("from the environment: %+v %v", b, err)
+	}
+	t.Setenv("MUNCHER_TRUSTED_PROXIES", "")
+	if b, _, _, err = Load(dir); err != nil || len(b.TrustedProxies) != 0 {
+		t.Fatalf("emptied: %+v %v", b, err)
+	}
+	// A mistake stops the server instead of trusting the wrong addresses.
+	t.Setenv("MUNCHER_TRUSTED_PROXIES", "proxy.lan")
+	if _, _, _, err = Load(dir); err == nil {
+		t.Fatal("a host name was accepted")
+	}
+}

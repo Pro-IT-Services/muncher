@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"muncher/internal/forwarded"
 )
 
 // FileName is the bootstrap file inside the data directory.
@@ -29,6 +31,11 @@ type Bootstrap struct {
 	Database     Database `yaml:"database"`
 	CacheDir     string   `yaml:"cache_dir,omitempty"`
 	TranscodeDir string   `yaml:"transcode_dir,omitempty"`
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For,
+	// X-Forwarded-Proto and X-Forwarded-Host are believed: addresses,
+	// networks ("172.16.0.0/12"), "loopback" or "private".
+	// MUNCHER_TRUSTED_PROXIES (comma separated) overrides the list.
+	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
 }
 
 // Database selects and configures the database backend.
@@ -182,6 +189,9 @@ func Load(dataDir string) (b *Bootstrap, paths Paths, found bool, err error) {
 	if b.Listen == "" {
 		b.Listen = DefaultListen
 	}
+	if _, err := forwarded.Parse(b.TrustedProxies); err != nil {
+		return nil, Paths{}, false, fmt.Errorf("config: %w", err)
+	}
 	if found {
 		if err := b.Database.Validate(); err != nil {
 			return nil, Paths{}, false, fmt.Errorf("config: %w", err)
@@ -217,6 +227,12 @@ func applyEnv(b *Bootstrap) bool {
 	}
 	if v := os.Getenv("MUNCHER_TRANSCODE_DIR"); v != "" {
 		b.TranscodeDir = v
+	}
+	if v, ok := os.LookupEnv("MUNCHER_TRUSTED_PROXIES"); ok {
+		b.TrustedProxies = nil
+		if strings.TrimSpace(v) != "" {
+			b.TrustedProxies = []string{v}
+		}
 	}
 	driver := os.Getenv("MUNCHER_DB_DRIVER")
 	if driver == "" {

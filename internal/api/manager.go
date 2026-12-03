@@ -290,6 +290,37 @@ func (s *server) libraryReports(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"reports": out, "note": note})
 }
 
+// ── duplicates ───────────────────────────────────────────────────────────
+
+// duplicates lists every title the server has more than once, with each
+// copy's path and what differs. Muncher never removes a copy: this is for
+// the admin to look at.
+func (s *server) duplicates(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	groups, err := manager.Duplicates(ctx, s.Store)
+	if err != nil {
+		s.managerError(w, "duplicates", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"groups": groups})
+}
+
+// itemCopies compares the copies of one movie or episode; null when it has
+// one.
+func (s *server) itemCopies(w http.ResponseWriter, r *http.Request) {
+	g, ok, err := manager.ItemCopies(r.Context(), s.Store, r.PathValue("id"))
+	if err != nil {
+		s.managerError(w, "item copies", err)
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"group": nil})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"group": g})
+}
+
 // ── bulk edit ────────────────────────────────────────────────────────────
 
 func (s *server) bulkEdit(w http.ResponseWriter, r *http.Request) {

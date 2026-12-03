@@ -34,18 +34,47 @@ var watchedRoutes = map[string]bool{
 }
 
 // watched makes a media route tell background analysis that someone is
-// watching.
+// watching, once the request has been let in: a refused one (no sign-in,
+// no access) must not hold analysis back.
 func (s *server) watched(path string, h http.Handler) http.Handler {
 	if !watchedRoutes[path] {
 		return h
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Playback != nil && s.Playback.Activity != nil {
-			s.Playback.Activity.Touch()
+		if s.Playback == nil || s.Playback.Activity == nil {
+			h.ServeHTTP(w, r)
+			return
 		}
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(&touchWriter{ResponseWriter: w, touch: s.Playback.Activity.Touch}, r)
 	})
 }
+
+// touchWriter calls touch when a response starts with a success.
+type touchWriter struct {
+	http.ResponseWriter
+	touch   func()
+	started bool
+}
+
+func (t *touchWriter) WriteHeader(code int) {
+	if !t.started {
+		t.started = true
+		if code < 400 {
+			t.touch()
+		}
+	}
+	t.ResponseWriter.WriteHeader(code)
+}
+
+func (t *touchWriter) Write(b []byte) (int, error) {
+	if !t.started {
+		t.started = true
+		t.touch()
+	}
+	return t.ResponseWriter.Write(b)
+}
+
+func (t *touchWriter) Unwrap() http.ResponseWriter { return t.ResponseWriter }
 
 type segmentJSON struct {
 	ID         string  `json:"id"`
@@ -57,10 +86,16 @@ type segmentJSON struct {
 	Detail     string  `json:"detail,omitempty"`
 }
 
-func segmentsJSON(ms []*domain.Marker) []segmentJSON {
+// segmentsJSON lists segments; how each was found (which names the admin
+// who set it by hand) only for admins.
+func segmentsJSON(ms []*domain.Marker, admin bool) []segmentJSON {
 	out := []segmentJSON{}
 	for _, m := range ms {
-		out = append(out, segmentJSON{m.ID, m.Kind, m.StartMs, m.EndMs, m.Source, m.Confidence, m.Detail})
+		j := segmentJSON{m.ID, m.Kind, m.StartMs, m.EndMs, m.Source, m.Confidence, m.Detail}
+		if !admin {
+			j.Detail = ""
+		}
+		out = append(out, j)
 	}
 	return out
 }
@@ -93,7 +128,7 @@ func (s *server) getSegments(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "segments", err)
 		return
 	}
-	out := map[string]any{"versionId": v.ID, "durationMs": v.DurationMs, "segments": segmentsJSON(ms), "analysis": nil}
+	out := map[string]any{"versionId": v.ID, "durationMs": v.DurationMs, "segments": segmentsJSON(ms, s.isAdmin(r)), "analysis": nil}
 	if a, err := s.Store.Playback().SegmentAnalysis(r.Context(), v.ID); err == nil {
 		out["analysis"] = map[string]any{"analysedAt": a.AnalysedAt, "result": a.Result, "partners": a.Partners}
 	}

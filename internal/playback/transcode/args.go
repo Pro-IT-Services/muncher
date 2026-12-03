@@ -79,7 +79,7 @@ type Job struct {
 	// StartLength is that chunk's length (0 if unknown): copied video is
 	// sought a little past Start, never as far as the next chunk.
 	StartLength float64
-	OutDir     string // chunks, init.mp4 and FFmpeg's own playlist go here
+	OutDir      string // chunks, init.mp4 and FFmpeg's own playlist go here
 	// ExternalSubtitle is the file of a subtitle to burn that is not in
 	// the video file (only picture formats are burned; text goes to WebVTT).
 	ExternalSubtitle string

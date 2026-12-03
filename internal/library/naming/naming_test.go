@@ -149,6 +149,31 @@ func TestFilters(t *testing.T) {
 	}
 }
 
+func TestIsExtra(t *testing.T) {
+	for _, name := range []string{
+		"tvshow-trailer.mp4", "trailer.mp4", "Trailer 2.mkv", "teaser.mkv", "movie-trailer.mkv",
+		"Interstellar (2014)-trailer.mkv", "Interstellar (2014).trailer.mp4", "Interstellar (2014)_teaser2.mp4",
+		"Interstellar (2014) Trailer.mp4", "Interstellar (2014)-trailer [1080p].mkv", "Dune (2021)-teaser (2).mp4",
+		"Dune (2021)-behindthescenes.mkv", "Dune (2021)-deleted.mkv", "Dune (2021)-featurette.mkv",
+		"Dune (2021)-interview.mkv", "Dune (2021)-scene.mkv", "Dune (2021)-short.mkv", "Dune (2021)-other.mkv",
+		"theme.mp4", "backdrop.mkv",
+	} {
+		if !IsExtra(name) {
+			t.Errorf("%q is an extra", name)
+		}
+	}
+	for _, name := range []string{
+		"The Big Short (2015).mkv", "The Others (2001).mkv", "The Other Guys (2010).mkv", "Short Circuit (1986).mkv",
+		"Show.S01E05.The.Other.mkv", "Show.S01E05.Deleted.mkv", "Show - S01E02 - The Interview.mkv",
+		"Am I Actually the Strongest - S01E01.mkv", "Trailer Park Boys - S01E01.mkv", "Teaser Town (2019).mkv",
+		"[SubsPlease] Sousou no Frieren - 01 (1080p).mkv", "Naruto the Movie (2004).mkv", "Theme Park (2020).mkv",
+	} {
+		if IsExtra(name) {
+			t.Errorf("%q is not an extra", name)
+		}
+	}
+}
+
 func TestFoldAndSearchText(t *testing.T) {
 	cases := map[string]string{
 		"Amélie":                  "amelie",

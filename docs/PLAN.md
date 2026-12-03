@@ -206,6 +206,42 @@ Implementation notes (Phase 2):
   titles. Documentaries use TMDb for films and series. Fix match searches AniList for anime. Not
   done: remapping absolute episode numbers across seasons (all in season 1 unless a season folder or
   "S2" says otherwise), AniDB, and ASS subtitle rendering in the web player.
+- Extras, films in series folders, watch order (2026-12-03): trailers and other extras are no longer
+  catalogued as titles: the Plex, Jellyfin and Kodi names ("tvshow-trailer.mp4", "Movie-trailer",
+  "Movie.teaser2", "-behindthescenes", "-deleted", "-featurette", "-interview", "-scene", "-short",
+  "-other", "trailer.mp4", "theme.mp4") and folders ("Trailers", "Featurettes", "Clips", "Backdrops",
+  "theme-music" …). Words that end real titles ("The Big Short", "Show.S01E05.The.Other") count only
+  after "-" or "_". Extras catalogued before show as missing after the next scan (Forget them clears
+  them). In mixed libraries a film in a series' folder is named by its own file ("Demon Slayer/
+  Demon Slayer Mugen Train.mkv"), not by the series' folder. A series' next season steps over a
+  film or special between two seasons (Demon Slayer: season 1, the Mugen Train film, then the next
+  series). Anime pages show the watch order: every series, film, OVA, ONA and special joined by
+  AniList's prequel and sequel relations, in release order, side stories marked, each linked to the
+  library when it is there (GET /api/v1/items/{id}/watch-order; one AniList request per step of the
+  chain, cached a week). A series' Seasons row follows that order, with the story's films that are in
+  the library placed between the seasons. The whole list (titles not in the library included) is
+  hidden unless the server's default (Features.watchOrderList, off) or the person's own choice
+  (prefs watchOrderList; null follows the server) turns it on. Not done: playing local trailers and extras on the title page, TMDb episode
+  groups (DVD, absolute and story-arc orders) for other series, and "next up" across a film between
+  seasons.
+- Duplicates (2026-12-03): Server → Duplicates lists every title the server has more than once, in
+  all libraries: a movie or episode with several files, and a movie or show catalogued twice (two
+  libraries, or two folders the scan could not join), joined by the same TMDb, TheTVDB, IMDb or
+  AniList id or the same name and year. Each copy shows its paths (a show: its folder, episodes,
+  seasons and the episodes only it has), library, size, container, running time, resolution, codec,
+  HDR, bitrate, edition, audio and subtitles; what differs is highlighted, and byte-identical copies
+  are marked (GET /api/v1/admin/duplicates). A movie's or episode's page shows its copies compared to
+  admins (GET /api/v1/admin/items/{id}/copies). After a scan and refresh that brought a new copy,
+  admins get a notification. Muncher never deletes a copy, or any media file: the admin tidies up the
+  folders themselves.
+- Trusted reverse proxies (2026-12-03): `trusted_proxies` in config.yaml or MUNCHER_TRUSTED_PROXIES
+  (addresses, networks, "loopback", "private") names the proxies whose X-Forwarded-For, -Proto and
+  -Host (and X-Real-IP, X-Forwarded-Ssl) are believed, on the main port and the Jellyfin port. The
+  visitor is the rightmost X-Forwarded-For hop that is not a trusted proxy. Sign-in limits, devices
+  and playback history then see each visitor; the cross-site check and the Secure cookie flag follow
+  the visitor's HTTPS and host name (before, an HTTPS proxy made every web sign-in fail as
+  cross-origin). An invalid list stops start-up. Headers from anyone else are ignored; the setup
+  wizard still asks proxied callers for the token. docs/reverse-proxy.md has Caddy and nginx examples.
 - Languages (2026-12-02): the web app is in 17 languages (English, Slovak, Czech, German, French,
   Spanish, Italian, Portuguese (Brazil), Polish, Dutch, Hungarian, Russian, Ukrainian, Turkish,
   Chinese (simplified), Japanese, Korean). Each user has a language (`users.language`); on their

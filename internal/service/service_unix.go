@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 // SystemDataDir is where the service keeps its data.
@@ -59,6 +61,9 @@ func Install(o Options) error {
 		return err
 	}
 	if err := o.defaults(); err != nil {
+		return err
+	}
+	if err := checkExe(o.Exe); err != nil {
 		return err
 	}
 	switch {
@@ -234,4 +239,54 @@ func Status() (string, error) {
 	}
 	out, _ := exec.Command("systemctl", "is-active", "muncher.service").Output()
 	return strings.TrimSpace(string(out)), nil
+}
+
+// checkExe refuses to register a program that someone other than root could
+// replace, with the FFmpeg next to it: the service starts it at boot (as
+// root on macOS). The program, its folders up to / and an ffmpeg folder
+// beside it must belong to root and be writable by no one else.
+func checkExe(exe string) error {
+	paths := []string{exe}
+	if ff := filepath.Join(filepath.Dir(exe), "ffmpeg"); exists(ff) {
+		paths = append(paths, ff)
+		if es, err := os.ReadDir(ff); err == nil {
+			for _, e := range es {
+				paths = append(paths, filepath.Join(ff, e.Name()))
+			}
+		}
+	}
+	for d := filepath.Dir(exe); ; d = filepath.Dir(d) {
+		paths = append(paths, d)
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	for _, p := range paths {
+		if err := rootOnly(p); err != nil {
+			return fmt.Errorf("%w; copy muncher (and its ffmpeg folder) to a root-owned folder such as "+
+				"/usr/local/libexec/muncher and run \"sudo muncher service install\" from there", err)
+		}
+	}
+	return nil
+}
+
+func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+// rootOnly checks that p belongs to root and only root may change it.
+func rootOnly(p string) error {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil
+	}
+	if st.Uid != 0 {
+		return fmt.Errorf("%s does not belong to root", p)
+	}
+	if fi.Mode().Perm()&0o022 != 0 && fi.Mode()&os.ModeSticky == 0 {
+		return fmt.Errorf("%s can be changed by users other than root", p)
+	}
+	return nil
 }

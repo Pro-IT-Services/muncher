@@ -505,8 +505,15 @@ func (x metadataRepo) Search(ctx context.Context, userID, query string, limit in
 	rows, err := x.raw.QueryContext(ctx, `
 		SELECT f.item_id FROM items_fts f JOIN items i ON i.id = f.item_id
 		WHERE items_fts MATCH ? AND i.available = 1 AND i.kind IN ('movie', 'show', 'episode', 'artist', 'album', 'track', 'audiobook', 'book', 'photoalbum', 'homevideo')
+		  -- Only what the viewer may see takes part in the ranking and the limit.
+		  AND EXISTS (SELECT 1 FROM users v WHERE v.id = ?
+		        AND (v.role IN ('owner', 'admin') OR (
+		             (v.all_libraries = 1 OR EXISTS (SELECT 1 FROM user_libraries vl
+		                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+		             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+		                    CASE WHEN v.block_unrated = 1 THEN 1000 ELSE 0 END) <= v.max_age))))
 		ORDER BY CASE i.kind WHEN 'episode' THEN 1 WHEN 'track' THEN 1 ELSE 0 END, bm25(items_fts), i.sort_title
-		LIMIT ?`, fq, limit)
+		LIMIT ?`, fq, userID, limit)
 	if err != nil {
 		return nil, mapErr(err)
 	}

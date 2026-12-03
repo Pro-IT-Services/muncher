@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -154,7 +155,9 @@ type ffChapter struct {
 
 func secondsToMs(s string) *int64 {
 	f, err := strconv.ParseFloat(s, 64)
-	if err != nil || f < 0 {
+	// A container can claim any length: one that is not a number or longer
+	// than a month is treated as unknown.
+	if err != nil || f < 0 || math.IsNaN(f) || math.IsInf(f, 0) || f > 31*24*3600 {
 		return nil
 	}
 	ms := int64(f * 1000)

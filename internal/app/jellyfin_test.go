@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,23 @@ type jfClient struct {
 	base                  string
 	app, device, deviceID string
 	token                 string
+}
+
+// ownerSignIn signs the owner in for this app. The owner has two-factor
+// sign-in, which Jellyfin's password sign-in cannot carry, so the token comes
+// from Muncher's own sign-in (with a recovery code), as Quick Connect would
+// give it.
+func (j *jfClient) ownerSignIn(owner *client) map[string]any {
+	j.t.Helper()
+	if e := j.do("POST", "/Users/AuthenticateByName", map[string]any{"Username": "owner", "Pw": "a good long phrase"}, 401); e == nil {
+		j.t.Fatal("two-factor account signed in with the password alone")
+	}
+	jar, _ := cookiejar.New(nil)
+	c := &client{t: j.t, base: owner.base, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
+	login := c.do("POST", "/api/v1/auth/login", map[string]any{"username": "owner", "password": "a good long phrase",
+		"code": owner.recoveryCode(), "device": map[string]any{"id": j.deviceID, "name": j.device, "client": j.app}}, 200)
+	j.token = login["token"].(string)
+	return map[string]any{"AccessToken": j.token, "User": j.do("GET", "/Users/Me", nil, 200)}
 }
 
 func (j *jfClient) header() string {

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"muncher/internal/db"
@@ -314,8 +315,39 @@ var audioFormats = map[string]struct {
 	"opus": {"libopus", "ogg", "audio/ogg", 256},
 }
 
-// audioSlots caps how many conversions run at once.
-var audioSlots = make(chan struct{}, 8)
+// audioSlots caps how many conversions run at once; audioPerUser caps how
+// many of them one account may hold, so one user cannot take them all.
+var (
+	audioSlots   = make(chan struct{}, 8)
+	audioMu      sync.Mutex
+	audioByUser  = map[string]int{}
+	audioPerUser = 2
+)
+
+// takeAudioSlot reserves a conversion for user; the release func gives it back.
+func takeAudioSlot(user string) (func(), bool) {
+	audioMu.Lock()
+	if audioByUser[user] >= audioPerUser {
+		audioMu.Unlock()
+		return nil, false
+	}
+	audioByUser[user]++
+	audioMu.Unlock()
+	undo := func() {
+		audioMu.Lock()
+		if audioByUser[user]--; audioByUser[user] <= 0 {
+			delete(audioByUser, user)
+		}
+		audioMu.Unlock()
+	}
+	select {
+	case audioSlots <- struct{}{}:
+		return func() { <-audioSlots; undo() }, true
+	default:
+		undo()
+		return nil, false
+	}
+}
 
 // audioStream sends a track converted to MP3, AAC or Opus, from startMs on,
 // for browsers that cannot play the file as it is (FLAC in Safari, ALAC,
@@ -365,12 +397,15 @@ func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, paths []st
 	if s.Playback == nil || s.Playback.FFmpeg == "" {
 		return errNoFFmpeg
 	}
-	select {
-	case audioSlots <- struct{}{}:
-		defer func() { <-audioSlots }()
-	default:
+	user := ""
+	if p := principal(r); p != nil && p.User != nil {
+		user = p.User.ID
+	}
+	release, ok := takeAudioSlot(user)
+	if !ok {
 		return errAudioBusy
 	}
+	defer release()
 	args := []string{"-v", "error", "-nostdin"}
 	if startMs > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(float64(startMs)/1000, 'f', 3, 64))
@@ -411,7 +446,10 @@ func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, paths []st
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("X-Content-Type-Options", "nosniff")
-	cmd.Stdout = flushWriter{w}
+	// A client that stops reading must not hold the conversion: each write
+	// has a deadline, and FFmpeg gets a moment to exit once cancelled.
+	cmd.Stdout = flushWriter{w: w, rc: http.NewResponseController(w)}
+	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Run(); err != nil && ctx.Err() == nil {
 		s.Log.Warn("audio conversion", "file", paths[0], "err", err)
 	}
@@ -419,9 +457,15 @@ func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, paths []st
 }
 
 // flushWriter sends each piece to the client as soon as it is written.
-type flushWriter struct{ w http.ResponseWriter }
+type flushWriter struct {
+	w  http.ResponseWriter
+	rc *http.ResponseController
+}
 
 func (f flushWriter) Write(p []byte) (int, error) {
+	if f.rc != nil {
+		_ = f.rc.SetWriteDeadline(time.Now().Add(time.Minute))
+	}
 	n, err := f.w.Write(p)
 	if fl, ok := f.w.(http.Flusher); ok {
 		fl.Flush()

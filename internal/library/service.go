@@ -115,7 +115,10 @@ func (s *Service) runScan(ctx context.Context, libraryID string, progress func(f
 		s.Activity.Add(ctx, "", severity, "library.scanned", msg, map[string]any{"library": lib.ID, "result": res})
 	}
 	if s.Bus != nil {
-		s.Bus.Publish(events.Event{Type: "library.updated", Data: map[string]any{"libraryId": lib.ID, "result": res}})
+		// The scan's details (paths, unparsed file names) are for admins;
+		// everyone who can see the library just learns it changed.
+		s.Bus.Publish(events.Event{Type: "library.scanned", Data: map[string]any{"libraryId": lib.ID, "result": res}, AdminOnly: true})
+		s.Bus.Publish(events.Event{Type: "library.updated", Data: map[string]any{"libraryId": lib.ID}, LibraryID: lib.ID})
 	}
 	if s.AfterScan != nil {
 		s.AfterScan(ctx, lib.ID, res)
@@ -298,7 +301,7 @@ func (s *Service) RemoveMissing(ctx context.Context, id string, by *domain.User)
 	s.Activity.Add(ctx, by.ID, "warn", "library.cleaned",
 		fmt.Sprintf("%s removed missing files from %s (%d items)", by.Username, l.Name, items), map[string]any{"library": id})
 	if s.Bus != nil {
-		s.Bus.Publish(events.Event{Type: "library.updated", Data: map[string]any{"libraryId": id}})
+		s.Bus.Publish(events.Event{Type: "library.updated", Data: map[string]any{"libraryId": id}, LibraryID: id})
 	}
 	return items, nil
 }

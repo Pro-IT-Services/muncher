@@ -29,9 +29,10 @@ const (
 	// MemberTimeout drops members whose page stopped sending heartbeats.
 	MemberTimeout = 45 * time.Second
 	// MaxAge ends groups however busy.
-	MaxAge     = 12 * time.Hour
-	maxMembers = 20
-	maxGroups  = 500
+	MaxAge           = 12 * time.Hour
+	maxMembers       = 20
+	maxGroups        = 500
+	maxGroupsPerUser = 3
 )
 
 // Member is one player in a group (a person may join from several devices).
@@ -149,6 +150,16 @@ func (s *Service) Create(userID, name, itemID string, startMs int64) (State, str
 		s.groups = map[string]*Group{}
 	}
 	if len(s.groups) >= maxGroups {
+		return State{}, "", ErrFull
+	}
+	// One account cannot take the whole table.
+	owned := 0
+	for _, g := range s.groups {
+		if g.OwnerID == userID {
+			owned++
+		}
+	}
+	if owned >= maxGroupsPerUser {
 		return State{}, "", ErrFull
 	}
 	now := s.now()

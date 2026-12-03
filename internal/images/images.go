@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"muncher/internal/fsroot"
 	"net/http"
 	"net/url"
 	"os"
@@ -211,8 +212,16 @@ func (c *Cache) embedded(ctx context.Context, img *domain.Image, fileID string) 
 	// The path is an argument of its own, never through a shell; "file:"
 	// keeps a name starting with "-" or holding ":" from being read as an
 	// option or protocol.
-	cmd := exec.CommandContext(ctx, c.FFmpeg, "-v", "error", "-nostdin", "-y", "-i", "file:"+f.Path,
+	// The file is opened inside its library folder and handed over as a
+	// descriptor, so a symlink in the library cannot point FFmpeg elsewhere.
+	pin, err := c.pinFile(ctx, f)
+	if err != nil {
+		return "", err
+	}
+	defer pin.Close()
+	cmd := exec.CommandContext(ctx, c.FFmpeg, "-v", "error", "-nostdin", "-y", "-i", "file:"+pin.Path,
 		"-map", "0:v:0", "-frames:v", "1", "-c:v", "copy", "-f", "image2", tmp)
+	cmd.ExtraFiles = pin.Extra()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("embedded picture: %v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -257,23 +266,31 @@ func (c *Cache) bookCover(ctx context.Context, img *domain.Image, fileID string)
 		_ = c.Store.Metadata().SetImagePath(ctx, img.ID, final)
 		return final, nil
 	}
-	zr, err := zip.OpenReader(f.Path)
+	bf, err := c.openFile(ctx, f)
 	if err != nil {
 		return "", err
 	}
-	defer zr.Close()
+	defer bf.Close()
+	bst, err := bf.Stat()
+	if err != nil {
+		return "", err
+	}
+	zr, err := zip.NewReader(bf, bst.Size())
+	if err != nil {
+		return "", err
+	}
 	entry := ""
 	switch books.Format(f.Path) {
 	case "epub":
-		if e, err := books.OpenEPUB(&zr.Reader); err == nil {
+		if e, err := books.OpenEPUB(zr); err == nil {
 			entry = e.Cover
 		}
 	case "cbz":
-		if cm, err := books.OpenComic(&zr.Reader); err == nil {
+		if cm, err := books.OpenComic(zr); err == nil {
 			entry = cm.Pages[0]
 		}
 	}
-	zf := books.Find(&zr.Reader, entry)
+	zf := books.Find(zr, entry)
 	if entry == "" || zf == nil {
 		return "", db.ErrNotFound
 	}
@@ -365,4 +382,31 @@ func Serve(w http.ResponseWriter, r *http.Request, path string) {
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	http.ServeContent(w, r, "", st.ModTime(), f)
+}
+
+// openFile opens a catalogued file inside its library's folders (through
+// os.Root), refusing one that a symlink leads outside them.
+func (c *Cache) openFile(ctx context.Context, f *domain.MediaFile) (*os.File, error) {
+	lib, err := c.Store.Libraries().Get(ctx, f.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	fh, _, err := fsroot.OpenIn(lib.Paths, f.Path)
+	if err != nil {
+		return nil, ErrNotAllowed
+	}
+	return fh, nil
+}
+
+// pinFile is openFile for FFmpeg: the checked file as an inherited descriptor.
+func (c *Cache) pinFile(ctx context.Context, f *domain.MediaFile) (*fsroot.Pinned, error) {
+	lib, err := c.Store.Libraries().Get(ctx, f.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	p, err := fsroot.Pin(lib.Paths, f.Path)
+	if err != nil {
+		return nil, ErrNotAllowed
+	}
+	return p, nil
 }

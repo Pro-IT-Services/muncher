@@ -214,6 +214,13 @@ type ManagerRepo interface {
 	Repoint(ctx context.Context, src, dst string) error
 	// TopItems lists every movie and show of a library, available or not.
 	TopItems(ctx context.Context, libraryID string) ([]string, error)
+	// MultiVersionItems lists the movies and episodes with more than one
+	// version on disk.
+	MultiVersionItems(ctx context.Context) ([]string, error)
+	// SharedTitles lists movies and shows that share a provider id
+	// ("tmdb:603") or, across libraries, a name ("movie:alien:1979") with
+	// another of the same kind: key → item ids.
+	SharedTitles(ctx context.Context) (map[string][]string, error)
 }
 
 // MetadataRepo stores descriptive metadata, people, tags, collections and
@@ -457,6 +464,23 @@ type UserRepo interface {
 	CountByRole(ctx context.Context, role domain.Role) (int64, error)
 	SetLastLogin(ctx context.Context, id string, at time.Time) error
 	SetPasswordHash(ctx context.Context, id, hash string) error
+	// UpdateIf is Update, but only while the stored role and disabled flag
+	// still equal oldRole and oldDisabled (what the change was authorized
+	// against); otherwise it returns ErrConflict.
+	UpdateIf(ctx context.Context, u *domain.User, oldRole domain.Role, oldDisabled bool) error
+	// SetLastLoginIfCredential stamps a sign-in only while the password hash
+	// is unchanged and the account enabled; it reports whether it did.
+	SetLastLoginIfCredential(ctx context.Context, id string, at time.Time, passwordHash string) (bool, error)
+	// Two-factor sign-in.
+	GetTOTP(ctx context.Context, userID string) (*domain.TOTP, error)
+	SaveTOTP(ctx context.Context, t *domain.TOTP) error
+	// UseTOTPStep records a code's time step, refusing one not newer than
+	// the last used (false).
+	UseTOTPStep(ctx context.Context, userID string, step int64) (bool, error)
+	// UseTOTPRecovery replaces the recovery list if it still equals old.
+	UseTOTPRecovery(ctx context.Context, userID, old, updated string) (bool, error)
+	DeleteTOTP(ctx context.Context, userID string) error
+	ListTOTPUsers(ctx context.Context) ([]string, error)
 	// Update stores display name, role, disabled flag and viewing limits.
 	Update(ctx context.Context, u *domain.User) error
 	SetPrefs(ctx context.Context, id, prefs string) error

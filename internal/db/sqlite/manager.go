@@ -154,3 +154,28 @@ func (x managerRepo) TopItems(ctx context.Context, libraryID string) ([]string, 
 	ids, err := x.r.ListLibraryTopItems(ctx, libraryID)
 	return ids, mapErr(err)
 }
+
+func (x managerRepo) MultiVersionItems(ctx context.Context) ([]string, error) {
+	ids, err := x.r.ListMultiVersionItems(ctx)
+	return ids, mapErr(err)
+}
+
+func (x managerRepo) SharedTitles(ctx context.Context) (map[string][]string, error) {
+	out := map[string][]string{}
+	ext, err := x.r.ListSharedExternalIDs(ctx)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	for _, r := range ext {
+		k := r.Provider + ":" + r.ExternalID
+		out[k] = append(out[k], r.ItemID)
+	}
+	names, err := x.r.ListSharedGroupKeys(ctx)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	for _, r := range names {
+		out[r.GroupKey] = append(out[r.GroupKey], r.ID)
+	}
+	return out, nil
+}

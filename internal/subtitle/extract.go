@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,7 +88,7 @@ func (x *Extractor) convert(ctx context.Context, key, file string, index int, la
 		if index < 0 {
 			// External text files: FFmpeg guesses the charset badly, so we
 			// read it as UTF-8 after our own conversion.
-			raw, err := os.ReadFile(file)
+			raw, err := readSubtitleFile(file)
 			if err != nil {
 				return nil, err
 			}
@@ -262,4 +263,31 @@ func isFont(name, mime string) bool {
 		return true
 	}
 	return false
+}
+
+// MaxSubtitleFile is the largest external subtitle file read into memory.
+const MaxSubtitleFile = 20 << 20
+
+// readSubtitleFile reads a regular file of at most MaxSubtitleFile bytes.
+func readSubtitleFile(file string) ([]byte, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > MaxSubtitleFile {
+		return nil, fmt.Errorf("subtitle file %s is not a regular file of at most %d MiB", filepath.Base(file), MaxSubtitleFile>>20)
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, MaxSubtitleFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > MaxSubtitleFile {
+		return nil, fmt.Errorf("subtitle file %s is larger than %d MiB", filepath.Base(file), MaxSubtitleFile>>20)
+	}
+	return raw, nil
 }

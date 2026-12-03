@@ -10,7 +10,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -260,12 +259,7 @@ func (s *server) castFile(w http.ResponseWriter, r *http.Request, c castClaims) 
 		writeError(w, http.StatusNotFound, "not_found", "no such file")
 		return
 	}
-	path, f, err := s.safeFile(r, c.File)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "file not available")
-		return
-	}
-	fh, err := os.Open(path)
+	fh, _, f, err := s.openSafe(r, c.File)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "file not available")
 		return
@@ -286,7 +280,7 @@ func (s *server) castFile(w http.ResponseWriter, r *http.Request, c castClaims) 
 
 func (s *server) castHLS(w http.ResponseWriter, r *http.Request, c castClaims) {
 	sess := s.Playback.HLS.Get(c.Session)
-	if c.Session == "" || sess == nil || sess.Params.UserID != c.User {
+	if c.Session == "" || sess == nil || sess.Params.UserID != c.User || !s.sessionAllowed(r.Context(), sess) {
 		writeError(w, http.StatusNotFound, "not_found", "this cast has ended")
 		return
 	}

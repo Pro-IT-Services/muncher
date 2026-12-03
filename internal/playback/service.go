@@ -76,6 +76,13 @@ func (s Settings) Policy() transcode.Policy {
 }
 
 // DefaultSettings are used until an admin changes them.
+// Limits on FFmpeg-backed streams (copies and conversions): on the whole
+// server, and per user (each device has one stream at a time).
+const (
+	maxSessions = 32
+	maxPerUser  = 6
+)
+
 var DefaultSettings = Settings{HWAccel: "auto", MaxTranscodes: 3, Trickplay: true, Markers: true, Devices: []DeviceSetting{},
 	Subtitles: DefaultSubtitleStyle, Segments: DefaultSegmentSettings}
 
@@ -161,6 +168,7 @@ func (s *Service) LoadSettings(ctx context.Context) (Settings, error) {
 	s.settings = &st
 	s.mu.Unlock()
 	s.HLS.MaxTranscodes = st.MaxTranscodes
+	s.HLS.MaxSessions, s.HLS.MaxPerUser = maxSessions, maxPerUser
 	return st, nil
 }
 
@@ -197,6 +205,7 @@ func (s *Service) SaveSettings(ctx context.Context, st Settings) error {
 	s.settings = &st
 	s.mu.Unlock()
 	s.HLS.MaxTranscodes = st.MaxTranscodes
+	s.HLS.MaxSessions, s.HLS.MaxPerUser = maxSessions, maxPerUser
 	return nil
 }
 
@@ -258,8 +267,9 @@ type StartRequest struct {
 	Item     *domain.Item
 	Version  *domain.Version
 	File     *domain.MediaFile
-	Input    string // the file's checked real path
-	AudioID  string // stream id; "" for the default
+	Input    string   // the file's checked real path
+	Roots    []string // its library's folders; FFmpeg reads Input through them
+	AudioID  string   // stream id; "" for the default
 	Subtitle *domain.Stream
 	SubPath  string // checked real path of an external subtitle to burn
 	StartMs  int64
@@ -321,7 +331,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (*Started, error)
 		p := hls.Params{
 			UserID: req.User.ID, ItemID: req.Item.ID, VersionID: req.Version.ID, FileID: req.File.ID, DeviceID: req.DeviceID,
 			Input: probe.Input(req.Input), Src: src, Duration: duration, StartAt: float64(req.StartMs) / 1000,
-			ExternalSubtitle: req.SubPath,
+			ExternalSubtitle: req.SubPath, Roots: req.Roots,
 		}
 		if plan.Video == nil && src.Video != nil {
 			ix, err := hls.LoadIndex(ctx, s.FFprobe, s.CacheDir, req.File.ID, req.Input)

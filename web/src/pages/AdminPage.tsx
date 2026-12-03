@@ -3,6 +3,7 @@ import {
   ArrowUpIcon,
   ChartBarIcon,
   ClockCounterClockwiseIcon,
+  CopyIcon,
   DevicesIcon,
   FolderIcon,
   FolderOpenIcon,
@@ -19,6 +20,8 @@ import { Alert, Backdrop, Field, Needs, needs, ask } from "../components";
 import { LANGUAGES, METADATA_TAGS, languageLabel, t, N_ } from "../i18n";
 import { useLiveEvent } from "../events";
 import { FeaturesPanel } from "./AdminFeatures";
+import { TwoFactorPanel, type TwoFactorStatus } from "./Account";
+import { DuplicatesPanel } from "./AdminDuplicates";
 import { count, relative, when } from "../format";
 import { Backups, Jobs, Tasks } from "./Admin";
 import { History, PlaybackSettings, Streams } from "./AdminPlayback";
@@ -37,6 +40,12 @@ const SECTIONS: { id: string; label: string; icon: Icon; about: string }[] = [
   { id: "overview", label: N_("Overview"), icon: ChartBarIcon, about: N_("What is playing now, and how the server has been used.") },
   { id: "people", label: N_("People"), icon: UsersIcon, about: N_("Who can sign in, what they can see, and their devices.") },
   { id: "libraries", label: N_("Libraries"), icon: FolderOpenIcon, about: N_("The folders Muncher reads and how they are scanned.") },
+  {
+    id: "duplicates",
+    label: N_("Duplicates"),
+    icon: CopyIcon,
+    about: N_("Titles that are on the server more than once: where each copy is and how they differ."),
+  },
   { id: "metadata", label: N_("Metadata"), icon: TagIcon, about: N_("Where titles, artwork, people and ratings come from.") },
   { id: "playback", label: N_("Playback"), icon: PlayCircleIcon, about: N_("Converting video for devices, downloads and subtitles.") },
   { id: "requests", label: N_("Requests"), icon: TrayArrowDownIcon, about: N_("What people may ask for, and where approved requests go.") },
@@ -56,13 +65,33 @@ export function AdminPage({ me, libraries, section }: { me: User; libraries: Lib
   useEffect(() => {
     menu.current?.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [current.id]);
+  // The admin pages wait until an admin who must have two-factor sign-in has it.
+  const [gate, setGate] = useState<boolean | null>(null);
+  const checkGate = useCallback(() => {
+    api
+      .get<TwoFactorStatus>("/api/v1/me/2fa")
+      .then((s) => setGate(s.required && s.available && !s.enabled))
+      .catch(() => setGate(false));
+  }, []);
+  useEffect(checkGate, [checkGate]);
   let body: ReactNode;
-  switch (current.id) {
+  switch (gate ? "2fa" : current.id) {
+    case "2fa":
+      body = (
+        <>
+          <Alert kind="info">{t("Turn on two-factor sign-in in your account first: the admin pages need it.")}</Alert>
+          <TwoFactorPanel onChanged={checkGate} />
+        </>
+      );
+      break;
     case "people":
       body = <PeoplePanel libraries={libraries} me={me} />;
       break;
     case "libraries":
       body = <Libraries libraries={libraries} />;
+      break;
+    case "duplicates":
+      body = <DuplicatesPanel />;
       break;
     case "metadata":
       body = <MetadataPanel />;

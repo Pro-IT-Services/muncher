@@ -5,8 +5,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"muncher/internal/auth"
@@ -159,15 +161,45 @@ func retryAfter(d time.Duration) string {
 // someone sets up a server they have just installed. Those callers need no
 // setup token; anyone else, and every request that came through a proxy
 // (which could be relaying the internet), must enter the token from the log.
+//
+// In a container, a network address proves nothing: Docker's port
+// forwarding hands visitors from anywhere to Muncher from the bridge's
+// private address, without a forwarding header. There, only loopback (a
+// browser inside the container) skips the token.
 func localCaller(r *http.Request) bool {
+	return localCallerIn(r, inContainer())
+}
+
+func localCallerIn(r *http.Request, container bool) bool {
 	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Real-Ip"} {
 		if r.Header.Get(h) != "" {
 			return false
 		}
 	}
-	ip := net.ParseIP(clientIP(r))
-	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) && localHost(r.Host)
+	// The TCP peer itself, never an address a header claims.
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !localHost(r.Host) {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	return !container && (ip.IsPrivate() || ip.IsLinkLocalUnicast())
 }
+
+// inContainer reports whether Muncher runs in a Docker or Podman container.
+var inContainer = sync.OnceValue(func() bool {
+	for _, f := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(f); err == nil {
+			return true
+		}
+	}
+	return os.Getenv("container") != ""
+})
 
 // localHost reports whether the address the browser used is a local one: an
 // IP address, localhost, a plain computer name ("nas") or a local-network

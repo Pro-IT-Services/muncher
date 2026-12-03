@@ -21,6 +21,9 @@ const ERROR_TEXT: Record<string, string> = {
   account_disabled: N_("This account is switched off. Ask the server's admin."),
   wrong_password: N_("The current password is wrong."),
   no_ffmpeg: N_("This needs FFmpeg on the server, and it was not found."),
+  totp_required: N_("Enter the code from your authenticator app."),
+  totp_invalid: N_("That code is not right, or was already used."),
+  "2fa_required": N_("Turn on two-factor sign-in in your account first: the admin pages need it."),
 };
 const errorText = (code: string) => (ERROR_TEXT[code] ? t(ERROR_TEXT[code]) : undefined);
 
@@ -63,7 +66,13 @@ export type SystemInfo = {
 };
 
 /** Optional parts an admin can switch off for everyone. */
-export type Features = { issues: boolean; playlists: boolean; recommendations: boolean };
+export type Features = {
+  issues: boolean;
+  playlists: boolean;
+  recommendations: boolean;
+  watchOrderList?: boolean;
+  adminTwoFactor?: boolean; // administrators need two-factor sign-in (the owner decides)
+};
 
 /** A user's top bar: place ids in their order, and the ones hidden. */
 export type Nav = { order: string[]; hidden: string[] };

@@ -62,3 +62,27 @@ WHERE source = 'local' AND substr(path, 1, length(CAST(sqlc.arg(src_prefix) AS T
 -- name: ListLibraryTopItems :many
 -- Every movie and show of a library, available or not (reports).
 SELECT id FROM items WHERE library_id = sqlc.arg(library_id) AND kind IN ('movie', 'show') ORDER BY sort_title, id;
+
+-- name: ListMultiVersionItems :many
+-- Movies and episodes with more than one version on disk (duplicates).
+SELECT v.item_id FROM media_versions v JOIN items i ON i.id = v.item_id
+WHERE i.kind IN ('movie', 'episode')
+  AND EXISTS (SELECT 1 FROM media_files f WHERE f.version_id = v.id AND f.missing_since IS NULL)
+GROUP BY v.item_id HAVING COUNT(*) > 1
+ORDER BY v.item_id;
+
+-- name: ListSharedExternalIDs :many
+-- Movies and shows that share an id at a metadata provider with another
+-- movie or show (the same title twice, in two libraries or two folders).
+SELECT x.provider, x.external_id, x.item_id FROM item_external_ids x JOIN items i ON i.id = x.item_id
+WHERE i.kind IN ('movie', 'show') AND x.provider IN ('tmdb', 'imdb', 'tvdb', 'anilist')
+  AND EXISTS (SELECT 1 FROM item_external_ids y JOIN items j ON j.id = y.item_id
+              WHERE y.provider = x.provider AND y.external_id = x.external_id AND j.kind = i.kind AND j.id <> i.id)
+ORDER BY x.provider, x.external_id, x.item_id;
+
+-- name: ListSharedGroupKeys :many
+-- Movies and shows with the same name (and year) as one in another library.
+SELECT i.group_key, i.id FROM items i
+WHERE i.kind IN ('movie', 'show') AND i.group_key <> ''
+  AND EXISTS (SELECT 1 FROM items j WHERE j.group_key = i.group_key AND j.kind = i.kind AND j.id <> i.id)
+ORDER BY i.group_key, i.id;

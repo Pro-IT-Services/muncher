@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -632,12 +631,7 @@ func (s *jfServer) jfStream(w http.ResponseWriter, r *http.Request) {
 		jfError(w, http.StatusNotFound, "Not found")
 		return
 	}
-	path, f, err := s.safeFile(r, sources[0].file.ID)
-	if err != nil {
-		jfError(w, http.StatusNotFound, "Not found")
-		return
-	}
-	fh, err := os.Open(path)
+	fh, _, f, err := s.openSafe(r, sources[0].file.ID)
 	if err != nil {
 		jfError(w, http.StatusNotFound, "Not found")
 		return
@@ -696,7 +690,7 @@ func (s *jfServer) jfMaster(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sess := s.Playback.HLS.Get(p.sessionID)
-	if sess == nil {
+	if sess == nil || !s.sessionAllowed(r.Context(), sess) {
 		jfError(w, http.StatusNotFound, "Not found")
 		return
 	}
@@ -750,7 +744,7 @@ func (s *jfServer) startHLS(r *http.Request, it *domain.Item, p *jfPlay) error {
 	streamOnly.Containers = nil
 	dreq := s.decisionRequest(p, src)
 	req := playback.StartRequest{User: s.user(r), DeviceID: principal(r).Token.DeviceID, Client: parseJFAuth(r).Client,
-		IP: clientIP(r), Item: it, Version: src.version, File: src.file, Input: input, StartMs: p.startMs,
+		IP: clientIP(r), Item: it, Version: src.version, File: src.file, Input: input, Roots: s.libraryRoots(r, src.file.LibraryID), StartMs: p.startMs,
 		Profile: &streamOnly, MaxRate: p.maxRate}
 	if dreq.AudioIndex >= 0 {
 		req.AudioID = src.streams[p.audio].ID
@@ -780,7 +774,7 @@ func (s *jfServer) startHLS(r *http.Request, it *domain.Item, p *jfPlay) error {
 // jfHLS serves a session's playlists and parts.
 func (s *jfServer) jfHLS(w http.ResponseWriter, r *http.Request) {
 	sess := s.Playback.HLS.Get(r.PathValue("sid"))
-	if sess == nil || sess.Params.UserID != s.user(r).ID || sess.Params.ItemID != fromJFID(r.PathValue("id")) {
+	if sess == nil || sess.Params.UserID != s.user(r).ID || sess.Params.ItemID != fromJFID(r.PathValue("id")) || !s.sessionAllowed(r.Context(), sess) {
 		jfError(w, http.StatusNotFound, "Not found")
 		return
 	}

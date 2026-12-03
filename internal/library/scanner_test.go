@@ -532,3 +532,43 @@ func TestMixedLibraryScan(t *testing.T) {
 		t.Fatalf("frieren: %+v", c)
 	}
 }
+
+// A show folder the way tinyMediaManager or Kodi leave it: a trailer next to
+// the seasons is not a film, and a film in the show's folder keeps its own
+// name rather than the show's.
+func TestMixedLibraryExtrasAndFilmsInShows(t *testing.T) {
+	e := newEnv(t, domain.LibraryAnime)
+	e.write("Am I Actually the Strongest (2023)/Season 1/Am I Actually the Strongest - S01E01.mkv", "a1")
+	e.write("Am I Actually the Strongest (2023)/Season 1/Am I Actually the Strongest - S01E02.mkv", "a2")
+	e.write("Am I Actually the Strongest (2023)/tvshow-trailer.mp4", "trailer")
+	e.write("Am I Actually the Strongest (2023)/Trailers/Teaser 1.mp4", "teaser")
+	e.write("Demon Slayer (2019)/Season 1/Demon Slayer - S01E01.mkv", "d1")
+	e.write("Demon Slayer (2019)/Demon Slayer Mugen Train.mkv", "mt")
+	e.write("Spirited Away (2001)/Spirited Away.mkv", "sa")
+	e.write("Spirited Away (2001)/Spirited Away-trailer.mkv", "sat")
+
+	r := e.scan()
+	if r.Found != 5 || len(r.Unparsed) != 0 {
+		t.Fatalf("scan: %+v", r)
+	}
+	kinds := map[string]domain.ItemKind{}
+	for _, c := range e.top() {
+		kinds[c.Title] = c.Kind
+	}
+	want := map[string]domain.ItemKind{
+		"Am I Actually the Strongest": domain.ItemShow, "Demon Slayer": domain.ItemShow,
+		"Demon Slayer Mugen Train": domain.ItemMovie, "Spirited Away": domain.ItemMovie,
+	}
+	if len(kinds) != len(want) {
+		t.Fatalf("top-level items: %v", kinds)
+	}
+	for title, k := range want {
+		if kinds[title] != k {
+			t.Errorf("%s: %s, want %s (all: %v)", title, kinds[title], k, kinds)
+		}
+	}
+	// Spirited Away has no year in its file name: its folder's year stands.
+	if c := e.byTitle("Spirited Away"); c.Year == nil || *c.Year != 2001 {
+		t.Fatalf("spirited away: %+v", c)
+	}
+}

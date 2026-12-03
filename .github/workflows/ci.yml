@@ -3,6 +3,12 @@ name: CI
 # Pushes to main run on the organization's self-hosted Linux runner (in a
 # container); pull requests run on GitHub's runners, so code from a pull
 # request never runs on the shared self-hosted machines.
+#
+# This file alone cannot promise that: a pull request can change it. The
+# promise is kept by the organization's settings (see docs/RELEASING.md):
+# the self-hosted runners are in a runner group limited to this repository's
+# workflows on main and v* tags, and outside contributors' pull requests
+# need approval before any workflow runs.
 
 on:
   push:

@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"muncher/internal/testmedia"
 )
@@ -171,9 +173,16 @@ func TestPlaybackAPI(t *testing.T) {
 	if st = c.do("GET", "/api/v1/admin/settings/playback", nil, 200); st["current"] != "software" {
 		t.Fatalf("hardware off: %v", st)
 	}
-	// With a limit of one, a second transcode is refused politely.
+	// With a limit of one, a second transcode (from another device: one from
+	// the same device replaces the first) is refused politely.
+	// (Signed in first: the slot is held only while FFmpeg runs, and this
+	// short clip is encoded quickly.)
+	jar, _ := cookiejar.New(nil)
+	other := &client{t: t, base: c.base, http: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
+	other.do("POST", "/api/v1/auth/login", map[string]any{"username": "owner", "password": "a good long phrase",
+		"code": c.recoveryCode(), "useCookie": true, "device": map[string]any{"id": "second-device"}}, 200)
 	one := c.do("POST", "/api/v1/items/"+ids["Web"]+"/playback", map[string]any{"profileName": "chrome", "forceTranscode": true}, 200)
-	c.do("POST", "/api/v1/items/"+ids["Web"]+"/playback", map[string]any{"profileName": "chrome", "forceTranscode": true}, 503)
+	other.do("POST", "/api/v1/items/"+ids["Web"]+"/playback", map[string]any{"profileName": "chrome", "forceTranscode": true}, 503)
 	c.do("POST", "/api/v1/playback/stop", map[string]any{"playId": one["playId"], "sessionId": one["sessionId"]}, 204)
 
 	// Manual markers show up for the player.

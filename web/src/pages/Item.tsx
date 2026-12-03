@@ -16,6 +16,8 @@ import { MusicItem } from "./Music";
 import { BookItem } from "./Books";
 import { PhotoItem } from "./Photos";
 import { RecommendationRow, setNotInterested } from "../recommend";
+import { seasonsInWatchOrder, useWatchOrder, WatchOrder } from "../watchOrder";
+import { TitleCopies } from "./AdminDuplicates";
 
 const RATING_NAMES = { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic" } as const;
 
@@ -73,6 +75,10 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
       .then((r) => setSimilar(r.items))
       .catch(() => setSimilar([]));
   }, [id, videoKind]);
+  const watchOrder = useWatchOrder(
+    id,
+    item?.id === id && ((item.kind === "season" && !!item.show) || ((item.kind === "show" || item.kind === "movie") && !!item.externalIds?.anilist)),
+  );
   // Metadata refreshes and edits elsewhere show up without a reload.
   useLiveEvent<{ id: string }>("item.updated", (e) => {
     if (e.id === id || e.id === item?.show?.id) load();
@@ -440,9 +446,17 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
       {!playable && item.children && (
         <section className="row">
           <h2>{item.kind === "show" ? t("Seasons") : t("Episodes")}</h2>
-          {item.kind === "season" ? <EpisodeList episodes={item.children} /> : <Grid cards={item.children} />}
+          {item.kind === "season" ? (
+            <EpisodeList episodes={item.children} />
+          ) : (
+            <Grid cards={item.kind === "show" ? seasonsInWatchOrder(item.children, watchOrder.shelf) : item.children} />
+          )}
         </section>
       )}
+
+      <WatchOrder data={watchOrder} />
+
+      <TitleCopies itemId={item.id} enabled={isAdmin && playable && (item.versions?.length ?? 0) > 1} />
 
       <RecommendationRow title={t("More like this")} cards={similar} />
     </>

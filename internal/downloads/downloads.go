@@ -275,7 +275,42 @@ func (s *Service) Cleanup(ctx context.Context) (int, error) {
 		}
 		s.publish(d)
 	}
+	s.sweep(ctx)
 	return len(list), nil
+}
+
+// copyName matches the copies this service writes: <uuid>.mp4 and its
+// .part while converting.
+var copyName = regexp.MustCompile(`^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.mp4(\.part)?$`)
+
+// sweep removes copies left in the downloads folder with no copy that
+// needs them: deleted while converting, or still open (on Windows) when they
+// were deleted or expired. It looks only in the service's own folder (never
+// at library media) and only at file names it writes itself.
+func (s *Service) sweep(ctx context.Context) {
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		m := copyName.FindStringSubmatch(e.Name())
+		if m == nil || !e.Type().IsRegular() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) < time.Hour {
+			continue // being written, or too fresh to judge
+		}
+		d, err := s.Store.Downloads().Get(ctx, m[1])
+		keep := err == nil && (d.State == domain.DownloadReady && m[2] == "" ||
+			d.State == domain.DownloadConverting || d.State == domain.DownloadQueued)
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
+			continue
+		}
+		if !keep {
+			_ = os.Remove(filepath.Join(s.Dir, e.Name()))
+		}
+	}
 }
 
 // qualities: height, quality factor and peak bit rate.
@@ -392,7 +427,17 @@ func (s *Service) convert(ctx context.Context, id string, progress func(float64)
 	s.publish(d)
 
 	part := s.Path(d) + ".part"
-	cmd := exec.CommandContext(ctx, s.FFmpeg, Args(input, part, d.Quality, video, audio, subs)...)
+	// Deleting the copy meanwhile stops FFmpeg (checked with each progress
+	// save) and leaves no file behind.
+	cctx, stop := context.WithCancel(ctx)
+	defer stop()
+	deleted := false
+	gone := func() bool {
+		_, err := s.Store.Downloads().Get(ctx, d.ID)
+		return errors.Is(err, db.ErrNotFound)
+	}
+	cmd := exec.CommandContext(cctx, s.FFmpeg, Args(input, part, d.Quality, video, audio, subs)...)
+	cmd.WaitDelay = 10 * time.Second
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
@@ -417,10 +462,20 @@ func (s *Service) convert(ctx context.Context, id string, progress func(float64)
 		progress(f)
 		if time.Since(lastSave) > 2*time.Second {
 			lastSave = time.Now()
+			if gone() {
+				deleted = true
+				stop()
+				break
+			}
 			d.Progress = f
 			_ = s.Store.Downloads().SetProgress(ctx, d.ID, f)
 			s.publish(d)
 		}
+	}
+	if deleted {
+		_ = cmd.Wait()
+		_ = os.Remove(part)
+		return nil
 	}
 	if err := cmd.Wait(); err != nil {
 		_ = os.Remove(part)
@@ -436,6 +491,10 @@ func (s *Service) convert(ctx context.Context, id string, progress func(float64)
 			return cause
 		}
 		return fail(cause)
+	}
+	if gone() {
+		_ = os.Remove(part)
+		return nil
 	}
 	if err := os.Rename(part, s.Path(d)); err != nil {
 		return err

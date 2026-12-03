@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"muncher/internal/books"
 	"muncher/internal/db"
@@ -76,6 +77,35 @@ type found struct {
 	mtime time.Time
 	subs  []extSub // external subtitle files next to it
 	disc  bool     // a Blu-ray folder (path is the folder)
+	// inShow: in a mixed library, the file sits in a show's folder (one
+	// with episodes), so a film there is named by its own file, not the
+	// show's folder.
+	inShow bool
+}
+
+// markShowFolders sets inShow on the files of mixed libraries whose top
+// folder holds episodes.
+func markShowFolders(lib *domain.Library, files []found) {
+	if !lib.Kind.Mixed() {
+		return
+	}
+	top := func(rel string) string {
+		if i := strings.IndexByte(rel, '/'); i > 0 {
+			return rel[:i]
+		}
+		return ""
+	}
+	shows := map[string]bool{}
+	for _, f := range files {
+		if t := top(f.rel); t != "" && !shows[t] {
+			if _, ok := naming.ParseEpisode(f.rel); ok {
+				shows[t] = true
+			}
+		}
+	}
+	for i := range files {
+		files[i].inShow = shows[top(files[i].rel)]
+	}
 }
 
 // extSub is a subtitle file and what its name says relative to the video's.
@@ -149,6 +179,7 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 		files = append(files, got...)
 	}
 	res.Found = len(files)
+	markShowFolders(lib, files)
 	seen := make(map[string]bool, len(files))
 	for _, f := range files {
 		seen[f.path] = true
@@ -329,6 +360,15 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 			return nil // unreadable subfolder: skip it, keep going
 		}
 		name := d.Name()
+		// A name that is not UTF-8 cannot be stored (PostgreSQL refuses it)
+		// nor shown: skip it rather than stop the whole scan.
+		if !utf8.ValidString(name) {
+			slog.Warn("skipping a file or folder whose name is not UTF-8", "dir", filepath.Dir(strings.ToValidUTF8(p, "?")))
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if d.IsDir() {
 			// Music keeps "Bonus" and "Extras" folders: they hold real tracks.
 			if p != root && (((audio || photo) && naming.SystemDir(name)) || (!audio && !photo && naming.IgnoredDir(name))) {
@@ -387,6 +427,9 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 			}
 			if naming.IsSample(name) && info.Size() < 1<<30 {
 				return nil
+			}
+			if naming.IsExtra(name) && info.Size() < 4<<30 {
+				return nil // a trailer or featurette, not a title of its own
 			}
 			rel, err := filepath.Rel(root, p)
 			if err != nil {
@@ -490,6 +533,14 @@ func identify(lib *domain.Library, f found) (identity, bool) {
 	}
 	if movie {
 		m, ok := naming.ParseMovie(f.rel)
+		if f.inShow {
+			// A film in a show's folder ("Naruto/Naruto the Movie.mkv"): its
+			// own name, unless that says nothing ("movie.mkv").
+			own, ownOK := naming.ParseMovie(path.Base(f.rel))
+			if ownOK && len(naming.Normalize(own.Title)) > 3 && naming.Normalize(own.Title) != "movie" {
+				m, ok = own, true
+			}
+		}
 		if !ok {
 			m = naming.Movie{Title: path.Base(relNoExt)}
 		}

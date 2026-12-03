@@ -174,7 +174,7 @@ func TestPhotos(t *testing.T) {
 	// Apps made for Jellyfin: a home videos view, albums, photos and their pictures.
 	base := "http://" + owner.do("GET", "/api/v1/admin/settings/jellyfin", nil, 200)["address"].(string)
 	app := &jfClient{t: t, base: base, app: "Jellyfin Web", device: "Browser", deviceID: "web-2"}
-	auth := app.do("POST", "/Users/AuthenticateByName", map[string]any{"Username": "owner", "Pw": "a good long phrase"}, 200)
+	auth := app.ownerSignIn(owner)
 	app.token = auth["AccessToken"].(string)
 	views := byName(app.list("/UserViews"))
 	if views["Photos"]["CollectionType"] != "homevideos" {

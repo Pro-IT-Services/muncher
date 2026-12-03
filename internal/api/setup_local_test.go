@@ -30,8 +30,15 @@ func TestLocalCaller(t *testing.T) {
 		} else if c.header != "" {
 			r.Header.Set("X-Forwarded-For", c.header)
 		}
-		if got := localCaller(r); got != c.want {
+		if got := localCallerIn(r, false); got != c.want {
 			t.Errorf("localCaller(%s, forwarded %q) = %v, want %v", c.addr, c.header, got, c.want)
+		}
+		// In a container only loopback counts: Docker relays the internet
+		// from the bridge's private address.
+		ip := strings.Trim(c.addr[:strings.LastIndex(c.addr, ":")], "[]")
+		want := c.want && (ip == "127.0.0.1" || ip == "::1")
+		if got := localCallerIn(r, true); got != want {
+			t.Errorf("in a container, localCaller(%s, forwarded %q) = %v, want %v", c.addr, c.header, got, want)
 		}
 	}
 }

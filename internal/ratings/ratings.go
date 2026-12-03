@@ -18,11 +18,33 @@ var named = map[string]int{
 	"U": 0, "UC": 0, "12A": 12, "R18": 18,
 	// Australia.
 	"M": 15, "MA15+": 15, "R18+": 18, "X18+": 18,
-	// Canada.
-	"14A": 14, "18A": 18, "A": 18, "E": 0, "C": 0, "C8": 8,
+	// Canada (its "C" is in byCountry: elsewhere C means adults only).
+	"14A": 14, "18A": 18, "A": 18, "E": 0, "C8": 8,
+	// Labels that mean different things in different countries, read as
+	// their strictest meaning when the country is not known: Mexico's and
+	// Argentina's "C", Mexico's "D", "X".
+	"C": 18, "D": 18, "X": 18,
 	// France, Germany, Netherlands, Nordic and others in words.
 	"TOUS PUBLICS": 0, "TP": 0, "AL": 0, "FSK 0": 0, "BTL": 0, "T": 0, "ATP": 0, "L": 0, "APTA": 0,
 	"S": 0, "K": 0,
+}
+
+// byCountry holds labels whose meaning depends on the country that gave
+// them; a rating stored with its country ("MX:C", "CA:C") is read here first.
+var byCountry = map[string]map[string]int{
+	"CA": {"C": 0, "C8": 8, "G": 0, "PG": 10, "14A": 14, "18A": 18, "R": 18, "A": 18, "E": 0},
+	"MX": {"AA": 0, "A": 0, "B": 12, "B15": 15, "C": 18, "D": 18},
+	"AR": {"ATP": 0, "SAM 13": 13, "SAM 16": 16, "SAM 18": 18, "C": 18},
+}
+
+// Ambiguous reports whether a label's age depends on the country that gave
+// it; such labels are stored with their country ("MX:C").
+func Ambiguous(label string) bool {
+	switch strings.ToUpper(strings.TrimSpace(label)) {
+	case "A", "B", "C", "D", "X", "AA", "B15":
+		return true
+	}
+	return false
 }
 
 var prefix = regexp.MustCompile(`^[A-Z]{2}[:/\- ]+`)
@@ -39,6 +61,11 @@ func Age(rating string) (int, bool) {
 	}
 	// "US:PG-13", "DE/12", "SK 12" – the part after a country code.
 	if p := prefix.FindString(r); p != "" && len(r) > len(p) {
+		if t := byCountry[r[:2]]; t != nil {
+			if a, ok := t[strings.TrimSpace(r[len(p):])]; ok {
+				return a, true
+			}
+		}
 		if _, ok := named[r]; !ok {
 			r = strings.TrimSpace(r[len(p):])
 		}

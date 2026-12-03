@@ -24,7 +24,8 @@ type AniListEntry struct {
 	Studio     string
 	Genres     []string
 	Overview   string
-	Sequel     int // id of the next season, 0 when none
+	Sequel     int   // id of the next season (or film), 0 when none
+	SideStory  []int // ids of side stories
 	Director   string
 	Characters [][2]string // character, Japanese voice actor
 	Streaming  []string    // "Episode 1 - Title" as AniList lists them
@@ -53,6 +54,17 @@ var AniListCatalogue = []AniListEntry{
 	{ID: 199, MalID: 199, Format: "MOVIE", Romaji: "Sen to Chihiro no Kamikakushi", English: "Spirited Away", Native: "千と千尋の神隠し",
 		Year: 2001, Duration: 125, Score: 86, Studio: "Studio Ghibli", Genres: []string{"Adventure", "Fantasy"},
 		Overview: "Chihiro wanders into a world of spirits."},
+	// A series with a film between its seasons, and a side story.
+	{ID: 101922, MalID: 38000, Format: "TV", Romaji: "Kimetsu no Yaiba", English: "Demon Slayer: Kimetsu no Yaiba", Synonyms: []string{"Demon Slayer"}, Year: 2019,
+		Episodes: 26, Duration: 24, Score: 84, Studio: "ufotable", Genres: []string{"Action", "Supernatural"}, Sequel: 112151,
+		SideStory: []int{900001}, Overview: "A boy becomes a demon slayer."},
+	{ID: 112151, Format: "MOVIE", Romaji: "Kimetsu no Yaiba Movie: Mugen Ressha-hen", English: "Demon Slayer: Kimetsu no Yaiba the Movie: Mugen Train",
+		Synonyms: []string{"Demon Slayer Mugen Train"}, Year: 2020, Duration: 117, Score: 85, Studio: "ufotable",
+		Genres: []string{"Action"}, Sequel: 142329, Overview: "The Flame Hashira boards the Mugen Train."},
+	{ID: 142329, Format: "TV", Romaji: "Kimetsu no Yaiba: Yuukaku-hen", English: "Demon Slayer: Kimetsu no Yaiba Entertainment District Arc",
+		Year: 2021, Episodes: 11, Duration: 24, Score: 87, Studio: "ufotable", Genres: []string{"Action"}, Overview: "The Sound Hashira's mission."},
+	{ID: 900001, Format: "SPECIAL", Romaji: "Kimetsu Gakuen", English: "Demon Slayer Academy", Year: 2020, Episodes: 6, Duration: 3,
+		Score: 70, Studio: "ufotable", Genres: []string{"Comedy"}, Overview: "The cast at school."},
 	{ID: 171018, Format: "TV", Romaji: "Dandadan", English: "DAN DA DAN", Native: "ダンダダン", Year: 2024, Episodes: 12, Duration: 24,
 		Score: 84, Studio: "Science SARU", Genres: []string{"Action", "Comedy", "Supernatural"}, Overview: "A girl and a boy chase ghosts and aliens."},
 }
@@ -64,6 +76,35 @@ func aniListByID(id int) *AniListEntry {
 		}
 	}
 	return nil
+}
+
+// aniListRelations lists an entry's sequel, prequel, side stories and parent.
+func aniListRelations(e *AniListEntry) []map[string]any {
+	var rel []map[string]any
+	add := func(kind string, o *AniListEntry) {
+		if o == nil {
+			return
+		}
+		rel = append(rel, map[string]any{"relationType": kind, "node": map[string]any{
+			"id": o.ID, "type": "ANIME", "format": o.Format, "episodes": o.Episodes, "startDate": date(o.Year),
+			"title": map[string]any{"romaji": o.Romaji, "english": o.English}}})
+	}
+	add("SEQUEL", aniListByID(e.Sequel))
+	for _, id := range e.SideStory {
+		add("SIDE_STORY", aniListByID(id))
+	}
+	for i := range AniListCatalogue {
+		o := &AniListCatalogue[i]
+		if o.Sequel == e.ID {
+			add("PREQUEL", o)
+		}
+		for _, id := range o.SideStory {
+			if id == e.ID {
+				add("PARENT", o)
+			}
+		}
+	}
+	return rel
 }
 
 func date(y int) map[string]any { return map[string]any{"year": y, "month": 1, "day": 10} }
@@ -90,13 +131,7 @@ func (s *Server) aniListJSON(e *AniListEntry, full bool) map[string]any {
 	m["coverImage"] = map[string]any{"extraLarge": img("al-cover-" + strconv.Itoa(e.ID) + ".jpg")}
 	m["bannerImage"] = img("banner-al-" + strconv.Itoa(e.ID) + ".jpg")
 	m["studios"] = map[string]any{"nodes": []map[string]any{{"name": e.Studio, "isAnimationStudio": true}}}
-	var rel []map[string]any
-	if seq := aniListByID(e.Sequel); seq != nil {
-		rel = append(rel, map[string]any{"relationType": "SEQUEL", "node": map[string]any{
-			"id": seq.ID, "type": "ANIME", "format": seq.Format, "episodes": seq.Episodes, "startDate": date(seq.Year),
-			"title": map[string]any{"romaji": seq.Romaji, "english": seq.English}}})
-	}
-	m["relations"] = map[string]any{"edges": rel}
+	m["relations"] = map[string]any{"edges": aniListRelations(e)}
 	var staff []map[string]any
 	if e.Director != "" {
 		staff = append(staff, map[string]any{"role": "Director", "node": map[string]any{"id": 1,
@@ -118,8 +153,9 @@ func (s *Server) aniListJSON(e *AniListEntry, full bool) map[string]any {
 	return m
 }
 
-// aniList answers AniList's GraphQL API for the two queries Muncher sends:
-// a search ("Page") and one entry by id ("Media").
+// aniList answers AniList's GraphQL API for the queries Muncher sends: a
+// search ("Page" by name), several entries with their relations ("Page" by
+// ids) and one entry by id ("Media").
 func (s *Server) aniList(w http.ResponseWriter, r *http.Request) {
 	s.AniListRequests.Add(1)
 	var req struct {
@@ -128,6 +164,19 @@ func (s *Server) aniList(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil {
 		http.Error(w, `{"errors":[{"message":"bad request","status":400}]}`, http.StatusBadRequest)
+		return
+	}
+	if ids, ok := req.Variables["ids"].([]any); ok {
+		media := []map[string]any{}
+		for _, raw := range ids {
+			id, _ := raw.(float64)
+			if e := aniListByID(int(id)); e != nil {
+				m := s.aniListJSON(e, false)
+				m["episodes"], m["relations"] = e.Episodes, map[string]any{"edges": aniListRelations(e)}
+				media = append(media, m)
+			}
+		}
+		writeJSON(w, map[string]any{"data": map[string]any{"Page": map[string]any{"media": media}}})
 		return
 	}
 	if strings.Contains(req.Query, "Page(") {

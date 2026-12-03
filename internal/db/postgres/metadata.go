@@ -648,13 +648,21 @@ func (x metadataRepo) Search(ctx context.Context, userID, query string, limit in
 	if tq == "" {
 		return []*domain.ItemCard{}, nil
 	}
+	uid, _ := pid(userID)
 	rows, err := x.raw.Query(ctx, `
 		SELECT i.id FROM items i
 		WHERE i.available AND i.kind IN ('movie', 'show', 'episode', 'artist', 'album', 'track', 'audiobook', 'book', 'photoalbum', 'homevideo')
 		  AND to_tsvector('simple', i.search_text) @@ to_tsquery('simple', $1)
+		  -- Only what the viewer may see takes part in the ranking and the limit.
+		  AND EXISTS (SELECT 1 FROM users v WHERE v.id = $3
+		        AND (v.role IN ('owner', 'admin') OR (
+		             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+		                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+		             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+		                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
 		ORDER BY CASE i.kind WHEN 'episode' THEN 1 WHEN 'track' THEN 1 ELSE 0 END,
 		         ts_rank(to_tsvector('simple', i.search_text), to_tsquery('simple', $1)) DESC, i.sort_title
-		LIMIT $2`, tq, limit)
+		LIMIT $2`, tq, limit, uid)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -665,7 +673,6 @@ func (x metadataRepo) Search(ctx context.Context, userID, query string, limit in
 	if len(found) == 0 {
 		return []*domain.ItemCard{}, nil
 	}
-	uid, _ := pid(userID)
 	cards, err := x.q.ListCardsByIDs(ctx, gen.ListCardsByIDsParams{UserID: uid, Ids: found})
 	if err != nil {
 		return nil, mapErr(err)

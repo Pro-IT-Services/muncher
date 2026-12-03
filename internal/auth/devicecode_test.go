@@ -20,6 +20,11 @@ func TestDeviceCodeFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The approving session: the phone where dad is signed in.
+	_, approver, err := s.Issue(ctx, u, DeviceInfo{ID: "phone"}, "192.0.2.9", "signed in")
+	if err != nil {
+		t.Fatal(err)
+	}
 	dc, code, err := s.StartDeviceCode(DeviceInfo{ID: "tv-1", Name: "Living room", Client: "Muncher TV"}, "192.0.2.5")
 	if err != nil || len(code) != 8 {
 		t.Fatalf("%v %q", err, code)
@@ -31,7 +36,7 @@ func TestDeviceCodeFlow(t *testing.T) {
 		t.Fatalf("polling too fast: %v", err)
 	}
 	// Typed sloppily: lower case, a space and a dash.
-	dev, err := s.DecideDeviceCode(ctx, u, " "+FormatUserCode(code[:4]+code[4:])+" ", true)
+	dev, err := s.DecideDeviceCode(ctx, approver, " "+FormatUserCode(code[:4]+code[4:])+" ", true)
 	if err != nil || dev.Name != "Living room" {
 		t.Fatalf("approve: %v %+v", err, dev)
 	}
@@ -51,7 +56,7 @@ func TestDeviceCodeFlow(t *testing.T) {
 
 	// Declined and expired codes.
 	dc2, code2, _ := s.StartDeviceCode(DeviceInfo{ID: "tv-2"}, "192.0.2.5")
-	if _, err := s.DecideDeviceCode(ctx, u, code2, false); err != nil {
+	if _, err := s.DecideDeviceCode(ctx, approver, code2, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.PollDeviceCode(ctx, dc2, "192.0.2.5"); !errors.Is(err, ErrDeniedCode) {
@@ -62,6 +67,22 @@ func TestDeviceCodeFlow(t *testing.T) {
 	if _, _, err := s.PollDeviceCode(ctx, dc3, "192.0.2.5"); !errors.Is(err, ErrExpiredCode) {
 		t.Fatalf("expired: %v", err)
 	}
+
+	// An approval made from a session revoked before the device polls (a
+	// password change, sign-out) no longer counts.
+	now = now.Add(-DeviceCodeTTL)
+	dcR, codeR, _ := s.StartDeviceCode(DeviceInfo{ID: "tv-r"}, "192.0.2.5")
+	if _, err := s.DecideDeviceCode(ctx, approver, codeR, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Tokens().Revoke(ctx, approver.Token.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(PollInterval)
+	if _, _, err := s.PollDeviceCode(ctx, dcR, "192.0.2.5"); !errors.Is(err, ErrDeniedCode) {
+		t.Fatalf("approval from a revoked session: %v", err)
+	}
+	now = now.Add(DeviceCodeTTL + time.Second)
 
 	// Guessing is limited per user.
 	for range maxWrongCodes {

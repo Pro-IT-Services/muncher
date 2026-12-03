@@ -15,12 +15,8 @@ import (
 )
 
 // attachment sends a file for saving, with a safe file name.
-func attachment(w http.ResponseWriter, r *http.Request, path, name, contentType string) {
-	fh, err := os.Open(path)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "file not available")
-		return
-	}
+// attachment sends an open file as a download and closes it.
+func attachment(w http.ResponseWriter, r *http.Request, fh *os.File, name, contentType string) {
 	defer fh.Close()
 	st, err := fh.Stat()
 	if err != nil || !st.Mode().IsRegular() {
@@ -57,7 +53,7 @@ func (s *server) downloadOriginal(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.mayDownload(w, r); !ok {
 		return
 	}
-	path, f, err := s.safeFile(r, r.PathValue("id"))
+	fh, _, f, err := s.openSafe(r, r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "file not available")
 		return
@@ -80,7 +76,7 @@ func (s *server) downloadOriginal(w http.ResponseWriter, r *http.Request) {
 	}
 	p := principal(r)
 	s.Activity.Add(r.Context(), p.User.ID, "info", "download.original", p.User.Username+" downloaded "+name, nil)
-	attachment(w, r, path, name, ct)
+	attachment(w, r, fh, name, ct)
 }
 
 type downloadJSON struct {
@@ -197,7 +193,12 @@ func (s *server) downloadCopy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "not_ready", downloads.ErrNotReady.Error())
 		return
 	}
-	attachment(w, r, s.Downloads.Path(d), d.FileName, "video/mp4")
+	fh, err := os.Open(s.Downloads.Path(d))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "file not available")
+		return
+	}
+	attachment(w, r, fh, d.FileName, "video/mp4")
 }
 
 func (s *server) deleteDownload(w http.ResponseWriter, r *http.Request) {
@@ -257,7 +258,7 @@ func (s *jfServer) jfDownload(w http.ResponseWriter, r *http.Request) {
 		jfError(w, http.StatusNotFound, "Not found")
 		return
 	}
-	path, f, err := s.safeFile(r, sources[0].file.ID)
+	fh, _, f, err := s.openSafe(r, sources[0].file.ID)
 	if err != nil {
 		jfError(w, http.StatusNotFound, "Not found")
 		return
@@ -272,5 +273,5 @@ func (s *jfServer) jfDownload(w http.ResponseWriter, r *http.Request) {
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
-	attachment(w, r, path, downloads.FileName(it, show, "", strings.TrimPrefix(filepath.Ext(f.Path), ".")), ct)
+	attachment(w, r, fh, downloads.FileName(it, show, "", strings.TrimPrefix(filepath.Ext(f.Path), ".")), ct)
 }
