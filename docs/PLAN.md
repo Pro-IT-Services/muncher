@@ -34,7 +34,7 @@ Non-goals:
 |---|---|---|---|
 | D1 | Jellyfin-compatible API layer | Yes, as an optional module in Phase 7, pinned to one Jellyfin API version | Only realistic route to TV, console and mobile apps without writing them. Jellyfin's API changes (12.0 removed legacy auth headers), so it is isolated from our own API. |
 | D2 | Web UI stack | React + TypeScript + Vite, built to static files and embedded in the binary | Largest ecosystem for video players (hls.js, Shaka) and component libraries. |
-| D3 | License | Undecided. Affects D1: a clean-room compat layer written from the public OpenAPI spec keeps any license possible; copying Jellyfin code forces GPL. | Must be settled before the first public commit. |
+| D3 | License | **Decided 2026-12-04: AGPL-3.0-or-later** (LICENSE). Was: undecided. Affects D1: a clean-room compat layer written from the public OpenAPI spec keeps any license possible; copying Jellyfin code forces GPL. | Must be settled before the first public commit. |
 | D4 | Requests fulfilment | Radarr, Sonarr and generic webhook adapters; manual "mark as handled" | Defines the scope of `requests`. |
 | D5 | TheTVDB provider | Optional, off by default (it needs a paid/licensed API key). TMDb is the default for movies and shows. | Provider terms. |
 | D6 | Minimum PostgreSQL version | 15 | Needed for conformance testing matrix. |

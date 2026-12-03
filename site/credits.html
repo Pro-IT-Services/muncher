@@ -56,13 +56,18 @@
     <p>Muncher's installers and Docker image include <a href="https://ffmpeg.org/">FFmpeg</a>, built by this project from the official FFmpeg sources, and licensed under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License, version 3 or later</a>. Each build is published as a release named <code>ffmpeg-&lt;version&gt;-&lt;build&gt;</code> on the <a href="https://github.com/Pro-IT-Services/muncher/releases">releases page</a>, together with <code>muncher-ffmpeg-sources.tar</code>, which holds the complete corresponding source code and the build scripts. The licence and a notice are also in the <code>ffmpeg</code> folder of every installation. FFmpeg is a trademark of Fabrice Bellard.</p>
 
     <h2>Libraries</h2>
-    <p>The server is written in Go and the web app in TypeScript with React. The libraries they use, with their versions, are listed in <a href="https://github.com/Pro-IT-Services/muncher/blob/main/go.mod">go.mod</a> and <a href="https://github.com/Pro-IT-Services/muncher/blob/main/web/package.json">web/package.json</a>; each library's licence is in its own repository.</p>
+    <p>The server is written in Go and the web app in TypeScript with React. The libraries they use, with their versions, are listed in <a href="https://github.com/Pro-IT-Services/muncher/blob/main/go.mod">go.mod</a> and <a href="https://github.com/Pro-IT-Services/muncher/blob/main/web/package.json">web/package.json</a>; each library's licence is in its own repository. The Go libraries are under the MIT, BSD and Apache 2.0 licences. Two web libraries are under copyleft licences:</p>
+    <ul>
+      <li><a href="https://github.com/ThaUnknown/jassub">JASSUB</a> (styled subtitles), with libass and FreeType: LGPL-2.1-or-later, FreeType under GPL-2.0-or-later, and permissive licences for its other parts.</li>
+      <li><a href="https://github.com/ThaUnknown/rvfc-polyfill">rvfc-polyfill</a>: GPL-3.0.</li>
+    </ul>
+    <p>Their source code is available from their repositories, and Muncher's from this project.</p>
 
     <h2>Fonts</h2>
     <p>The Muncher wordmark is drawn with outlines of <a href="https://rsms.me/inter/">Inter</a> by Rasmus Andersson, licensed under the <a href="https://openfontlicense.org/">SIL Open Font License 1.1</a>.</p>
 
     <h2>Muncher</h2>
-    <p>Muncher itself © 2026 Pro IT Services. See the <a href="terms.html">terms of use</a> for what you may do with it.</p>
+    <p>Copyright © 2026 Pro IT Services. Muncher is free software: you can redistribute it and/or modify it under the terms of the <a href="https://github.com/Pro-IT-Services/muncher/blob/main/LICENSE">GNU Affero General Public License</a> as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but without any warranty; without even the implied warranty of merchantability or fitness for a particular purpose.</p>
 
   </div>
 </article>
@@ -70,7 +75,7 @@
 <footer class="site-foot">
   <div class="wrap">
     <div class="cols">
-      <div>© 2026 Pro IT Services</div>
+      <div>© 2026 Pro IT Services · Free software under the AGPL-3.0</div>
       <nav aria-label="Legal">
         <a href="privacy.html">Privacy policy</a>
         <a href="terms.html">Terms of use</a>

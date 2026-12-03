@@ -77,6 +77,9 @@
 
       <!-- One file per component, so each gets a stable generated GUID. -->
       <Component Directory="INSTALLFOLDER">
+        <File Id="MuncherLicense.txt" Name="LICENSE.txt" Source="$(StageDir)\LICENSE.txt" KeyPath="yes" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
         <File Id="muncher.ico" Source="$(IconFile)" KeyPath="yes" />
       </Component>
       <Component Directory="FFMPEGFOLDER">
