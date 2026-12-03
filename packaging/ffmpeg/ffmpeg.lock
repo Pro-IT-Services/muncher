@@ -7,9 +7,9 @@
 # release name and the SHA-256 of each file (its release notes list them)
 # below, and run scripts/package.sh. A download whose checksum does not match
 # is refused.
-release ffmpeg-9.1-1
+release ffmpeg-9.1-2
 
 # platform      file                                    sha256
-linux-amd64     muncher-ffmpeg-linux-amd64.tar.xz       e846049e1b04d538259e218304bdcdb2f3c9359a8feef9e41d5ca73289f7902e
-linux-arm64     muncher-ffmpeg-linux-arm64.tar.xz       b1e539521ae1de9e6f6166ef8fceffe3be3f94ec17bb41845823e9f0adb7bff8
-windows-amd64   muncher-ffmpeg-windows-amd64.zip        fde049fa95cdbc3c2ce6cdc432457b16a5124799f4c57d701b209439b98bb306
+linux-amd64     muncher-ffmpeg-linux-amd64.tar.xz       d54eff98ba592940f265237fad1a5eb8bf06c2ebada95b316390c8049cbb111d
+linux-arm64     muncher-ffmpeg-linux-arm64.tar.xz       11117264c498874489505cf6aed470a2a8e2b186a2b819d3cff49eba9e75a77c
+windows-amd64   muncher-ffmpeg-windows-amd64.zip        c3f1e5b8f3875a0e0ad05846f7867440a5e8f7273aac854cbb59dcc498cbed68
