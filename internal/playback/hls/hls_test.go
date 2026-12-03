@@ -42,12 +42,13 @@ func ff(t *testing.T, ffmpeg string, args ...string) {
 }
 
 // clip makes a 40 s H.264 + AC-3 Matroska file with irregular keyframes
-// (scene cuts in testsrc2 plus a short maximum interval).
+// (scene cuts in testsrc2 plus a short maximum interval) and B-frames, as
+// films have: with them FFmpeg seeks a little before the time asked.
 func clip(t *testing.T, ffmpeg string) string {
 	p := filepath.Join(t.TempDir(), "clip.mkv")
 	ff(t, ffmpeg, "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=40",
 		"-f", "lavfi", "-i", "sine=frequency=440:duration=40:sample_rate=48000",
-		"-c:v", "libx264", "-preset", "ultrafast", "-x264-params", "keyint=90:min-keyint=10:scenecut=60",
+		"-c:v", "libx264", "-preset", "ultrafast", "-x264-params", "keyint=90:min-keyint=10:scenecut=60:bframes=3",
 		"-force_key_frames", "expr:eq(n,37)+eq(n,301)+eq(n,302)+eq(n,611)",
 		"-c:a", "ac3", "-ac", "2", p)
 	return p

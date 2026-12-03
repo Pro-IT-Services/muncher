@@ -376,7 +376,7 @@ func (s *Session) startRun(n int) error {
 	s.killRun()
 	job := transcode.Job{
 		Input: s.Params.Input, Plan: s.Params.Plan, Src: s.Params.Src,
-		Start: s.Chunks[n].Start, StartChunk: n, OutDir: s.Dir, ExternalSubtitle: s.Params.ExternalSubtitle,
+		Start: s.Chunks[n].Start, StartChunk: n, StartLength: s.Chunks[n].Duration, OutDir: s.Dir, ExternalSubtitle: s.Params.ExternalSubtitle,
 	}
 	args := transcode.Args(job, s.hw)
 	cmd := exec.Command(s.m.FFmpeg, args...)
