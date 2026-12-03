@@ -1,21 +1,32 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Card, type Library } from "../api";
+import { api, type Card, type Library, type RecRow } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
+import { features } from "../features";
 import { t } from "../i18n";
 import { Row } from "../media";
+import { RecommendationRows } from "../recommend";
 import { Link } from "../router";
 
 export function Home({ libraries, isAdmin }: { libraries: Library[]; isAdmin: boolean }) {
   const [rows, setRows] = useState<{ continueWatching: Card[]; recentlyAdded: Card[] } | null>(null);
+  const [recs, setRecs] = useState<RecRow[]>([]);
   const [error, setError] = useState("");
 
+  const loadRecs = useCallback(() => {
+    if (!features().recommendations) return setRecs([]);
+    api
+      .get<{ rows: RecRow[] }>("/api/v1/recommendations")
+      .then((r) => setRecs(r.rows))
+      .catch(() => setRecs([])); // the rest of Home still works
+  }, []);
   const load = useCallback(() => {
     api
       .get<{ continueWatching: Card[]; recentlyAdded: Card[] }>("/api/v1/home")
       .then(setRows)
       .catch((e) => setError(String(e.message ?? e)));
-  }, []);
+    loadRecs();
+  }, [loadRecs]);
   useEffect(load, [load]);
   useLiveEvent("library.updated", load);
   useLiveEvent("resync", load);
@@ -46,7 +57,9 @@ export function Home({ libraries, isAdmin }: { libraries: Library[]; isAdmin: bo
       {rows && (
         <>
           <Row title={t("Continue watching")} cards={rows.continueWatching} wide />
+          <RecommendationRows rows={recs.slice(0, 1)} onChanged={loadRecs} />
           <Row title={t("Recently added")} cards={rows.recentlyAdded} />
+          <RecommendationRows rows={recs.slice(1)} onChanged={loadRecs} />
           {rows.continueWatching.length === 0 && rows.recentlyAdded.length === 0 && (
             <p className="muted">{t("Your libraries are being scanned. New titles appear here as they are found.")}</p>
           )}

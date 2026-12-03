@@ -42,6 +42,7 @@ import (
 	"muncher/internal/playback/markers"
 	"muncher/internal/playback/trickplay"
 	"muncher/internal/probe"
+	"muncher/internal/recommend"
 	"muncher/internal/requests"
 	"muncher/internal/secrets"
 	"muncher/internal/setup"
@@ -331,6 +332,9 @@ func (a *App) enterNormal(store db.Store) {
 		Subs:    &subtitle.Extractor{FFmpeg: ffmpegPath, FFprobe: ffprobePath, CacheDir: a.paths.CacheDir},
 		Trick:   &trickplay.Generator{FFmpeg: ffmpegPath, CacheDir: a.paths.CacheDir, Store: store, Log: a.log},
 		Markers: &markers.Detector{FFmpeg: ffmpegPath, CacheDir: a.paths.CacheDir, Store: store, Log: a.log},
+		// Background analysis pauses while anyone watches: media requests
+		// touch it, and so does every stream being converted.
+		Activity: &playback.Activity{Streams: func() int { return len(sessions.List()) }},
 	}
 	if _, err := pb.LoadSettings(a.ctx); err != nil {
 		a.log.Warn("playback settings", "err", err)
@@ -425,11 +429,15 @@ func (a *App) enterNormal(store db.Store) {
 	a.mu.Lock()
 	a.store, a.runner = store, runner
 	a.mu.Unlock()
+	// Personal recommendations: the index is built in the background and
+	// rebuilt after library changes.
+	rec := recommend.New(store, a.log)
+	rec.Start(a.ctx, bus)
 	deps := api.Deps{
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
 		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb, Manager: mgr,
-		Requests: reqs, Downloads: dls, Together: tog,
+		Requests: reqs, Downloads: dls, Together: tog, Recommend: rec,
 	}
 	if ffmpegPath != "" {
 		deps.Photos = photos.NewRenderer(ffmpegPath, filepath.Join(a.paths.CacheDir, "photos"))

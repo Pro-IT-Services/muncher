@@ -10,11 +10,11 @@ const (
 	MarkerPreview = "preview"
 
 	MarkerFromChapter = "chapter"  // chapter titles in the file
-	MarkerDetected    = "detected" // audio fingerprints across a season
+	MarkerDetected    = "detected" // audio fingerprints, black frames, credits frames
 	MarkerManual      = "manual"   // set by an admin; never replaced
 )
 
-// Marker is a part of a version viewers may want to skip.
+// Marker is a part of a version viewers may want to skip (a media segment).
 type Marker struct {
 	ID        string
 	VersionID string
@@ -22,7 +22,27 @@ type Marker struct {
 	StartMs   int64
 	EndMs     int64
 	Source    string
+	// Confidence is how sure detection is, 0 to 1: manual and chapter
+	// markers are 1. Players skip by themselves only when it is high.
+	Confidence float64
+	// Detail says how a detected marker was found ("season", "show",
+	// "credits frames" …), for admins.
+	Detail    string
 	CreatedAt time.Time
+}
+
+// SegmentAnalysis records that a version was analysed for intros and
+// credits, so unchanged files are not analysed again.
+type SegmentAnalysis struct {
+	VersionID string
+	// Signature is the file as it was analysed (id, size, modification
+	// time); a different one means the file changed.
+	Signature string
+	// Partners is how many other episodes it was compared with; when a
+	// season grows, episodes that found nothing are analysed again.
+	Partners   int
+	Result     string
+	AnalysedAt time.Time
 }
 
 // Trickplay describes seek preview thumbnails: sheets of TileCols×TileRows

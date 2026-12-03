@@ -139,6 +139,8 @@ type jfMediaSource struct {
 	TranscodingSubProtocol     string            `json:"TranscodingSubProtocol,omitempty"`
 	TranscodingContainer       string            `json:"TranscodingContainer,omitempty"`
 	DirectStreamURL            string            `json:"DirectStreamUrl,omitempty"`
+	// HasSegments tells apps to ask /MediaSegments for intros and credits.
+	HasSegments bool `json:"HasSegments"`
 
 	version *domain.Version
 	file    *domain.MediaFile
@@ -295,6 +297,9 @@ func (s *jfServer) mediaSources(ctx context.Context, it *domain.Item, only *stri
 			RequiredHTTPHeaders: map[string]string{}, version: v, file: f, streams: ordered}
 		if src.Container == "" {
 			src.Container = v.Container
+		}
+		if ms, err := s.Store.Playback().Markers(ctx, v.ID); err == nil && len(ms) > 0 {
+			src.HasSegments = true
 		}
 		dur := f.DurationMs
 		if dur == nil {

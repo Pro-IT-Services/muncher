@@ -262,9 +262,15 @@ Implementation notes (Phase 3):
   FFmpeg has no CUDA tone mapping), `vpp_qsv` and `tonemap_vaapi` on Intel/AMD. Dolby Vision
   profile 5 is decoded in software. AMF and RKMPP are not implemented yet.
 - Trickplay: 320 px thumbnails every 10 s in 10×10 JPEG sheets, keyframes only, made by a daily
-  task and after scans. Markers: chapter names first, then Chromaprint fingerprints of the first
-  10 and last 7 minutes compared across a season's episodes. Detected intros are shifted for
-  Chromaprint's look-ahead; manual markers are never replaced. Credits run to the end of the file.
+  task and after scans. Segments (intro, recap, credits, preview; see docs/segments.md): manual
+  times, then chapter names, then Chromaprint fingerprints of each episode's head and tail
+  compared with up to 8 neighbours in the season (clustered, so a repeated cold open or one odd
+  episode does not win), then the show's other seasons, then credits found in the picture (dark
+  keyframes with text; movies too, and a scene after the credits ends them); black frames and
+  silence snap the edges. Each segment has a confidence; only sure ones are skipped by
+  themselves. Incremental (signature per version, fingerprints cached per file), at low priority
+  with every core while nobody watches, paused the moment someone plays (or slowed, by choice).
+  Served to Jellyfin apps as MediaSegments and Intro Skipper timestamps.
 - Exit criteria: the fixture matrix passes, and software and NVENC transcodes (including HDR tone
   mapping with burned-in subtitles) are verified on real hardware (RTX 3090, through WSL).
   **Quick Sync and VA-API are not verified yet**: the development PC's i5-14600KF has no
@@ -628,6 +634,62 @@ Implementation notes (Phase 8, third round: photos and home videos):
   the web and compatible APIs end to end (`internal/app/photos_test.go`). HEIC and LibRaw tests
   run where `heif-enc` and `dcraw_emu` are installed (Debian: libheif-examples, libraw-bin).
 
+Implementation notes (personal recommendations, 2026-12-03):
+
+- What it does: each person gets "Recommended for you", "Because you watched …" (up to three,
+  from recently and well liked titles) and one "Because you like {genre}" row on Home, and "More
+  like this" on movie, show, season and episode pages. Only the server's own movies and shows the
+  person may see (libraries, age limit); never titles they watched, started or set aside. Each
+  pick says why (watched, person, genre, collection, people with a similar taste, popular, new,
+  highly rated). "Not interested" on a card or a title page hides it and counts against titles
+  like it; it can be undone. An admin switch (`features.recommendations`) turns it all off.
+- No outside service, no training, no new dependency: `internal/recommend` computes everything
+  in process. Item vectors: sparse TF-IDF over genres, keywords, studios and networks,
+  countries, directors, creators, writers, the top of the cast, collections, decade, original
+  language, anime and documentary libraries, and movie or show. Features only one title has are
+  dropped and IDF is capped, so a rare keyword cannot outweigh the rest.
+- Implicit signals only (nobody rates titles): a finished movie counts, a re-watch more, a
+  favourite most; a movie stopped in its first 15 % and left for three days counts against, as
+  does a show left after an episode or two for a month; shows gain by episodes watched, seeing it
+  through, binges (three episodes in a day) and re-watches. Everything fades with a 120-day half
+  life down to a floor, so old favourites still count.
+- Ranking: retrieve with the taste profile through an inverted index, then re-score the best 300
+  with closeness to any single liked title (so a second taste is not drowned), user-based
+  collaborative filtering (people whose engagement looks alike; it weighs more the more there is
+  to go on), a distaste penalty, and a prior of popularity on the server, community rating and
+  freshness that dominates for new and light viewers and fades as they watch. Maximal marginal
+  relevance then mixes the rows; a title appears in one Home row only. "More like this" adds
+  co-watching (people who liked one liked the other).
+- Small servers: tried on the dev library (19 titles imported within days, three people), the
+  first version put everything "new" and "popular" above the anime a person had just watched.
+  So "new" counts only for titles added after the bulk of the catalogue arrived (the median
+  added time), "popular" needs about two viewers (popularity is scaled to at least eight),
+  neighbours and co-watching count by how many people agree rather than relative to the
+  strongest, and titles with little metadata get shorter vectors (a title tagged only "anime"
+  is not a perfect match). A reason is only given when it is true; otherwise the pick says it
+  is there for variety ("explore": "Something different").
+- Fixed on the way: cards by id (`ListCardsByIDs`, used by the recommendation rows, Jellyfin
+  and music) counted a show's direct children, its seasons, so show cards said "0 episodes";
+  they now count the show's episodes, as the library grid does.
+- Speed: the catalogue index is built in the background at start, rebuilt 5 seconds after library
+  or metadata changes stop (or after 5 minutes of changes) and every 6 hours; everyone's watching
+  is re-read every 5 minutes; a person's rows are cached until their watching or feedback changes.
+  On 30,000 titles: index 0.1 s, Home rows 15 ms, More like this 2 ms (`TestScale`).
+- Storage: migration 00016 adds `user_item_feedback` (backed up); bulk reads in
+  `RecommendRepo` (catalogue, watching, feedback) for both databases.
+- API: `GET /api/v1/recommendations`, `GET /api/v1/items/{id}/similar`,
+  `POST /api/v1/items/{id}/not-interested`, and `userData.notInterested` on item pages, for the
+  web app and the TV apps alike. The Jellyfin-compatible API answers `/Items/{id}/Similar` (and
+  `/Movies/…`, `/Shows/…`) from the same engine.
+- Not yet: music, books and photos; explicit thumbs up or down; a "Watch it again" row; showing
+  recommendations to Jellyfin apps' Home (they have no such row to fill).
+- Tests: a synthetic library (anime, action, romance, science fiction, documentaries, family
+  animation and a film series) shows an anime fan gets anime, a new person gets the popular and
+  newest titles, abandoned and dismissed titles steer away, the next part of a series follows,
+  people with the same taste share, visibility holds and the engagement rules order as they
+  should; conformance on both databases; the engine on SQLite; the API end to end
+  (`internal/app/recommend_test.go`).
+
 ### 4.2 Dependency policy
 
 - Before every build: `govulncheck ./...` and `npm audit`. CI fails on known vulnerabilities.
@@ -777,7 +839,8 @@ media_streams     (id, file_id, stream_index, kind [video|audio|subtitle|attachm
                    channels, channel_layout, sample_rate, bitrate)
 chapters          (id, version_id, idx, start_ms, title, image_id?)
 markers           (id, version_id, kind [intro|credits|recap|preview|commercial],
-                   start_ms, end_ms, source [detected|manual|file])
+                   start_ms, end_ms, source [detected|manual|chapter], confidence, detail)
+segment_analysis  (version_id, signature, partners, result, analysed_at)
 trickplay         (version_id, width, interval_ms, tile_cols, tile_rows, tile_count, path,
                    PK(version_id, width))
 
@@ -938,7 +1001,7 @@ Switching backend later: `muncher backup` produces a dialect-neutral archive; `m
 - Disabled buttons say why (2026-12-03): dialogs list what is still missing above their buttons
   (Needs); single-field forms use the browser's own required-field message.
 - Subtitles: text formats converted to WebVTT; image formats (PGS, VobSub) burned in unless the client renders them.
-- Analysis jobs: trickplay tiles, chapter images, intro and credits detection (audio fingerprint comparison across a season), loudness.
+- Analysis jobs: trickplay tiles, chapter images, intro and credits detection (audio fingerprints across a season and show, credits in the picture, docs/segments.md), loudness.
 
 ### 8.4 Manager (tinyMediaManager-like)
 

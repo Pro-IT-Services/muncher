@@ -15,7 +15,34 @@ import { hasNativeFullscreen, setNativeFullscreen } from "../nativeApp";
 
 const REPORT_EVERY_MS = 10_000;
 
-type Marker = { kind: "intro" | "credits" | "recap" | "preview"; startMs: number; endMs: number; source: string };
+type SegmentKind = "intro" | "credits" | "recap" | "preview";
+type Marker = { kind: SegmentKind; startMs: number; endMs: number; source: string; confidence?: number };
+/** What the player does in a segment: skip it, offer a button, nothing. */
+type SkipAction = "auto" | "ask" | "off";
+const SEGMENT_KINDS: SegmentKind[] = ["intro", "recap", "credits", "preview"];
+const SEGMENT_NAME: Record<SegmentKind, string> = { intro: N_("Intro"), recap: N_("Recap"), credits: N_("End credits"), preview: N_("Preview") };
+const SKIP_LABEL: Record<SegmentKind, string> = {
+  intro: N_("Skip intro"),
+  recap: N_("Skip recap"),
+  credits: N_("Skip credits"),
+  preview: N_("Skip preview"),
+};
+const SKIPPED: Record<SegmentKind, string> = {
+  intro: N_("Intro skipped"),
+  recap: N_("Recap skipped"),
+  credits: N_("Credits skipped"),
+  preview: N_("Preview skipped"),
+};
+/** Detected segments are skipped by themselves only when detection is this sure. */
+const AUTO_SKIP_CONFIDENCE = 0.75;
+/** Credits that end this close to the end run to it: skipping them ends the video. */
+const CREDITS_TO_END_MS = 10_000;
+
+function segmentSource(m: Marker): string {
+  if (m.source === "manual") return t("set by hand");
+  if (m.source === "chapter") return t("from chapters");
+  return t("found, {n} % sure", { n: Math.round((m.confidence ?? 1) * 100) });
+}
 type Trickplay = { width: number; height: number; intervalMs: number; cols: number; rows: number; count: number; url: string };
 type Started = {
   playId: string;
@@ -60,6 +87,7 @@ type Prefs = {
   subtitleMode: "off" | "forced" | "always";
   subtitleStyle?: SubtitleStyle | null;
   serverSubtitleStyle?: SubtitleStyle;
+  segmentSkip?: Partial<Record<SegmentKind, SkipAction>>;
 };
 
 /** "+0.3" or "-1.5": a subtitle delay in seconds (later is positive). */
@@ -103,7 +131,7 @@ function streamLabel(s: MediaStream): string {
   return [lang || t("Subtitles"), s.title, s.forced ? t("forced") : "", s.external ? t("external") : "", pic].filter(Boolean).join(" · ");
 }
 
-export function Player({ itemId }: { itemId: string }) {
+export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: boolean }) {
   const { search } = useLocation();
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -406,6 +434,12 @@ export function Player({ itemId }: { itemId: string }) {
       setPart(part + 1);
       return;
     }
+    await finish();
+  }
+
+  /** Marks the title watched and moves on: the end, or credits skipped. */
+  async function finish() {
+    if (finished.current) return;
     finished.current = true;
     const end = totalMs || position();
     await api.post(`/api/v1/items/${item!.id}/progress`, { positionMs: end, durationMs: end }).catch(() => undefined);
@@ -682,6 +716,70 @@ export function Player({ itemId }: { itemId: string }) {
     }
   }
 
+  // Intros, recaps, credits and previews: a button, or skipped by themselves
+  // when the viewer chose so and detection is sure. Only when playback runs
+  // into a segment, never when the viewer seeks or resumes into it, and once.
+  const absMs = (offsets[part] ?? 0) + time * 1000;
+  const skipAction = (k: SegmentKind): SkipAction => prefs.current?.segmentSkip?.[k] ?? "ask";
+  const endMs = totalMs || duration * 1000;
+  const toEnd = (m: Marker) => m.kind === "credits" && m.endMs >= endMs - CREDITS_TO_END_MS;
+  const segment = started?.markers.find((m) => absMs >= m.startMs && absMs < m.endMs - 1000 && skipAction(m.kind) !== "off");
+  const lastMs = useRef(-1);
+  const autoSkipped = useRef(new Set<string>());
+  useEffect(() => {
+    const prev = lastMs.current;
+    lastMs.current = absMs;
+    if (!segment || paused || casting || skipAction(segment.kind) !== "auto" || (segment.confidence ?? 1) < AUTO_SKIP_CONFIDENCE) return;
+    const key = `${segment.kind}:${segment.startMs}`;
+    const ranInto = absMs - segment.startMs < 1500 && (prev < 0 || (absMs >= prev && absMs - prev < 2000));
+    if (!ranInto || autoSkipped.current.has(key)) return;
+    autoSkipped.current.add(key);
+    say(t(SKIPPED[segment.kind]));
+    if (toEnd(segment)) void finish();
+    else seekTo(segment.endMs);
+  }, [absMs]);
+
+  // Admins correct segments in the player: pause where one starts or ends
+  // and take the time.
+  const [segEdit, setSegEdit] = useState(false);
+  const [segDraft, setSegDraft] = useState<Partial<Record<SegmentKind, { startMs?: number; endMs?: number }>>>({});
+  const segSet = (k: SegmentKind, edge: "startMs" | "endMs") =>
+    setSegDraft((d) => {
+      const cur = d[k] ?? started?.markers.find((m) => m.kind === k) ?? {};
+      return { ...d, [k]: { startMs: cur.startMs, endMs: cur.endMs, [edge]: Math.round(position()) } };
+    });
+  async function segSave(k: SegmentKind) {
+    const d = segDraft[k];
+    if (!version || d?.startMs === undefined || d.endMs === undefined) return;
+    try {
+      await api.put(`/api/v1/admin/versions/${version.id}/segments/${k}`, { startMs: d.startMs, endMs: d.endMs });
+      const m: Marker = { kind: k, startMs: d.startMs, endMs: d.endMs, source: "manual", confidence: 1 };
+      setStarted((s) => s && { ...s, markers: [...s.markers.filter((x) => x.kind !== k), m].sort((a, b) => a.startMs - b.startMs) });
+      setSegDraft(({ [k]: _, ...rest }) => rest);
+      say(t("Saved"));
+    } catch (e) {
+      say(e instanceof Error ? e.message : String(e));
+    }
+  }
+  async function segRemove(k: SegmentKind) {
+    if (!version) return;
+    try {
+      await api.del(`/api/v1/admin/versions/${version.id}/segments/${k}`);
+      setStarted((s) => s && { ...s, markers: s.markers.filter((x) => x.kind !== k) });
+      setSegDraft(({ [k]: _, ...rest }) => rest);
+    } catch (e) {
+      say(e instanceof Error ? e.message : String(e));
+    }
+  }
+  async function segAnalyse() {
+    try {
+      await api.post("/api/v1/admin/segments/analyse", { itemId, force: true });
+      say(t("Analysing again: the new times apply the next time it plays"));
+    } catch (e) {
+      say(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   if (error) {
     return (
       <div className="player-message">
@@ -706,11 +804,8 @@ export function Player({ itemId }: { itemId: string }) {
     item.kind === "episode"
       ? `${item.show?.title ?? ""} · ${episodeCode(item.parentIndexNumber, item.indexNumber)} ${displayTitle(item.title)}`
       : displayTitle(item.title);
-  const ms = time * 1000;
-  const skippable = started?.markers.find(
-    (m) => (m.kind === "intro" || m.kind === "recap") && ms >= m.startMs && ms < m.endMs - 1500,
-  );
-  const credits = started?.markers.find((m) => m.kind === "credits" && ms >= m.startMs && ms < m.endMs);
+  // Credits of an episode that run to the end offer the next one instead.
+  const nextInstead = !!segment && toEnd(segment) && item.kind === "episode";
   const tp = started?.trickplay;
 
   return (
@@ -804,19 +899,19 @@ export function Player({ itemId }: { itemId: string }) {
       {castError && <div className="together-bar error">{castError}</div>}
       {together.error && <div className="together-bar error">{together.error}</div>}
 
-      {skippable && (
+      {segment && !nextInstead && (
         <button
           className="skip-button"
           onClick={() => {
-            const v = videoRef.current;
-            if (v) v.currentTime = skippable.endMs / 1000;
+            if (toEnd(segment)) void finish();
+            else seekTo(segment.endMs);
           }}
         >
-          {skippable.kind === "intro" ? t("Skip intro") : t("Skip recap")}
+          {t(SKIP_LABEL[segment.kind])}
         </button>
       )}
-      {credits && !upNext && item.kind === "episode" && (
-        <button className="skip-button" onClick={() => void goNext()}>
+      {nextInstead && !upNext && (
+        <button className="skip-button" onClick={() => void finish()}>
           {t("Next episode")}
         </button>
       )}
@@ -836,13 +931,12 @@ export function Player({ itemId }: { itemId: string }) {
           tabIndex={0}
         >
           <div className="seek-fill" style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
-          {started?.markers
-            .filter((m) => m.kind === "intro" || m.kind === "credits")
-            .map((m) => (
+          {parts.length === 1 &&
+            started?.markers.map((m) => (
               <div
                 key={m.kind}
                 className="seek-marker"
-                title={m.kind === "intro" ? t("intro") : t("credits")}
+                title={t(SEGMENT_NAME[m.kind])}
                 style={{ left: `${(m.startMs / 1000 / (duration || 1)) * 100}%`, width: `${((m.endMs - m.startMs) / 1000 / (duration || 1)) * 100}%` }}
               />
             ))}
@@ -945,6 +1039,49 @@ export function Player({ itemId }: { itemId: string }) {
             <button className="small" onClick={() => void together.start()}>
               {t("Watch together…")}
             </button>
+          )}
+          {isAdmin && (
+            <button className="small" aria-expanded={segEdit} onClick={() => setSegEdit(!segEdit)}>
+              {t("Intros and credits…")}
+            </button>
+          )}
+          {isAdmin && segEdit && (
+            <div className="segment-editor">
+              <span className="muted small">{t("Pause where a part starts or ends, then press its start or end to take that time.")}</span>
+              {SEGMENT_KINDS.map((k) => {
+                const m = started?.markers.find((x) => x.kind === k);
+                const d = segDraft[k];
+                const start = d?.startMs ?? m?.startMs;
+                const end = d?.endMs ?? m?.endMs;
+                const ok = start !== undefined && end !== undefined && end > start;
+                return (
+                  <div key={k} className="segment-row">
+                    <strong className="small">{t(SEGMENT_NAME[k])}</strong>
+                    <button type="button" className="small" aria-label={t("Start of {segment}: now", { segment: t(SEGMENT_NAME[k]) })} onClick={() => segSet(k, "startMs")}>
+                      {start !== undefined ? clock(start) : t("start")}
+                    </button>
+                    <span aria-hidden>–</span>
+                    <button type="button" className="small" aria-label={t("End of {segment}: now", { segment: t(SEGMENT_NAME[k]) })} onClick={() => segSet(k, "endMs")}>
+                      {end !== undefined ? clock(end) : t("end")}
+                    </button>
+                    {d && (
+                      <button type="button" className="small primary" disabled={!ok} onClick={() => void segSave(k)}>
+                        {t("Save")}
+                      </button>
+                    )}
+                    {m && !d && (
+                      <button type="button" className="small link" onClick={() => void segRemove(k)}>
+                        {t("Remove")}
+                      </button>
+                    )}
+                    {m && !d && <span className="muted small">{segmentSource(m)}</span>}
+                  </div>
+                );
+              })}
+              <button type="button" className="small" onClick={() => void segAnalyse()}>
+                {t("Analyse again")}
+              </button>
+            </div>
           )}
           {started && (
             <p className="muted small method">

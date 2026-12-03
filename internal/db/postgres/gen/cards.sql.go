@@ -18,9 +18,11 @@ SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number
        COALESCE(u.played, FALSE) AS played,
        COALESCE(u.position_ms, 0) AS position_ms,
        (SELECT COUNT(*) FROM items e
-         WHERE e.parent_id = i.id AND e.kind IN ('episode', 'track', 'album') AND e.available = TRUE) AS episode_count,
+         WHERE (e.parent_id = i.id AND e.kind IN ('episode', 'track', 'album')
+                OR e.show_id = i.id AND i.kind = 'show' AND e.kind = 'episode') AND e.available = TRUE) AS episode_count,
        (SELECT COUNT(*) FROM items e
-         WHERE e.parent_id = i.id AND e.kind IN ('episode', 'track', 'album') AND e.available = TRUE
+         WHERE (e.parent_id = i.id AND e.kind IN ('episode', 'track', 'album')
+                OR e.show_id = i.id AND i.kind = 'show' AND e.kind = 'episode') AND e.available = TRUE
            AND NOT EXISTS (SELECT 1 FROM user_item_data ue
                            WHERE ue.item_id = e.id AND ue.user_id = $1 AND ue.played = TRUE)) AS unplayed_count,
        CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')
@@ -70,7 +72,7 @@ type ListCardsByIDsRow struct {
 }
 
 // Queries whose SQL differs between dialects. Keep the SQLite twin in step.
-// Child counts: a season's episodes, an album's tracks, an artist's albums.
+// Child counts: a show's or season's episodes, an album's tracks, an artist's albums.
 func (q *Queries) ListCardsByIDs(ctx context.Context, arg ListCardsByIDsParams) ([]ListCardsByIDsRow, error) {
 	rows, err := q.db.Query(ctx, listCardsByIDs, arg.UserID, arg.Ids)
 	if err != nil {

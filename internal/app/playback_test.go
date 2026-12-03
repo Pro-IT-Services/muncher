@@ -183,5 +183,35 @@ func TestPlaybackAPI(t *testing.T) {
 	if ms := again["markers"].([]any); len(ms) != 1 || ms[0].(map[string]any)["source"] != "manual" || again["method"] != "direct" {
 		t.Fatalf("markers / android tv: %v", again)
 	}
+
+	// Segments: the same intro, with its confidence; analysing the title
+	// now keeps it and records the analysis. (The analysis that follows the
+	// library scan may already have looked at it, before the intro was set.)
+	segs := c.do("GET", "/api/v1/items/"+ids["Rip"]+"/segments", nil, 200)
+	if l := segs["segments"].([]any); len(l) != 1 || l[0].(map[string]any)["confidence"] != float64(1) {
+		t.Fatalf("segments: %v", segs)
+	}
+	c.do("POST", "/api/v1/admin/segments/analyse", map[string]any{"itemId": ids["Rip"], "force": true}, 202)
+	c.do("POST", "/api/v1/admin/segments/analyse", map[string]any{"itemId": "not-an-item"}, 404)
+	waitIdle(t, c)
+	segs = c.do("GET", "/api/v1/items/"+ids["Rip"]+"/segments", nil, 200)
+	if a, _ := segs["analysis"].(map[string]any); a == nil || a["result"] != "intro" || len(segs["segments"].([]any)) != 1 {
+		t.Fatalf("after analysis: %v", segs)
+	}
+	if st := c.do("GET", "/api/v1/admin/segments/status", nil, 200); st["analysed"].(float64) < 1 || st["enabled"] != true {
+		t.Fatalf("segment status: %v", st)
+	}
+	c.do("DELETE", "/api/v1/admin/versions/"+rm["versionId"].(string)+"/segments/intro", nil, 204)
+
+	// What the player does in segments: a button unless chosen otherwise.
+	p := c.do("PUT", "/api/v1/me/prefs", map[string]any{"subtitleMode": "forced", "segmentSkip": map[string]any{"intro": "auto"}}, 200)
+	if sk := p["segmentSkip"].(map[string]any); sk["intro"] != "auto" || sk["credits"] != "ask" {
+		t.Fatalf("segment skip: %v", p)
+	}
+	p = c.do("PUT", "/api/v1/me/prefs", map[string]any{"subtitleMode": "forced", "segmentSkip": map[string]any{"credits": "off"}}, 200)
+	if sk := p["segmentSkip"].(map[string]any); sk["intro"] != "auto" || sk["credits"] != "off" {
+		t.Fatalf("segment skip kept: %v", p)
+	}
+	c.do("PUT", "/api/v1/me/prefs", map[string]any{"subtitleMode": "forced", "segmentSkip": map[string]any{"intro": "maybe"}}, 422)
 	_ = http.StatusOK
 }

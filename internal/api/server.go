@@ -24,6 +24,7 @@ import (
 	"muncher/internal/metadata"
 	"muncher/internal/photos"
 	"muncher/internal/playback"
+	"muncher/internal/recommend"
 	"muncher/internal/requests"
 	"muncher/internal/together"
 )
@@ -59,6 +60,8 @@ type Deps struct {
 	Together  *together.Service
 	// Photos makes thumbnails and views of photos (nil without FFmpeg).
 	Photos *photos.Renderer
+	// Recommend ranks the library for each person (one is made when nil).
+	Recommend *recommend.Engine
 }
 
 // JellyfinSettings are whether the Jellyfin-compatible API runs, and where.
@@ -117,6 +120,9 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/libraries", s.authed(s.listLibraries)},
 		{"GET", "/api/v1/libraries/{id}/items", s.authed(s.libraryScoped(s.libraryItems))},
 		{"GET", "/api/v1/home", s.authed(s.home)},
+		{"GET", "/api/v1/recommendations", s.authed(s.feature(recommendationsOn, s.recommendations))},
+		{"GET", "/api/v1/items/{id}/similar", s.authed(s.itemScoped(s.feature(recommendationsOn, s.similarItems)))},
+		{"POST", "/api/v1/items/{id}/not-interested", s.authed(s.itemScoped(s.feature(recommendationsOn, s.setNotInterested)))},
 		{"GET", "/api/v1/items/{id}", s.authed(s.itemScoped(s.itemDetail))},
 		{"GET", "/api/v1/items/{id}/children", s.authed(s.itemScoped(s.itemChildren))},
 		{"POST", "/api/v1/items/{id}/progress", s.authed(s.itemScoped(s.reportProgress))},
@@ -194,6 +200,11 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/admin/playback/detect", s.admin(s.detectHardware)},
 		{"PUT", "/api/v1/admin/versions/{id}/markers/{kind}", s.admin(s.setMarker)},
 		{"DELETE", "/api/v1/admin/versions/{id}/markers/{kind}", s.admin(s.deleteMarker)},
+		{"GET", "/api/v1/items/{id}/segments", s.authed(s.itemScoped(s.getSegments))},
+		{"PUT", "/api/v1/admin/versions/{id}/segments/{kind}", s.admin(s.setMarker)},
+		{"DELETE", "/api/v1/admin/versions/{id}/segments/{kind}", s.admin(s.deleteMarker)},
+		{"POST", "/api/v1/admin/segments/analyse", s.admin(s.analyseSegments)},
+		{"GET", "/api/v1/admin/segments/status", s.admin(s.segmentStatus)},
 
 		{"GET", "/api/v1/discover/{list}", s.authed(s.discover)},
 		{"GET", "/api/v1/discover/{type}/{id}", s.authed(s.discoverTitle)},
@@ -276,11 +287,14 @@ func (s *server) routes() []route {
 
 // NewHandler returns the API and web interface for a set-up server.
 func NewHandler(d Deps) http.Handler {
+	if d.Recommend == nil {
+		d.Recommend = recommend.New(d.Store, d.Log)
+	}
 	s := &server{d}
 	s.loadCast(context.Background())
 	mux := http.NewServeMux()
 	for _, rt := range s.routes() {
-		mux.Handle(rt.method+" "+rt.path, rt.h)
+		mux.Handle(rt.method+" "+rt.path, s.watched(rt.path, rt.h))
 	}
 	mux.HandleFunc("/api/v1/setup/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "setup_complete", "setup is already complete")

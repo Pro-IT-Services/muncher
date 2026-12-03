@@ -565,6 +565,10 @@ type Prefs struct {
 	SubtitleStyle *playback.SubtitleStyle `json:"subtitleStyle"`
 	// ServerSubtitleStyle is the server's look (read only).
 	ServerSubtitleStyle playback.SubtitleStyle `json:"serverSubtitleStyle"`
+	// SegmentSkip is what the player does in each kind of segment (intro,
+	// recap, credits, preview): "auto" skips by itself when detection is
+	// sure, "ask" shows a button, "off" does nothing.
+	SegmentSkip map[string]string `json:"segmentSkip"`
 }
 
 func (s *server) prefsOf(r *http.Request, stored string) Prefs {
@@ -576,6 +580,7 @@ func (s *server) prefsOf(r *http.Request, stored string) Prefs {
 	if p.SubtitleStyle != nil && p.SubtitleStyle.Validate() != nil {
 		p.SubtitleStyle = nil
 	}
+	p.SegmentSkip = segmentSkip(p.SegmentSkip)
 	p.ServerSubtitleStyle = playback.DefaultSubtitleStyle
 	if s.Playback != nil {
 		if st, err := s.Playback.LoadSettings(r.Context()); err == nil {
@@ -598,6 +603,8 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 		SubtitleStyle json.RawMessage `json:"subtitleStyle"`
 		// Sent back as received; ignored.
 		ServerSubtitleStyle json.RawMessage `json:"serverSubtitleStyle"`
+		// Left out: kept as it is.
+		SegmentSkip map[string]string `json:"segmentSkip"`
 	}
 	if !decodeJSON(w, r, &p) {
 		return
@@ -611,6 +618,25 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 	all := map[string]any{}
 	_ = json.Unmarshal([]byte(principal(r).User.Prefs), &all)
 	all["audioLanguage"], all["subtitleLanguage"], all["subtitleMode"] = p.AudioLanguage, p.SubtitleLanguage, p.SubtitleMode
+	if p.SegmentSkip != nil {
+		if err := validSegmentSkip(p.SegmentSkip); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+			return
+		}
+		// Kinds left out keep their choice.
+		merged := map[string]string{}
+		if old, ok := all["segmentSkip"].(map[string]any); ok {
+			for k, v := range old {
+				if str, ok := v.(string); ok {
+					merged[k] = str
+				}
+			}
+		}
+		for k, v := range p.SegmentSkip {
+			merged[k] = v
+		}
+		all["segmentSkip"] = segmentSkip(merged)
+	}
 	switch raw := strings.TrimSpace(string(p.SubtitleStyle)); raw {
 	case "":
 	case "null":

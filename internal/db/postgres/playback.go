@@ -31,7 +31,7 @@ func (x playbackRepo) SetMarker(ctx context.Context, m *domain.Marker) error {
 	}
 	return mapErr(x.q.UpsertMarker(ctx, gen.UpsertMarkerParams{
 		ID: id, VersionID: vid, Kind: m.Kind, StartMs: m.StartMs, EndMs: m.EndMs, Source: m.Source,
-		CreatedAt: db.Millis(m.CreatedAt),
+		Confidence: markerConfidence(m), Detail: m.Detail, CreatedAt: db.Millis(m.CreatedAt),
 	}))
 }
 
@@ -63,9 +63,49 @@ func (x playbackRepo) Markers(ctx context.Context, versionID string) ([]*domain.
 	out := make([]*domain.Marker, len(rows))
 	for i, m := range rows {
 		out[i] = &domain.Marker{ID: m.ID.String(), VersionID: m.VersionID.String(), Kind: m.Kind, StartMs: m.StartMs,
-			EndMs: m.EndMs, Source: m.Source, CreatedAt: db.FromMillis(m.CreatedAt)}
+			EndMs: m.EndMs, Source: m.Source, Confidence: m.Confidence, Detail: m.Detail, CreatedAt: db.FromMillis(m.CreatedAt)}
 	}
 	return out, nil
+}
+
+// markerConfidence is 1 for markers that are not detected and carry none.
+func markerConfidence(m *domain.Marker) float64 {
+	if m.Confidence <= 0 || m.Confidence > 1 {
+		return 1
+	}
+	return m.Confidence
+}
+
+func (x playbackRepo) SetSegmentAnalysis(ctx context.Context, a *domain.SegmentAnalysis) error {
+	if a.AnalysedAt.IsZero() {
+		a.AnalysedAt = db.Now()
+	}
+	vid, err := mustID(a.VersionID)
+	if err != nil {
+		return err
+	}
+	return mapErr(x.q.UpsertSegmentAnalysis(ctx, gen.UpsertSegmentAnalysisParams{
+		VersionID: vid, Signature: a.Signature, Partners: int32(min(a.Partners, 1<<30)), Result: a.Result,
+		AnalysedAt: db.Millis(a.AnalysedAt),
+	}))
+}
+
+func (x playbackRepo) SegmentAnalysis(ctx context.Context, versionID string) (*domain.SegmentAnalysis, error) {
+	vid, ok := pid(versionID)
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	r, err := x.q.GetSegmentAnalysis(ctx, vid)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return &domain.SegmentAnalysis{VersionID: r.VersionID.String(), Signature: r.Signature, Partners: int(r.Partners),
+		Result: r.Result, AnalysedAt: db.FromMillis(r.AnalysedAt)}, nil
+}
+
+func (x playbackRepo) CountSegmentAnalyses(ctx context.Context) (int64, error) {
+	n, err := x.q.CountSegmentAnalysis(ctx)
+	return n, mapErr(err)
 }
 
 func (x playbackRepo) SetTrickplay(ctx context.Context, t *domain.Trickplay) error {

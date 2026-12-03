@@ -295,6 +295,34 @@ func TestJellyfinAPI(t *testing.T) {
 	(&jfClient{t: t, base: base}).do("GET", dir+"c0.m4s", nil, 401) // the token is needed
 	app.do("POST", "/Sessions/Playing/Stopped", map[string]any{"ItemId": epID, "PlaySessionId": pi["PlaySessionId"], "PositionTicks": 5_000_000}, 204)
 
+	// Intros and credits: as Jellyfin's MediaSegments and the intro-skipper
+	// plugin's endpoints.
+	if src["HasSegments"] != false {
+		t.Fatalf("segments before any: %v", src["HasSegments"])
+	}
+	vid := src["Id"].(string)
+	vid = vid[0:8] + "-" + vid[8:12] + "-" + vid[12:16] + "-" + vid[16:20] + "-" + vid[20:]
+	owner.do("PUT", "/api/v1/admin/versions/"+vid+"/segments/intro", map[string]any{"startMs": 200, "endMs": 1500}, 204)
+	segs := app.list("/MediaSegments/" + epID)
+	if len(segs) != 1 {
+		t.Fatalf("media segments: %v", segs)
+	}
+	if sg := segs[0].(map[string]any); sg["Type"] != "Intro" || sg["StartTicks"] != float64(2_000_000) || sg["EndTicks"] != float64(15_000_000) || sg["ItemId"] != epID {
+		t.Fatalf("media segment: %v", sg)
+	}
+	if l := app.list("/MediaSegments/" + epID + "?includeSegmentTypes=Outro&includeSegmentTypes=Recap"); len(l) != 0 {
+		t.Fatalf("filtered segments: %v", l)
+	}
+	sk := app.do("GET", "/Episode/"+epID+"/IntroSkipperSegments", nil, 200)
+	if in := sk["Introduction"].(map[string]any); in["Valid"] != true || in["IntroEnd"] != 1.5 || sk["Credits"].(map[string]any)["Valid"] != false {
+		t.Fatalf("intro skipper: %v", sk)
+	}
+	app.do("GET", "/Episode/"+epID+"/IntroTimestamps/v1", nil, 200)
+	pi = app.do("POST", "/Items/"+epID+"/PlaybackInfo", vp9Only, 200)
+	if pi["MediaSources"].([]any)[0].(map[string]any)["HasSegments"] != true {
+		t.Fatalf("HasSegments: %v", pi)
+	}
+
 	// Watch state and favourites.
 	app.do("POST", "/Users/"+uid+"/FavoriteItems/"+clipID, nil, 200)
 	if favs := app.list("/Items?Recursive=true&Filters=IsFavorite"); len(favs) != 1 {

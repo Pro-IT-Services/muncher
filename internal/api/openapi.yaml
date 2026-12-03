@@ -373,6 +373,30 @@ paths:
                   continueWatching: { type: array, items: { $ref: "#/components/schemas/Card" } }
                   recentlyAdded: { type: array, items: { $ref: "#/components/schemas/Card" } }
 
+  /api/v1/recommendations:
+    get:
+      summary: Personal recommendations from this server's movies and shows, as home rows
+      description: >
+        Ranked for the caller from what they watched and how (finished, re-watched, binged,
+        favourite; abandoned early and "not interested" count against), what the titles have in
+        common (genres, keywords, people, studios, collections, decade, language), what people
+        with a similar taste liked, and, for people who have watched little, popularity on the
+        server, rating and how new a title is. Titles the caller watched, started or is not
+        interested in are left out, and only titles they may see are listed. Rows are
+        `forYou` (always first), `becauseYouWatched` (with `seed`) and `genre` (with `genre`);
+        a title appears in one row only. Clients name rows and reasons in their own language.
+        404 `feature_off` when an admin switched recommendations off.
+      responses:
+        "200":
+          description: Rows, best first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows: { type: array, items: { $ref: "#/components/schemas/RecommendationRow" } }
+        "404": { $ref: "#/components/responses/Error" }
+
   /api/v1/items/{id}:
     get:
       summary: An item with its versions, files, streams and chapters (movies, episodes) or children (shows, seasons)
@@ -1090,6 +1114,107 @@ paths:
         - { name: kind, in: path, required: true, schema: { type: string } }
       responses:
         "204": { description: Removed }
+
+  /api/v1/items/{id}/segments:
+    get:
+      summary: An episode's or movie's media segments (intro, credits, recap, preview)
+      description: >
+        Segments come from chapter names, from background analysis (audio fingerprints compared
+        across a season, credits found in the picture, edges moved to black frames and silence)
+        or from an admin. Players show a skip button in each, and may skip by themselves when
+        `confidence` is high (the web player: 0.75 or more). Credits that end before the end of
+        the file have something after them (a scene, a preview): skipping lands on it. The
+        compatible API serves the same segments as Jellyfin's `GET /MediaSegments/{itemId}`.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: versionId, in: query, schema: { type: string }, description: "A version of the title; its first if left out" }
+      responses:
+        "200":
+          description: Segments of the version, and when it was last analysed (null if never)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  versionId: { type: string }
+                  durationMs: { type: integer, nullable: true }
+                  segments: { type: array, items: { $ref: "#/components/schemas/Segment" } }
+                  analysis:
+                    type: object
+                    nullable: true
+                    properties:
+                      analysedAt: { type: string, format: date-time }
+                      result: { type: string, description: "Kinds found, comma separated, or none", example: "credits,intro" }
+                      partners: { type: integer, description: Episodes it was compared with }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/versions/{id}/segments/{kind}:
+    put:
+      summary: Set a segment by hand (admins); detection never replaces it
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [intro, credits, recap, preview] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [startMs, endMs], properties: { startMs: { type: integer }, endMs: { type: integer } } }
+      responses:
+        "204": { description: Saved }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove a segment (admins); it comes back only if the title is analysed again with force
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: kind, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+
+  /api/v1/admin/segments/analyse:
+    post:
+      summary: Analyse intros and credits now (admins)
+      description: >
+        With itemId (a show, season, episode or movie) the analysis runs at once, even while
+        people watch. With libraryId, or neither (every library), it runs in the background
+        like the scheduled task: only new and changed titles, paused while anyone watches.
+        force analyses titles again that were analysed already; manual segments stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                libraryId: { type: string }
+                itemId: { type: string }
+                force: { type: boolean }
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema: { type: object, properties: { job: { $ref: "#/components/schemas/Job" } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/segments/status:
+    get:
+      summary: What background intro and credits analysis is doing (admins)
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  state: { type: string, enum: [idle, running, paused, outside_hours], description: "paused: someone is watching" }
+                  watching: { type: boolean }
+                  fingerprinting: { type: boolean, description: "FFmpeg makes Chromaprint fingerprints" }
+                  analysed: { type: integer, description: Versions analysed so far }
+                  autoWorkers: { type: integer, description: Files analysed at once when workers is 0 }
 
   /api/v1/admin/users:
     get:
@@ -2463,6 +2588,55 @@ paths:
                   playCount: { type: integer }
         "422": { $ref: "#/components/responses/Error" }
 
+  /api/v1/items/{id}/similar:
+    get:
+      summary: More like this, from the library (for an episode or season, like its show)
+      description: >
+        Titles that share the most with the item (collection, people, genres, keywords and the
+        rest), and titles liked by the same people, nudged towards the caller's taste. Titles the
+        caller watched stay in, a little lower; ones they are not interested in do not.
+        404 `feature_off` when recommendations are switched off.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 16 } }
+      responses:
+        "200":
+          description: Similar titles, best first (empty for music, books and photos)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/RecommendedCard" } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/not-interested:
+    post:
+      summary: Say the caller is not interested in a movie or show, or take it back
+      description: >
+        Not recommended to them again, and titles like it rank lower. The item page's
+        `userData.notInterested` shows the state. 422 for anything but a movie or show.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notInterested: { type: boolean }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notInterested: { type: boolean }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
   /api/v1/items/{id}/favorite:
     post:
       summary: Mark an item as a favourite, or not
@@ -2883,6 +3057,7 @@ components:
       properties:
         issues: { type: boolean, description: People report problems with titles }
         playlists: { type: boolean, description: Music playlists }
+        recommendations: { type: boolean, description: Personal picks on Home and More like this on titles }
 
     Nav:
       type: object
@@ -3360,6 +3535,16 @@ components:
           nullable: true
           allOf: [{ $ref: "#/components/schemas/SubtitleStyle" }]
         serverSubtitleStyle: { $ref: "#/components/schemas/SubtitleStyle", readOnly: true }
+        segmentSkip:
+          type: object
+          description: >
+            What the player does in each kind of segment: auto skips by itself (when detection is
+            sure), ask shows a button, off does nothing. Kinds left out of a PUT keep their choice.
+          properties:
+            intro: { type: string, enum: [auto, ask, off], default: ask }
+            recap: { type: string, enum: [auto, ask, off], default: ask }
+            credits: { type: string, enum: [auto, ask, off], default: ask }
+            preview: { type: string, enum: [auto, ask, off], default: ask }
 
     Notification:
       type: object
@@ -3423,13 +3608,15 @@ components:
             fontsUrl: { type: string, description: "With assUrl: the list of fonts the video file carries" }
         markers:
           type: array
+          description: The version's segments (see GET /api/v1/items/{id}/segments)
           items:
             type: object
             properties:
-              kind: { type: string }
+              kind: { type: string, enum: [intro, credits, recap, preview] }
               startMs: { type: integer }
               endMs: { type: integer }
-              source: { type: string }
+              source: { type: string, enum: [chapter, detected, manual] }
+              confidence: { type: number, minimum: 0, maximum: 1 }
         trickplay:
           type: object
           properties:
@@ -3464,6 +3651,29 @@ components:
               enabled: { type: boolean }
               maxStreams: { type: integer, minimum: 0, maximum: 64, description: "0: no limit; when full, the next device takes new streams" }
         subtitles: { $ref: "#/components/schemas/SubtitleStyle" }
+        segments: { $ref: "#/components/schemas/SegmentSettings" }
+
+    SegmentSettings:
+      type: object
+      description: How intros and credits are found in the background (markers turns it on). Left out of a PUT, kept.
+      properties:
+        workers: { type: integer, minimum: 0, maximum: 32, description: "Files analysed at once; 0: half the processor threads, at most 8" }
+        whileWatching: { type: string, enum: [pause, slow], description: "pause: stop at once while anyone watches, go on when they stop; slow: one file on one thread" }
+        from: { type: string, example: "01:00", description: "Analyse only from this time of day (server time); empty or equal to `to`: any time" }
+        to: { type: string, example: "07:00" }
+        frameCredits: { type: boolean, description: "Find credits in the picture: movies, and episodes whose credits music changes" }
+        hwDecode: { type: boolean, description: Decode video on the graphics card where FFmpeg can }
+
+    Segment:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [intro, credits, recap, preview] }
+        startMs: { type: integer }
+        endMs: { type: integer }
+        source: { type: string, enum: [chapter, detected, manual] }
+        confidence: { type: number, minimum: 0, maximum: 1, description: "How sure detection is; chapter and manual segments are 1" }
+        detail: { type: string, description: "How it was found: chapter, season, show, credits frames, or who set it" }
 
     SubtitleStyle:
       type: object
@@ -3771,6 +3981,42 @@ components:
         playCount: { type: integer }
         positionMs: { type: integer }
         lastPlayedAt: { type: string, format: date-time }
+        notInterested: { type: boolean, description: "Movies and shows: the caller said they are not interested (absent: no)" }
+
+    RecommendationReason:
+      type: object
+      description: >
+        Why a title was picked. watched: because the caller watched itemId (title in their
+        language); person: name, in role (director, creator, writer, actor); genre: name (in their
+        language); collection: name; viewers: people with a similar taste liked it; popular:
+        popular on this server; new: added recently; rated: rated highly; explore: none of these,
+        there for variety.
+      properties:
+        kind: { type: string, enum: [watched, person, genre, collection, viewers, popular, new, rated, explore] }
+        itemId: { type: string }
+        title: { type: string }
+        name: { type: string }
+        role: { type: string }
+
+    RecommendedCard:
+      allOf:
+        - { $ref: "#/components/schemas/Card" }
+        - type: object
+          properties:
+            reason: { $ref: "#/components/schemas/RecommendationReason" }
+
+    RecommendationRow:
+      type: object
+      properties:
+        kind: { type: string, enum: [forYou, becauseYouWatched, genre] }
+        seed:
+          type: object
+          description: becauseYouWatched only
+          properties:
+            id: { type: string }
+            title: { type: string }
+        genre: { type: string, description: genre only, in the caller's language }
+        items: { type: array, items: { $ref: "#/components/schemas/RecommendedCard" } }
 
     Stream:
       type: object

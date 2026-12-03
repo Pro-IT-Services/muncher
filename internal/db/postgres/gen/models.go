@@ -267,13 +267,15 @@ type LibraryPath struct {
 }
 
 type Marker struct {
-	ID        uuid.UUID
-	VersionID uuid.UUID
-	Kind      string
-	StartMs   int64
-	EndMs     int64
-	Source    string
-	CreatedAt int64
+	ID         uuid.UUID
+	VersionID  uuid.UUID
+	Kind       string
+	StartMs    int64
+	EndMs      int64
+	Source     string
+	CreatedAt  int64
+	Confidence float64
+	Detail     string
 }
 
 type MediaFile struct {
@@ -485,6 +487,14 @@ type ScheduledTask struct {
 	LastRunAt  *int64
 }
 
+type SegmentAnalysis struct {
+	VersionID  uuid.UUID
+	Signature  string
+	Partners   int32
+	Result     string
+	AnalysedAt int64
+}
+
 type Setting struct {
 	Key       string
 	Value     string
@@ -544,6 +554,13 @@ type UserItemDatum struct {
 	IsFavorite   bool
 	UpdatedAt    int64
 	Locator      string
+}
+
+type UserItemFeedback struct {
+	UserID    uuid.UUID
+	ItemID    uuid.UUID
+	Feedback  string
+	CreatedAt int64
 }
 
 type UserLibrary struct {

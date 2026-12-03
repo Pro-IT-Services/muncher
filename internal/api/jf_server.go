@@ -25,6 +25,7 @@ import (
 	"muncher/internal/auth"
 	"muncher/internal/db"
 	"muncher/internal/domain"
+	"muncher/internal/recommend"
 )
 
 // JellyfinVersion is the Jellyfin release whose API this layer follows.
@@ -42,6 +43,9 @@ type jfServer struct {
 
 // NewJellyfinHandler returns the Jellyfin-compatible API.
 func NewJellyfinHandler(d Deps) (http.Handler, error) {
+	if d.Recommend == nil {
+		d.Recommend = recommend.New(d.Store, d.Log)
+	}
 	s := &jfServer{server: &server{d}, plays: map[string]*jfPlay{}}
 	id, err := jellyfinServerID(context.Background(), d.Store)
 	if err != nil {
@@ -56,7 +60,7 @@ func NewJellyfinHandler(d Deps) (http.Handler, error) {
 func (s *jfServer) jfMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	for _, rt := range s.jfRoutes() {
-		mux.Handle(rt.method+" "+strings.ToLower(rt.path), rt.h)
+		mux.Handle(rt.method+" "+strings.ToLower(rt.path), s.watched(rt.path, rt.h))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)

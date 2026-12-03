@@ -49,6 +49,7 @@ const KIND_NAMES: Record<string, string> = {
   "metadata.refresh_stale": N_("Refresh old details"),
   "playback.trickplay": N_("Make seek previews"),
   "playback.markers": N_("Find intros and credits"),
+  "playback.markers.item": N_("Find intros and credits in one title"),
   "requests.check": N_("Check whether requests have arrived"),
   "requests.send": N_("Send a request on"),
   "downloads.convert": N_("Make a download copy"),

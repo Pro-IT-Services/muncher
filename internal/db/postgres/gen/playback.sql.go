@@ -11,6 +11,17 @@ import (
 	"github.com/google/uuid"
 )
 
+const countSegmentAnalysis = `-- name: CountSegmentAnalysis :one
+SELECT count(*) FROM segment_analysis
+`
+
+func (q *Queries) CountSegmentAnalysis(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countSegmentAnalysis)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteMarker = `-- name: DeleteMarker :exec
 DELETE FROM markers WHERE version_id = $1 AND kind = $2
 `
@@ -46,6 +57,23 @@ DELETE FROM trickplay WHERE version_id = $1
 func (q *Queries) DeleteTrickplay(ctx context.Context, versionID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteTrickplay, versionID)
 	return err
+}
+
+const getSegmentAnalysis = `-- name: GetSegmentAnalysis :one
+SELECT version_id, signature, partners, result, analysed_at FROM segment_analysis WHERE version_id = $1
+`
+
+func (q *Queries) GetSegmentAnalysis(ctx context.Context, versionID uuid.UUID) (SegmentAnalysis, error) {
+	row := q.db.QueryRow(ctx, getSegmentAnalysis, versionID)
+	var i SegmentAnalysis
+	err := row.Scan(
+		&i.VersionID,
+		&i.Signature,
+		&i.Partners,
+		&i.Result,
+		&i.AnalysedAt,
+	)
+	return i, err
 }
 
 const insertPlay = `-- name: InsertPlay :exec
@@ -90,7 +118,7 @@ func (q *Queries) InsertPlay(ctx context.Context, arg InsertPlayParams) error {
 }
 
 const listMarkers = `-- name: ListMarkers :many
-SELECT id, version_id, kind, start_ms, end_ms, source, created_at FROM markers WHERE version_id = $1 ORDER BY start_ms, kind
+SELECT id, version_id, kind, start_ms, end_ms, source, created_at, confidence, detail FROM markers WHERE version_id = $1 ORDER BY start_ms, kind
 `
 
 func (q *Queries) ListMarkers(ctx context.Context, versionID uuid.UUID) ([]Marker, error) {
@@ -110,6 +138,8 @@ func (q *Queries) ListMarkers(ctx context.Context, versionID uuid.UUID) ([]Marke
 			&i.EndMs,
 			&i.Source,
 			&i.CreatedAt,
+			&i.Confidence,
+			&i.Detail,
 		); err != nil {
 			return nil, err
 		}
@@ -251,21 +281,25 @@ func (q *Queries) StopPlay(ctx context.Context, arg StopPlayParams) error {
 
 const upsertMarker = `-- name: UpsertMarker :exec
 
-INSERT INTO markers (id, version_id, kind, start_ms, end_ms, source, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO markers (id, version_id, kind, start_ms, end_ms, source, confidence, detail, created_at)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9)
 ON CONFLICT (version_id, kind) DO UPDATE SET
-  start_ms = excluded.start_ms, end_ms = excluded.end_ms, source = excluded.source, created_at = excluded.created_at
+  start_ms = excluded.start_ms, end_ms = excluded.end_ms, source = excluded.source,
+  confidence = excluded.confidence, detail = excluded.detail, created_at = excluded.created_at
 WHERE markers.source <> 'manual' OR excluded.source = 'manual'
 `
 
 type UpsertMarkerParams struct {
-	ID        uuid.UUID
-	VersionID uuid.UUID
-	Kind      string
-	StartMs   int64
-	EndMs     int64
-	Source    string
-	CreatedAt int64
+	ID         uuid.UUID
+	VersionID  uuid.UUID
+	Kind       string
+	StartMs    int64
+	EndMs      int64
+	Source     string
+	Confidence float64
+	Detail     string
+	CreatedAt  int64
 }
 
 // Playback: markers, trickplay, play history.
@@ -278,7 +312,35 @@ func (q *Queries) UpsertMarker(ctx context.Context, arg UpsertMarkerParams) erro
 		arg.StartMs,
 		arg.EndMs,
 		arg.Source,
+		arg.Confidence,
+		arg.Detail,
 		arg.CreatedAt,
+	)
+	return err
+}
+
+const upsertSegmentAnalysis = `-- name: UpsertSegmentAnalysis :exec
+INSERT INTO segment_analysis (version_id, signature, partners, result, analysed_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (version_id) DO UPDATE SET
+  signature = excluded.signature, partners = excluded.partners, result = excluded.result, analysed_at = excluded.analysed_at
+`
+
+type UpsertSegmentAnalysisParams struct {
+	VersionID  uuid.UUID
+	Signature  string
+	Partners   int32
+	Result     string
+	AnalysedAt int64
+}
+
+func (q *Queries) UpsertSegmentAnalysis(ctx context.Context, arg UpsertSegmentAnalysisParams) error {
+	_, err := q.db.Exec(ctx, upsertSegmentAnalysis,
+		arg.VersionID,
+		arg.Signature,
+		arg.Partners,
+		arg.Result,
+		arg.AnalysedAt,
 	)
 	return err
 }

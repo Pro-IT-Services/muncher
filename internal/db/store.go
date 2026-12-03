@@ -78,6 +78,24 @@ type Repos interface {
 	Downloads() DownloadRepo
 	Playlists() PlaylistRepo
 	Photos() PhotoRepo
+	Recommend() RecommendRepo
+}
+
+// RecommendRepo feeds personal recommendations: bulk reads of the catalogue
+// and of watch state, and what people said they are not interested in.
+type RecommendRepo interface {
+	// Catalog lists every available movie and show with its genres,
+	// keywords, studios, networks, countries, main credits and collections.
+	Catalog(ctx context.Context) (*domain.RecCatalog, error)
+	// Watching lists watch state of movies, shows and episodes that were
+	// played, started or marked favourite: one user's, or everyone's when
+	// userID is empty.
+	Watching(ctx context.Context, userID string) ([]domain.WatchRow, error)
+	// SetFeedback stores a person's feedback on a title, replacing any.
+	SetFeedback(ctx context.Context, userID, itemID, feedback string, at time.Time) error
+	DeleteFeedback(ctx context.Context, userID, itemID string) error
+	// Feedback lists a person's feedback, newest first.
+	Feedback(ctx context.Context, userID string) ([]domain.ItemFeedback, error)
 }
 
 // DownloadRepo stores copies made for watching offline.
@@ -505,6 +523,11 @@ type PlaybackRepo interface {
 	DeleteMarkers(ctx context.Context, versionID, source string) error
 	DeleteMarker(ctx context.Context, versionID, kind string) error
 	Markers(ctx context.Context, versionID string) ([]*domain.Marker, error)
+	// SetSegmentAnalysis records an analysis of a version, replacing any.
+	SetSegmentAnalysis(ctx context.Context, a *domain.SegmentAnalysis) error
+	// SegmentAnalysis returns ErrNotFound for a version not analysed yet.
+	SegmentAnalysis(ctx context.Context, versionID string) (*domain.SegmentAnalysis, error)
+	CountSegmentAnalyses(ctx context.Context) (int64, error)
 
 	SetTrickplay(ctx context.Context, t *domain.Trickplay) error
 	Trickplay(ctx context.Context, versionID string) ([]*domain.Trickplay, error)

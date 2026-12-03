@@ -159,7 +159,10 @@ var BackupTables = []Table{
 	}},
 	{Name: "markers", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"version_id", ColID}, {"kind", ColText}, {"start_ms", ColInt}, {"end_ms", ColInt},
-		{"source", ColText}, {"created_at", ColInt},
+		{"source", ColText}, {"created_at", ColInt}, {"confidence", ColFloat}, {"detail", ColText},
+	}},
+	{Name: "segment_analysis", OrderBy: "version_id", Columns: []Column{
+		{"version_id", ColID}, {"signature", ColText}, {"partners", ColInt}, {"result", ColText}, {"analysed_at", ColInt},
 	}},
 	{Name: "play_history", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"user_id", ColID}, {"item_id", ColID}, {"version_id", ColID}, {"device_id", ColID},
@@ -222,6 +225,10 @@ var BackupTables = []Table{
 	}},
 	{Name: "playlist_entries", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"playlist_id", ColID}, {"item_id", ColID}, {"position", ColInt}, {"added_at", ColInt},
+	}},
+	// Recommendations.
+	{Name: "user_item_feedback", OrderBy: "user_id, item_id", Columns: []Column{
+		{"user_id", ColID}, {"item_id", ColID}, {"feedback", ColText}, {"created_at", ColInt},
 	}},
 }
 

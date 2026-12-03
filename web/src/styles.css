@@ -542,6 +542,10 @@ textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(245 184 
 .player-menu label { display: flex; flex-direction: column; gap: 0.3rem; }
 .player-menu select { padding: 0.45rem 0.6rem; }
 .player-menu .method { margin: 0; }
+.segment-editor { display: flex; flex-direction: column; gap: 0.45rem; }
+.segment-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem; }
+.segment-row strong { min-width: 4.5em; }
+.segment-row button { font-variant-numeric: tabular-nums; }
 .player-menu .sub-delay { display: flex; align-items: center; gap: 0.4rem; }
 .player-menu .sub-delay output { min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; }
 /* A short note in the middle of the picture: subtitle timing changed, ... */
@@ -890,3 +894,15 @@ button:has(> svg), a:has(> svg), .watched, .badge-kind, .photo-badge, .photo-fav
 .gpu-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.2rem; margin-top: 0.4rem; }
 .gpu-controls .check { margin: 0; }
 .gpu-limit input { width: 4.2rem; padding: 0.25rem 0.4rem; }
+
+/* ── Recommendations ─────────────────────────────────────────────────── */
+.rec-card { position: relative; min-width: 0; }
+.card-note { color: var(--accent); opacity: 0.85; }
+.rec-dismiss {
+  position: absolute; top: 0.45rem; left: 0.45rem; width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0;
+  border-radius: 99px; border: 1px solid rgb(255 255 255 / 0.18); background: rgb(0 0 0 / 0.65); color: #fff;
+  opacity: 0; transition: opacity 0.15s ease; z-index: 1;
+}
+.rec-card:hover .rec-dismiss, .rec-dismiss:focus-visible { opacity: 1; }
+@media (hover: none) { .rec-dismiss { opacity: 0.8; } }
+.rec-undo { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
