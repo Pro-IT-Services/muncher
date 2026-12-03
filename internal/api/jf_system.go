@@ -327,7 +327,7 @@ func (s *jfServer) jfUserByID(w http.ResponseWriter, r *http.Request) {
 		jfJSON(w, http.StatusOK, s.userDto(me))
 		return
 	}
-	if !me.Role.IsAdmin() {
+	if !me.Role.IsAdmin() || s.needsTwoFactor(r, me) {
 		jfError(w, http.StatusForbidden, "Forbidden")
 		return
 	}

@@ -64,12 +64,9 @@ func (s *server) setupTwoFactor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
-	if !s.checkMyPassword(w, r, req.Password) {
-		return
-	}
 	// Replacing a working setup needs the second factor too, as turning it
-	// off does (CheckTOTP passes for accounts without one).
-	if s.twoFactorError(w, s.Auth.CheckTOTP(r.Context(), p.User, req.Code)) {
+	// off does (accounts without one need only the password).
+	if !s.reauthenticate(w, r, req.Password, req.Code) {
 		return
 	}
 	secret, uri, err := s.Auth.BeginTOTP(r.Context(), p.User, twoFactorIssuer)
@@ -102,10 +99,7 @@ func (s *server) disableTwoFactor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
-	if !s.checkMyPassword(w, r, req.Password) {
-		return
-	}
-	if s.twoFactorError(w, s.Auth.CheckTOTP(r.Context(), p.User, req.Code)) {
+	if !s.reauthenticate(w, r, req.Password, req.Code) {
 		return
 	}
 	if err := s.Auth.DisableTOTP(r.Context(), p.User, p.User); err != nil {
@@ -124,10 +118,7 @@ func (s *server) newRecoveryCodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
-	if !s.checkMyPassword(w, r, req.Password) {
-		return
-	}
-	if s.twoFactorError(w, s.Auth.CheckTOTP(r.Context(), p.User, req.Code)) {
+	if !s.reauthenticate(w, r, req.Password, req.Code) {
 		return
 	}
 	codes, err := s.Auth.NewRecoveryCodes(r.Context(), p.User)
@@ -156,19 +147,26 @@ func (s *server) resetTwoFactor(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// checkMyPassword checks the signed-in person's password, answering when wrong.
-func (s *server) checkMyPassword(w http.ResponseWriter, r *http.Request, password string) bool {
-	ok, err := auth.VerifyPasswordCtx(r.Context(), password, principal(r).User.PasswordHash)
+// reauthenticate checks the signed-in person's password and second factor
+// (with the sign-in lockout), answering when they fail.
+func (s *server) reauthenticate(w http.ResponseWriter, r *http.Request, password, code string) bool {
+	err := s.Auth.Reauthenticate(r.Context(), principal(r).User, password, code, clientIP(r))
+	var rl *auth.RateLimitedError
 	switch {
+	case err == nil:
+		return true
+	case errors.As(err, &rl):
+		w.Header().Set("Retry-After", retryAfter(rl.RetryAfter))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many attempts; try again later")
 	case errors.Is(err, auth.ErrBusy):
 		w.Header().Set("Retry-After", "5")
 		writeError(w, http.StatusServiceUnavailable, "busy", "the server is busy; try again in a moment")
-		return false
-	case err != nil || !ok:
+	case errors.Is(err, auth.ErrInvalidCredentials):
 		writeError(w, http.StatusUnprocessableEntity, "wrong_password", "the password is wrong")
-		return false
+	default:
+		s.twoFactorError(w, err)
 	}
-	return true
+	return false
 }
 
 // twoFactorError answers for err and reports whether there was one.

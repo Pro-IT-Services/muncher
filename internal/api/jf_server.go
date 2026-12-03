@@ -324,6 +324,11 @@ func (s *jfServer) jfAdmin(h http.HandlerFunc) http.Handler {
 			jfError(w, http.StatusForbidden, "Forbidden")
 			return
 		}
+		// The same rule as Muncher's admin pages.
+		if s.needsTwoFactor(r, principal(r).User) {
+			jfError(w, http.StatusForbidden, "Turn on two-factor sign-in in your Muncher account first")
+			return
+		}
 		h(w, r)
 	})
 }

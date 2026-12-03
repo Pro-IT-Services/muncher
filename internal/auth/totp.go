@@ -291,3 +291,33 @@ func (s *Service) CheckTOTP(ctx context.Context, u *domain.User, code string) er
 	}
 	return ErrTOTPInvalid
 }
+
+// Reauthenticate checks a signed-in person's password and, when they have
+// one, their second factor, before a change to their two-factor sign-in.
+// Wrong answers count against the same lockout as signing in, so a stolen
+// session cannot be used to guess either.
+func (s *Service) Reauthenticate(ctx context.Context, u *domain.User, password, code, ip string) error {
+	acct := domain.NormalizeUsername(u.Username)
+	ok, wait, release := s.limiter.Begin(ip, acct)
+	defer release()
+	if !ok {
+		return &RateLimitedError{RetryAfter: wait}
+	}
+	ok, err := VerifyPasswordCtx(ctx, password, u.PasswordHash)
+	if errors.Is(err, ErrBusy) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return ErrBusy
+	}
+	if err != nil || !ok {
+		s.limiter.Fail(ip, acct)
+		return ErrInvalidCredentials
+	}
+	switch err := s.CheckTOTP(ctx, u, code); {
+	case errors.Is(err, ErrTOTPInvalid):
+		s.limiter.Fail(ip, acct)
+		s.audit(ctx, u.ID, "warn", "auth.2fa_failed", "Wrong two-factor code for "+u.Username, ip)
+		return err
+	case err != nil:
+		return err
+	}
+	return nil
+}
