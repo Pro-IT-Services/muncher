@@ -66,6 +66,12 @@ jobs:
         run: |
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+      # The release notes are this version's section of CHANGELOG.md; a tag
+      # without one stops here, before anything is built.
+      - name: Release notes from CHANGELOG.md
+        run: |
+          mkdir -p dist
+          python3 scripts/release-notes.py "$GITHUB_REF_NAME" > dist/RELEASE-NOTES.md
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -215,7 +221,10 @@ jobs:
         run: |
           # The archives were only the installers' input; the release has the
           # installers (.msi, .deb, .rpm), the image and the plain binaries.
+          # The notes (from CHANGELOG.md) come first; --generate-notes adds the
+          # "Full Changelog" link below them.
           rm -f dist/*.tar.xz dist/*.zip
           cd dist && sha256sum muncher* > SHA256SUMS && cd ..
           gh release create "$GITHUB_REF_NAME" dist/muncher* dist/SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --title "Muncher $GITHUB_REF_NAME" --generate-notes --verify-tag
+            --repo "$GITHUB_REPOSITORY" --title "Muncher $GITHUB_REF_NAME" --verify-tag \
+            --notes-file dist/RELEASE-NOTES.md --generate-notes
