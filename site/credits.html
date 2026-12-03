@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credits and licences | Muncher</title>
+<meta name="description" content="Data sources, FFmpeg, libraries and fonts used by Muncher.">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#0f0d0a">
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="img/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Credits and licences | Muncher">
+<meta property="og:description" content="Data sources, FFmpeg, libraries and fonts used by Muncher.">
+<meta property="og:image" content="https://pro-it-services.github.io/muncher/img/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Muncher home"><img src="img/wordmark.svg" alt="Muncher" width="132" height="26"></a>
+    <nav class="nav" aria-label="Main">
+      <a href="./#features" class="opt">Features</a>
+      <a href="./#install">Install</a>
+      <a href="privacy.html" class="opt">Privacy</a>
+      <a href="https://github.com/Pro-IT-Services/muncher">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<article class="doc">
+  <div class="wrap">
+    <h1>Credits and licences</h1>
+    <p class="updated">Last updated 3 December 2026</p>
+
+    <p>Muncher is built on the work of many others. Thank you.</p>
+
+    <h2>Data</h2>
+    <table>
+      <thead><tr><th>Source</th><th>What it gives</th><th>Terms</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://www.themoviedb.org/">TMDb</a></td><td>Movie and TV details, people and artwork</td><td>This product uses the TMDb API but is not endorsed or certified by TMDb.</td></tr>
+        <tr><td><a href="https://www.omdbapi.com/">OMDb</a></td><td>IMDb, Rotten Tomatoes and Metacritic ratings, when the server has a key</td><td><a href="https://www.omdbapi.com/legal.htm">OMDb terms</a></td></tr>
+        <tr><td><a href="https://fanart.tv/">fanart.tv</a></td><td>Logos, banners and extra artwork, when the server has a key</td><td><a href="https://fanart.tv/terms-and-conditions/">fanart.tv terms</a></td></tr>
+        <tr><td><a href="https://musicbrainz.org/">MusicBrainz</a></td><td>Artist, album and song details</td><td>Core data CC0; <a href="https://musicbrainz.org/doc/About/Data_License">data licence</a></td></tr>
+        <tr><td><a href="https://coverartarchive.org/">Cover Art Archive</a></td><td>Album covers</td><td>Images remain their owners'</td></tr>
+        <tr><td><a href="https://www.geonames.org/">GeoNames</a></td><td>Place names for photos, built into Muncher</td><td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td></tr>
+        <tr><td><a href="https://www.opensubtitles.com/">OpenSubtitles</a></td><td>Subtitle search, when an admin adds a key</td><td><a href="https://www.opensubtitles.com/en/tos">OpenSubtitles terms</a></td></tr>
+      </tbody>
+    </table>
+
+    <h2>FFmpeg</h2>
+    <p>Muncher's installers and Docker image include <a href="https://ffmpeg.org/">FFmpeg</a>, built by this project from the official FFmpeg sources, and licensed under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License, version 3 or later</a>. Each build is published as a release named <code>ffmpeg-&lt;version&gt;-&lt;build&gt;</code> on the <a href="https://github.com/Pro-IT-Services/muncher/releases">releases page</a>, together with <code>muncher-ffmpeg-sources.tar</code>, which holds the complete corresponding source code and the build scripts. The licence and a notice are also in the <code>ffmpeg</code> folder of every installation. FFmpeg is a trademark of Fabrice Bellard.</p>
+
+    <h2>Libraries</h2>
+    <p>The server is written in Go and the web app in TypeScript with React. The libraries they use, with their versions, are listed in <a href="https://github.com/Pro-IT-Services/muncher/blob/main/go.mod">go.mod</a> and <a href="https://github.com/Pro-IT-Services/muncher/blob/main/web/package.json">web/package.json</a>; each library's licence is in its own repository.</p>
+
+    <h2>Fonts</h2>
+    <p>The Muncher wordmark is drawn with outlines of <a href="https://rsms.me/inter/">Inter</a> by Rasmus Andersson, licensed under the <a href="https://openfontlicense.org/">SIL Open Font License 1.1</a>.</p>
+
+    <h2>Muncher</h2>
+    <p>Muncher itself © 2026 Pro IT Services. See the <a href="terms.html">terms of use</a> for what you may do with it.</p>
+
+  </div>
+</article>
+</main>
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="cols">
+      <div>© 2026 Pro IT Services</div>
+      <nav aria-label="Legal">
+        <a href="privacy.html">Privacy policy</a>
+        <a href="terms.html">Terms of use</a>
+        <a href="credits.html">Credits and licences</a>
+        <a href="https://github.com/Pro-IT-Services/muncher/security/policy">Security</a>
+        <a href="https://github.com/Pro-IT-Services/muncher">Source code</a>
+      </nav>
+    </div>
+    <div class="notices">
+      <p>Muncher contains no movies, shows, music or other media, and does not help anyone find or obtain them. You add your own.</p>
+      <p>This product uses the TMDb API but is not endorsed or certified by TMDb. Jellyfin, Chromecast, Android TV and Google TV, and FFmpeg are trademarks of their respective owners; Muncher is not affiliated with or endorsed by them.</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
