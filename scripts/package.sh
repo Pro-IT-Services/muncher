@@ -9,7 +9,7 @@
 # dist/muncher-<platform>.deb and .rpm (see
 # packaging/linux/nfpm.yaml; needs nfpm). The archives hold
 #
-#   muncher-<platform>/muncher[.exe]
+#   muncher-<platform>/muncher[.exe], LICENSE.txt
 #   muncher-<platform>/ffmpeg/ffmpeg[.exe], ffprobe[.exe], LICENSE.txt, NOTICE.txt
 #
 # Muncher's own FFmpeg builds (a release of this repository named in the lock
@@ -80,6 +80,8 @@ while read -r plat file sum; do
     install -m 0755 "$src" "$stage/ffmpeg/$tool$exe"
   done
   install -m 0755 "$bin" "$stage/muncher$exe"
+  # Muncher's own licence (GNU AGPL v3 or later).
+  install -m 0644 LICENSE "$stage/LICENSE.txt"
   # The build's licence, and its notice with where the sources are.
   for doc in LICENSE.txt NOTICE.txt; do
     src=$(find "$unpacked" -type f -name "$doc" | head -n 1)

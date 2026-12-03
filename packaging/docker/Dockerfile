@@ -40,4 +40,4 @@ ENTRYPOINT ["/usr/lib/muncher/muncher", "serve"]
 
 LABEL org.opencontainers.image.title="Muncher" \
       org.opencontainers.image.description="Media server for movies, shows, music, books and photos" \
-      org.opencontainers.image.source="https://github.com/Pro-IT-Services/muncher"
+      org.opencontainers.image.source="https://github.com/Pro-IT-Services/muncher" \n      org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later"

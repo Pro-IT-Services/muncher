@@ -77,3 +77,14 @@ admins), and for the owner, with the server stopped:
 The authenticator secrets are encrypted with the server's `secret.key`, which backups do
 not hold: keep a copy of it with your backups. Restored without it, people sign in with a
 recovery code and set two-factor sign-in up again.
+
+## Licence
+
+Copyright © 2026 Pro IT Services. Muncher is free software under the
+[GNU Affero General Public License, version 3 or later](LICENSE): you may use, share and
+change it, and if you share it or run a changed version for others over a network, you
+must offer them its source code under the same licence. It comes with no warranty.
+
+The FFmpeg builds included with Muncher are under the GPL-3.0-or-later; see
+[Credits and licences](https://pro-it-services.github.io/muncher/credits.html) for the
+rest.

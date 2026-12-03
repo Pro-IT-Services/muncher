@@ -26,12 +26,15 @@ description: |-
   included.
 vendor: Pro IT Services
 homepage: https://github.com/Pro-IT-Services/muncher
-license: All rights reserved; the bundled FFmpeg is GPL-3.0-or-later
+license: AGPL-3.0-or-later; the bundled FFmpeg is GPL-3.0-or-later
 
 contents:
   - src: ${STAGE}/muncher
     dst: /usr/lib/muncher/muncher
     file_info: { mode: 0755 }
+  - src: ${STAGE}/LICENSE.txt
+    dst: /usr/lib/muncher/LICENSE.txt
+    file_info: { mode: 0644 }
   - src: ${STAGE}/ffmpeg/ffmpeg
     dst: /usr/lib/muncher/ffmpeg/ffmpeg
     file_info: { mode: 0755 }

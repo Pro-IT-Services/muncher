@@ -1,6 +1,9 @@
 import { Logo } from "../components";
 import { N_, t } from "../i18n";
 
+/** Where this version's source code is. */
+const SOURCE = "https://github.com/Pro-IT-Services/muncher";
+
 /** gives is translated where shown; note (TMDb's required notice) and licence names stay in English. */
 type Credit = { name: string; url: string; gives: string; note?: string; licence?: string };
 
@@ -33,6 +36,18 @@ export function AboutPage({ version }: { version: string }) {
         <p className="muted">{t("Version {version}", { version })}</p>
       </header>
       <p>{t("Your own server for movies, shows, music, books and photos.")}</p>
+      {/* The AGPL's "Appropriate Legal Notices" and the offer of the source (its section 13), in English like TMDb's notice.
+          A modified version must point SOURCE at its own source code. */}
+      <p className="muted small">
+        Copyright © 2026 Pro IT Services. Muncher is free software under the{" "}
+        <a href={`${SOURCE}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer">
+          GNU Affero General Public License, version 3 or later
+        </a>
+        , and comes with no warranty.{" "}
+        <a href={SOURCE} target="_blank" rel="noopener noreferrer">
+          Source code
+        </a>
+      </p>
       <h2>{t("Credits")}</h2>
       <p className="muted">{t("Book details come from the books themselves. The rest comes from these services:")}</p>
       <ul className="credits">
