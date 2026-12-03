@@ -76,6 +76,9 @@ type Job struct {
 	// boundary. StartChunk is that chunk's number.
 	Start      float64
 	StartChunk int
+	// StartLength is that chunk's length (0 if unknown): copied video is
+	// sought a little past Start, never as far as the next chunk.
+	StartLength float64
 	OutDir     string // chunks, init.mp4 and FFmpeg's own playlist go here
 	// ExternalSubtitle is the file of a subtitle to burn that is not in
 	// the video file (only picture formats are burned; text goes to WebVTT).
@@ -97,10 +100,14 @@ func Args(j Job, hw Hardware) []string {
 	if transcode {
 		a = append(a, hwInit(hw, hwDecode, placebo)...)
 	}
-	// Seek before opening the input: fast, and for copied video it lands
-	// exactly on the keyframe the chunk starts with.
+	// Seek before opening the input: fast, and for copied video it lands on
+	// the keyframe the chunk starts with.
 	if j.Start > 0 {
-		a = append(a, "-ss", secs(j.Start))
+		at := j.Start
+		if !transcode && j.Src.Video != nil {
+			at += copySeekAhead(j.StartLength)
+		}
+		a = append(a, "-ss", secs(at))
 	}
 	a = append(a, "-copyts", "-start_at_zero", "-fflags", "+genpts", "-analyzeduration", "20M", "-probesize", "20M")
 	if hwDecode {
@@ -189,6 +196,21 @@ func Args(j Job, hw Hardware) []string {
 		j.OutDir+"/ffmpeg.m3u8",
 	)
 	return a
+}
+
+// copySeekAhead is how far past a keyframe to ask FFmpeg to seek so that
+// copied video starts on that keyframe. For video with B-frames in
+// containers without PTS seeking (Matroska, AVI, ...) FFmpeg seeks 3/23 s
+// before the time asked; asked for the keyframe itself it would start at
+// the one before, a whole chunk early, and players would run that much
+// ahead of the picture (subtitles early by as much). Without B-frames it
+// seeks to the time asked, which still lies inside the chunk.
+func copySeekAhead(chunk float64) float64 {
+	ahead := 3.0/23 + 0.002
+	if chunk > 0 && ahead > chunk/2 {
+		ahead = chunk / 2
+	}
+	return ahead
 }
 
 func secs(s float64) string { return strconv.FormatFloat(s, 'f', 3, 64) }
