@@ -35,10 +35,11 @@ type startPlaybackRequest struct {
 }
 
 type markerJSON struct {
-	Kind    string `json:"kind"`
-	StartMs int64  `json:"startMs"`
-	EndMs   int64  `json:"endMs"`
-	Source  string `json:"source"`
+	Kind       string  `json:"kind"`
+	StartMs    int64   `json:"startMs"`
+	EndMs      int64   `json:"endMs"`
+	Source     string  `json:"source"`
+	Confidence float64 `json:"confidence"`
 }
 
 type trickplayJSON struct {
@@ -121,7 +122,7 @@ func (s *server) startPlayback(w http.ResponseWriter, r *http.Request) {
 	}
 	mj := []markerJSON{}
 	for _, m := range ms {
-		mj = append(mj, markerJSON{m.Kind, m.StartMs, m.EndMs, m.Source})
+		mj = append(mj, markerJSON{m.Kind, m.StartMs, m.EndMs, m.Source, m.Confidence})
 	}
 	out["markers"] = mj
 	if tp, err := s.Store.Playback().Trickplay(ctx, version.ID); err == nil {
@@ -461,7 +462,8 @@ func (s *server) setMarker(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid", "the marker must lie within the video and end after it starts")
 		return
 	}
-	m := &domain.Marker{VersionID: v.ID, Kind: kind, StartMs: req.StartMs, EndMs: req.EndMs, Source: domain.MarkerManual}
+	m := &domain.Marker{VersionID: v.ID, Kind: kind, StartMs: req.StartMs, EndMs: req.EndMs, Source: domain.MarkerManual,
+		Confidence: 1, Detail: "set by " + principal(r).User.Username}
 	if err := s.Store.InTx(r.Context(), func(tx db.Repos) error {
 		// A manual marker replaces whatever was there.
 		if err := tx.Playback().DeleteMarker(r.Context(), v.ID, kind); err != nil {

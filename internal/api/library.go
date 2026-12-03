@@ -539,6 +539,9 @@ func (s *server) itemDetail(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "user data", err)
 		return
 	}
+	if s.notInterested(ctx, p.User.ID, it) {
+		out["userData"].(map[string]any)["notInterested"] = true
+	}
 
 	if it.Kind.HasFiles() {
 		versions, err := s.versionsJSON(r, it.ID, admin)

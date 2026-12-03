@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { PlayIcon } from "@phosphor-icons/react";
-import { api, imageUrl, type Credit, type ItemDetail, type MediaStream, type Version } from "../api";
+import { api, imageUrl, type Credit, type ItemDetail, type MediaStream, type RecCard, type Version } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
 import { bytes, count, day, showStatus } from "../format";
@@ -15,6 +15,7 @@ import { DownloadDialog } from "./Downloads";
 import { MusicItem } from "./Music";
 import { BookItem } from "./Books";
 import { PhotoItem } from "./Photos";
+import { RecommendationRow, setNotInterested } from "../recommend";
 
 const RATING_NAMES = { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic" } as const;
 
@@ -54,6 +55,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   const [versionIdx, setVersionIdx] = useState(0);
   const [dialog, setDialog] = useState<"edit" | "match" | "art" | "subs" | "issue" | "download" | null>(null);
   const [note, setNote] = useState("");
+  const [similar, setSimilar] = useState<RecCard[]>([]);
 
   const load = useCallback(() => {
     api
@@ -62,6 +64,15 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
       .catch((e) => setError(String(e.message ?? e)));
   }, [id]);
   useEffect(load, [load]);
+  const videoKind = item?.id === id && ["movie", "show", "season", "episode"].includes(item.kind);
+  useEffect(() => {
+    setSimilar([]);
+    if (!videoKind || !features().recommendations) return;
+    api
+      .get<{ items: RecCard[] }>(`/api/v1/items/${id}/similar`)
+      .then((r) => setSimilar(r.items))
+      .catch(() => setSimilar([]));
+  }, [id, videoKind]);
   // Metadata refreshes and edits elsewhere show up without a reload.
   useLiveEvent<{ id: string }>("item.updated", (e) => {
     if (e.id === id || e.id === item?.show?.id) load();
@@ -75,6 +86,22 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
     } catch (e) {
       setError(String((e as Error).message ?? e));
     }
+  }
+
+  async function findSegments() {
+    setNote("");
+    try {
+      await api.post("/api/v1/admin/segments/analyse", { itemId: id, force: true });
+      setNote(t("Looking for intros and credits now. Skip buttons use them from the next time it plays."));
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    }
+  }
+
+  async function toggleNotInterested() {
+    if (!item) return;
+    await setNotInterested(item.id, !item.userData.notInterested).catch((e) => setError(String(e.message)));
+    load();
   }
 
   async function togglePlayed() {
@@ -91,6 +118,14 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
     return <MusicItem item={item} isAdmin={isAdmin} reload={load} />;
 
   const playable = item.kind === "movie" || item.kind === "episode";
+  const interestButton = (item.kind === "movie" || item.kind === "show") && features().recommendations && (
+    <button
+      onClick={() => void toggleNotInterested()}
+      title={item.userData.notInterested ? undefined : t("Not recommended to you again, and titles like it come later")}
+    >
+      {item.userData.notInterested ? t("Recommend it again") : t("Not interested")}
+    </button>
+  );
   const version: Version | undefined = item.versions?.[versionIdx];
   const file = version?.files[0];
   const streams = file?.streams ?? [];
@@ -238,6 +273,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               )}
               <button onClick={() => void togglePlayed()}>{item.userData.played ? t("Mark unwatched") : t("Mark watched")}</button>
               {!allMissing && <button onClick={() => setDialog("download")}>{t("Download")}</button>}
+              {interestButton}
             </div>
           )}
           {!playable && (
@@ -251,6 +287,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
                 </button>
               )}
               <button onClick={() => void togglePlayed()}>{t("Mark all watched")}</button>
+              {interestButton}
             </div>
           )}
           {allMissing && playable && <Alert>{t("The file for this title is missing. It reappears when the file is back.")}</Alert>}
@@ -281,6 +318,11 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               {playable && !allMissing && (
                 <button className="small" onClick={() => setDialog("subs")}>
                   {t("Find subtitles")}
+                </button>
+              )}
+              {["movie", "show", "season", "episode"].includes(item.kind) && (
+                <button className="small" onClick={() => void findSegments()}>
+                  {t("Find intros and credits")}
                 </button>
               )}
               {matchable && item.matchState === "unmatched" && <span className="badge warn-badge">{t("Not matched")}</span>}
@@ -401,6 +443,8 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
           {item.kind === "season" ? <EpisodeList episodes={item.children} /> : <Grid cards={item.children} />}
         </section>
       )}
+
+      <RecommendationRow title={t("More like this")} cards={similar} />
     </>
   );
 }

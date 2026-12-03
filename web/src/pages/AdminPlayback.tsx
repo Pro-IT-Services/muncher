@@ -11,7 +11,24 @@ import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type DeviceSetting = { id: string; enabled: boolean; maxStreams: number };
-type Settings = { hwaccel: string; maxTranscodes: number; trickplay: boolean; markers: boolean; devices: DeviceSetting[]; subtitles: SubtitleStyle };
+type SegmentSettings = { workers: number; whileWatching: "pause" | "slow"; from: string; to: string; frameCredits: boolean; hwDecode: boolean };
+type Settings = {
+  hwaccel: string;
+  maxTranscodes: number;
+  trickplay: boolean;
+  markers: boolean;
+  devices: DeviceSetting[];
+  subtitles: SubtitleStyle;
+  segments?: SegmentSettings;
+};
+type SegmentStatus = { enabled: boolean; state: "idle" | "running" | "paused" | "outside_hours"; watching: boolean; analysed: number; autoWorkers: number };
+const DEFAULT_SEGMENTS: SegmentSettings = { workers: 0, whileWatching: "pause", from: "", to: "", frameCredits: true, hwDecode: false };
+const SEGMENT_STATE: Record<SegmentStatus["state"], string> = {
+  idle: N_("Waiting for new titles"),
+  running: N_("Analysing"),
+  paused: N_("Paused: someone is watching"),
+  outside_hours: N_("Waiting for its hours"),
+};
 type Result = {
   backend: string;
   encode: boolean;
@@ -287,8 +304,11 @@ export function PlaybackSettings() {
         </label>
         <label className="check">
           <input type="checkbox" checked={draft.markers} onChange={(e) => setDraft({ ...draft, markers: e.target.checked })} />{" "}
-          {t("Find intros and credits")} {view.fingerprinting ? "" : t("(chapter names only: this FFmpeg has no Chromaprint)")}
+          {t("Find intros and credits")} {view.fingerprinting ? "" : t("(chapter names and the picture only: this FFmpeg has no Chromaprint)")}
         </label>
+        {draft.markers && (
+          <SegmentSettingsFields value={draft.segments ?? DEFAULT_SEGMENTS} onChange={(segments) => setDraft({ ...draft, segments })} />
+        )}
         <h3>{t("Subtitles")}</h3>
         <p className="muted small">{t("How subtitles look for everyone who has not chosen their own look in their account.")}</p>
         <SubtitleStyleEditor value={draft.subtitles ?? DEFAULT_SUBTITLE_STYLE} onChange={(s) => setDraft({ ...draft, subtitles: s })} />
@@ -407,5 +427,93 @@ export function History() {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** How intros and credits are found in the background, and what it is doing. */
+function SegmentSettingsFields({ value, onChange }: { value: SegmentSettings; onChange: (s: SegmentSettings) => void }) {
+  const [status, setStatus] = useState<SegmentStatus | null>(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const load = () =>
+      api
+        .get<SegmentStatus>("/api/v1/admin/segments/status")
+        .then(setStatus)
+        .catch(() => undefined);
+    load();
+    const timer = window.setInterval(load, 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  async function analyse(force: boolean) {
+    if (force && !(await ask(t("Analyse every title again? Times set by hand stay.")))) return;
+    setError("");
+    try {
+      await api.post("/api/v1/admin/segments/analyse", { force });
+      setNote(t("Queued: it runs while nobody is watching."));
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+  return (
+    <div className="segment-settings">
+      <p className="muted small">
+        {t(
+          "Episodes of a season are compared by their sound; credits are also found in the picture, so movies get them too. New and changed titles only, at low priority, using the whole processor while nobody watches.",
+        )}
+      </p>
+      <div className="grid2">
+        <Field label={t("While someone is watching")}>
+          <select value={value.whileWatching} onChange={(e) => onChange({ ...value, whileWatching: e.target.value as SegmentSettings["whileWatching"] })}>
+            <option value="pause">{t("Pause, go on when they stop")}</option>
+            <option value="slow">{t("Go on slowly (one file, one thread)")}</option>
+          </select>
+        </Field>
+        <div>
+          <Field label={t("Files at once")}>
+            <input
+              type="number"
+              min={0}
+              max={32}
+              value={value.workers}
+              onChange={(e) => onChange({ ...value, workers: Math.max(0, Math.min(32, Number(e.target.value) || 0)) })}
+            />
+          </Field>
+          <span className="muted small">{t("0: automatic ({n} on this server)", { n: status?.autoWorkers ?? 1 })}</span>
+        </div>
+        <Field label={t("Only from")}>
+          <input type="time" value={value.from} onChange={(e) => onChange({ ...value, from: e.target.value })} />
+        </Field>
+        <div>
+          <Field label={t("Until")}>
+            <input type="time" value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value })} />
+          </Field>
+          <span className="muted small">{t("Empty: any time of day")}</span>
+        </div>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={value.frameCredits} onChange={(e) => onChange({ ...value, frameCredits: e.target.checked })} />{" "}
+        {t("Find credits in the picture (movies, and episodes whose credits music changes)")}
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={value.hwDecode} onChange={(e) => onChange({ ...value, hwDecode: e.target.checked })} />{" "}
+        {t("Decode on the graphics card where possible")}
+      </label>
+      {status && (
+        <p className="muted small" role="status">
+          {t(SEGMENT_STATE[status.state])} · {count(status.analysed, "title analysed", "titles analysed")}
+        </p>
+      )}
+      <div className="actions">
+        <button type="button" className="small" onClick={() => void analyse(false)}>
+          {t("Analyse new titles now")}
+        </button>
+        <button type="button" className="small" onClick={() => void analyse(true)}>
+          {t("Analyse everything again")}
+        </button>
+      </div>
+      <Alert>{error}</Alert>
+      <Alert kind="ok">{note}</Alert>
+    </div>
   );
 }

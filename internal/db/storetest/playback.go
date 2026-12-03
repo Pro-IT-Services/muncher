@@ -29,6 +29,31 @@ func testPlayback(t *testing.T, s db.Store) {
 	if ms, _ = pb.Markers(ctx(), v.ID); len(ms) != 0 {
 		t.Fatalf("after delete: %+v", ms)
 	}
+	// Confidence and detail are kept; markers without one count as sure.
+	must(t, pb.SetMarker(ctx(), &domain.Marker{VersionID: v.ID, Kind: domain.MarkerCredits, StartMs: 10, EndMs: 20,
+		Source: domain.MarkerDetected, Confidence: 0.75, Detail: "season"}))
+	must(t, pb.SetMarker(ctx(), &domain.Marker{VersionID: v.ID, Kind: domain.MarkerRecap, StartMs: 0, EndMs: 5, Source: domain.MarkerFromChapter}))
+	ms, err = pb.Markers(ctx(), v.ID)
+	must(t, err)
+	if len(ms) != 2 || ms[1].Confidence != 0.75 || ms[1].Detail != "season" || ms[0].Confidence != 1 {
+		t.Fatalf("confidence: %+v %+v", ms[0], ms[1])
+	}
+	must(t, pb.DeleteMarker(ctx(), v.ID, domain.MarkerCredits))
+	must(t, pb.DeleteMarker(ctx(), v.ID, domain.MarkerRecap))
+
+	// Segment analyses: one per version, replaced.
+	_, err = pb.SegmentAnalysis(ctx(), v.ID)
+	wantErr(t, err, db.ErrNotFound)
+	must(t, pb.SetSegmentAnalysis(ctx(), &domain.SegmentAnalysis{VersionID: v.ID, Signature: "a", Partners: 1, Result: "none"}))
+	must(t, pb.SetSegmentAnalysis(ctx(), &domain.SegmentAnalysis{VersionID: v.ID, Signature: "b", Partners: 3, Result: "intro"}))
+	an, err := pb.SegmentAnalysis(ctx(), v.ID)
+	must(t, err)
+	if an.Signature != "b" || an.Partners != 3 || an.Result != "intro" || an.AnalysedAt.IsZero() {
+		t.Fatalf("analysis: %+v", an)
+	}
+	if n, err := pb.CountSegmentAnalyses(ctx()); err != nil || n != 1 {
+		t.Fatalf("count: %d %v", n, err)
+	}
 
 	// Trickplay: versions of available items without thumbnails.
 	dur := int64(3_600_000)

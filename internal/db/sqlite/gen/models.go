@@ -272,13 +272,15 @@ type LibraryPath struct {
 }
 
 type Marker struct {
-	ID        string
-	VersionID string
-	Kind      string
-	StartMs   int64
-	EndMs     int64
-	Source    string
-	CreatedAt int64
+	ID         string
+	VersionID  string
+	Kind       string
+	StartMs    int64
+	EndMs      int64
+	Source     string
+	CreatedAt  int64
+	Confidence float64
+	Detail     string
 }
 
 type MediaFile struct {
@@ -490,6 +492,14 @@ type ScheduledTask struct {
 	LastRunAt  sql.NullInt64
 }
 
+type SegmentAnalysis struct {
+	VersionID  string
+	Signature  string
+	Partners   int64
+	Result     string
+	AnalysedAt int64
+}
+
 type Setting struct {
 	Key       string
 	Value     string
@@ -549,6 +559,13 @@ type UserItemDatum struct {
 	IsFavorite   int64
 	UpdatedAt    int64
 	Locator      string
+}
+
+type UserItemFeedback struct {
+	UserID    string
+	ItemID    string
+	Feedback  string
+	CreatedAt int64
 }
 
 type UserLibrary struct {

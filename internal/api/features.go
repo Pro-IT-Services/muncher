@@ -17,10 +17,13 @@ type Features struct {
 	Issues bool `json:"issues"`
 	// Playlists: music playlists in the web app.
 	Playlists bool `json:"playlists"`
+	// Recommendations: personal picks on Home and "More like this" on
+	// titles, from what each person watched.
+	Recommendations bool `json:"recommendations"`
 }
 
 func (s *server) loadFeatures(ctx context.Context) Features {
-	f := Features{Issues: true, Playlists: true}
+	f := Features{Issues: true, Playlists: true, Recommendations: true}
 	if raw, err := s.Store.Settings().Get(ctx, keyFeatures); err == nil {
 		_ = json.Unmarshal([]byte(raw), &f)
 	}

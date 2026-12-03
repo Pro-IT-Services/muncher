@@ -63,7 +63,7 @@ export type SystemInfo = {
 };
 
 /** Optional parts an admin can switch off for everyone. */
-export type Features = { issues: boolean; playlists: boolean };
+export type Features = { issues: boolean; playlists: boolean; recommendations: boolean };
 
 /** A user's top bar: place ids in their order, and the ones hidden. */
 export type Nav = { order: string[]; hidden: string[] };
@@ -164,6 +164,25 @@ export type Card = {
   newEpisodes?: number;
   posterId?: string;
   backdropId?: string;
+};
+
+/** Why a title was recommended. */
+export type RecReason = {
+  kind: "watched" | "person" | "genre" | "collection" | "viewers" | "popular" | "new" | "rated" | "explore";
+  itemId?: string;
+  title?: string;
+  name?: string;
+  role?: string;
+};
+
+export type RecCard = Card & { reason: RecReason };
+
+/** A row of recommendations on Home. */
+export type RecRow = {
+  kind: "forYou" | "becauseYouWatched" | "genre";
+  seed?: { id: string; title: string };
+  genre?: string;
+  items: RecCard[];
 };
 
 /** URL of an artwork image served by Muncher. */
@@ -316,6 +335,8 @@ export type ItemDetail = {
     lastPlayedAt?: string;
     favorite?: boolean;
     locator?: Record<string, number> | null;
+    /** Movies and shows: the viewer said they are not interested. */
+    notInterested?: boolean;
   };
   versions?: Version[];
   children?: Card[];

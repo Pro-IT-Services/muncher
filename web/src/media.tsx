@@ -116,7 +116,8 @@ function href(c: Card): string {
   return `/item/${c.id}`;
 }
 
-export function MediaCard({ card, wide = false }: { card: Card; wide?: boolean }) {
+/** A title's card. note is one more line under it (why it was recommended). */
+export function MediaCard({ card, wide = false, note }: { card: Card; wide?: boolean; note?: string }) {
   const runtime = card.runtimeMs ?? 0;
   const progress = card.positionMs > 0 && runtime > 0 ? Math.min(1, card.positionMs / runtime) : 0;
   const title = card.kind === "episode" && card.showTitle ? card.showTitle : displayTitle(card.title);
@@ -131,7 +132,8 @@ export function MediaCard({ card, wide = false }: { card: Card; wide?: boolean }
           ? count(card.episodeCount ?? 0, "episode")
           : (card.year ?? "");
   return (
-    <Link to={href(card)} className="card-link" title={title}>
+    <Link to={href(card)} className="card-link" title={note ? `${title}
+${note}` : title}>
       <div className="card-art">
         <Poster
           title={title}
@@ -157,6 +159,7 @@ export function MediaCard({ card, wide = false }: { card: Card; wide?: boolean }
       </div>
       <div className="card-title">{title}</div>
       <div className="card-sub muted">{subtitle}</div>
+      {note && <div className="card-sub card-note">{note}</div>}
     </Link>
   );
 }

@@ -2,10 +2,12 @@
 
 -- name: UpsertMarker :exec
 -- A detected or chapter marker never replaces one an admin set by hand.
-INSERT INTO markers (id, version_id, kind, start_ms, end_ms, source, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(version_id), sqlc.arg(kind), sqlc.arg(start_ms), sqlc.arg(end_ms), sqlc.arg(source), sqlc.arg(created_at))
+INSERT INTO markers (id, version_id, kind, start_ms, end_ms, source, confidence, detail, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(version_id), sqlc.arg(kind), sqlc.arg(start_ms), sqlc.arg(end_ms), sqlc.arg(source),
+        sqlc.arg(confidence), sqlc.arg(detail), sqlc.arg(created_at))
 ON CONFLICT (version_id, kind) DO UPDATE SET
-  start_ms = excluded.start_ms, end_ms = excluded.end_ms, source = excluded.source, created_at = excluded.created_at
+  start_ms = excluded.start_ms, end_ms = excluded.end_ms, source = excluded.source,
+  confidence = excluded.confidence, detail = excluded.detail, created_at = excluded.created_at
 WHERE markers.source <> 'manual' OR excluded.source = 'manual';
 
 -- name: DeleteMarkersBySource :exec
@@ -16,6 +18,18 @@ DELETE FROM markers WHERE version_id = sqlc.arg(version_id) AND kind = sqlc.arg(
 
 -- name: ListMarkers :many
 SELECT * FROM markers WHERE version_id = sqlc.arg(version_id) ORDER BY start_ms, kind;
+
+-- name: UpsertSegmentAnalysis :exec
+INSERT INTO segment_analysis (version_id, signature, partners, result, analysed_at)
+VALUES (sqlc.arg(version_id), sqlc.arg(signature), sqlc.arg(partners), sqlc.arg(result), sqlc.arg(analysed_at))
+ON CONFLICT (version_id) DO UPDATE SET
+  signature = excluded.signature, partners = excluded.partners, result = excluded.result, analysed_at = excluded.analysed_at;
+
+-- name: GetSegmentAnalysis :one
+SELECT * FROM segment_analysis WHERE version_id = sqlc.arg(version_id);
+
+-- name: CountSegmentAnalysis :one
+SELECT count(*) FROM segment_analysis;
 
 -- name: UpsertTrickplay :exec
 INSERT INTO trickplay (version_id, width, height, interval_ms, tile_cols, tile_rows, thumb_count, file_id, created_at)

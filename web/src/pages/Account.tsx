@@ -18,7 +18,16 @@ export type Prefs = {
   subtitleMode: "off" | "forced" | "always";
   subtitleStyle: SubtitleStyle | null; // null: the server's look
   serverSubtitleStyle?: SubtitleStyle;
+  /** What the player does in intros, recaps, credits and previews. */
+  segmentSkip?: Record<"intro" | "recap" | "credits" | "preview", "auto" | "ask" | "off">;
 };
+
+const SEGMENT_CHOICES: { kind: "intro" | "recap" | "credits" | "preview"; label: string }[] = [
+  { kind: "intro", label: N_("Intros") },
+  { kind: "recap", label: N_("Recaps") },
+  { kind: "credits", label: N_("End credits") },
+  { kind: "preview", label: N_("Previews of the next episode") },
+];
 
 export function AccountPage({ user, places, onChanged }: { user: User; places: Place[]; onChanged: () => void }) {
   return (
@@ -283,6 +292,29 @@ function Preferences() {
           </select>
         </Field>
         {prefs.subtitleStyle && <SubtitleStyleEditor value={prefs.subtitleStyle} onChange={(s) => setPrefs({ ...prefs, subtitleStyle: s })} />}
+        <h3 className="subhead">{t("Intros and credits")}</h3>
+        <p className="muted small">
+          {t("Skipping by itself happens only where the server is sure; elsewhere you get a button. Credits of an episode lead to the next one.")}
+        </p>
+        <div className="grid2">
+          {SEGMENT_CHOICES.map(({ kind, label }) => (
+            <Field key={kind} label={t(label)}>
+              <select
+                value={prefs.segmentSkip?.[kind] ?? "ask"}
+                onChange={(e) =>
+                  setPrefs({
+                    ...prefs,
+                    segmentSkip: { intro: "ask", recap: "ask", credits: "ask", preview: "ask", ...prefs.segmentSkip, [kind]: e.target.value as "auto" | "ask" | "off" },
+                  })
+                }
+              >
+                <option value="ask">{t("Show a skip button")}</option>
+                <option value="auto">{t("Skip by itself")}</option>
+                <option value="off">{t("Do nothing")}</option>
+              </select>
+            </Field>
+          ))}
+        </div>
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <button type="submit" className="primary">

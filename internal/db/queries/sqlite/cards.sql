@@ -1,15 +1,17 @@
 -- Queries whose SQL differs between dialects. Keep the PostgreSQL twin in step.
 
--- Child counts: a season's episodes, an album's tracks, an artist's albums.
+-- Child counts: a show's or season's episodes, an album's tracks, an artist's albums.
 -- name: ListCardsByIDs :many
 SELECT i.id, i.kind, i.title, i.sort_title, i.year, i.runtime_ms, i.index_number, i.parent_index_number,
        i.added_at, i.show_id,
        COALESCE(u.played, FALSE) AS played,
        COALESCE(u.position_ms, 0) AS position_ms,
        (SELECT COUNT(*) FROM items e
-         WHERE e.parent_id = i.id AND e.kind IN ('episode', 'track', 'album') AND e.available = TRUE) AS episode_count,
+         WHERE (e.parent_id = i.id AND e.kind IN ('episode', 'track', 'album')
+                OR e.show_id = i.id AND i.kind = 'show' AND e.kind = 'episode') AND e.available = TRUE) AS episode_count,
        (SELECT COUNT(*) FROM items e
-         WHERE e.parent_id = i.id AND e.kind IN ('episode', 'track', 'album') AND e.available = TRUE
+         WHERE (e.parent_id = i.id AND e.kind IN ('episode', 'track', 'album')
+                OR e.show_id = i.id AND i.kind = 'show' AND e.kind = 'episode') AND e.available = TRUE
            AND NOT EXISTS (SELECT 1 FROM user_item_data ue
                            WHERE ue.item_id = e.id AND ue.user_id = sqlc.arg(user_id) AND ue.played = TRUE)) AS unplayed_count,
        CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind IN ('poster')

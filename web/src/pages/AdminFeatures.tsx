@@ -53,6 +53,13 @@ export function FeaturesPanel() {
             <strong>{t("Playlists")}</strong> · {t("People make their own lists of songs.")}
           </span>
         </label>
+        <label className="check">
+          <input type="checkbox" checked={f.recommendations} onChange={(e) => setF({ ...f, recommendations: e.target.checked })} />
+          <span>
+            <strong>{t("Recommendations")}</strong> ·{" "}
+            {t("Each person gets picks from the libraries on Home, and More like this on titles, from what they watched. Worked out on this server; nothing is sent anywhere.")}
+          </span>
+        </label>
         <p className="muted small">
           {t("Requests and Discover are switched on and off with the other request settings:")} <Link to="/admin/requests">{t("Requests")}</Link>
         </p>

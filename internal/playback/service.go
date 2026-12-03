@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"muncher/internal/db"
 	"muncher/internal/domain"
@@ -46,6 +47,8 @@ type Settings struct {
 	Devices []DeviceSetting `json:"devices"`
 	// Subtitles is how text subtitles look unless a viewer chose otherwise.
 	Subtitles SubtitleStyle `json:"subtitles"`
+	// Segments is how intros and credits are found (Markers turns it on).
+	Segments SegmentSettings `json:"segments"`
 }
 
 // DeviceSetting is how one graphics device is used.
@@ -74,7 +77,7 @@ func (s Settings) Policy() transcode.Policy {
 
 // DefaultSettings are used until an admin changes them.
 var DefaultSettings = Settings{HWAccel: "auto", MaxTranscodes: 3, Trickplay: true, Markers: true, Devices: []DeviceSetting{},
-	Subtitles: DefaultSubtitleStyle}
+	Subtitles: DefaultSubtitleStyle, Segments: DefaultSegmentSettings}
 
 const settingsKey = "playback.settings"
 
@@ -104,6 +107,9 @@ func (s Settings) Validate() error {
 	if s.MaxTranscodes < 0 || s.MaxTranscodes > 64 {
 		return errors.New("simultaneous transcodes must be 0 (no limit) to 64")
 	}
+	if err := s.Segments.Validate(); err != nil {
+		return err
+	}
 	return s.Subtitles.Validate()
 }
 
@@ -118,7 +124,10 @@ type Service struct {
 	Subs     *subtitle.Extractor
 	Trick    *trickplay.Generator
 	Markers  *markers.Detector
+	// Activity tells background analysis whether anyone is watching.
+	Activity *Activity
 
+	segState  atomic.Value // what background analysis is doing
 	mu        sync.Mutex
 	detection *transcode.Detection
 	settings  *Settings
@@ -157,13 +166,22 @@ func (s *Service) LoadSettings(ctx context.Context) (Settings, error) {
 
 // SaveSettings stores settings.
 func (s *Service) SaveSettings(ctx context.Context, st Settings) error {
-	// Clients that do not know the subtitle look leave it out: keep it.
-	if st.Subtitles == (SubtitleStyle{}) {
+	// Clients that do not know the subtitle look or the segment settings
+	// leave them out: keep them.
+	if st.Subtitles == (SubtitleStyle{}) || st.Segments == (SegmentSettings{}) {
 		cur, err := s.LoadSettings(ctx)
 		if err != nil {
 			return err
 		}
-		st.Subtitles = cur.Subtitles
+		if st.Subtitles == (SubtitleStyle{}) {
+			st.Subtitles = cur.Subtitles
+		}
+		if st.Segments == (SegmentSettings{}) {
+			st.Segments = cur.Segments
+		}
+	}
+	if st.Segments.WhileWatching == "" {
+		st.Segments.WhileWatching = DefaultSegmentSettings.WhileWatching
 	}
 	if err := st.Validate(); err != nil {
 		return err
@@ -373,47 +391,6 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
-}
-
-// AnalyseLibrary makes markers for every season (shows) or movie of a library.
-func (s *Service) AnalyseLibrary(ctx context.Context, libraryID string, progress func(float64)) error {
-	lib, err := s.Store.Libraries().Get(ctx, libraryID)
-	if err != nil {
-		return err
-	}
-	var top []*domain.ItemCard
-	for off := 0; ; off += 200 {
-		page, err := s.Store.Items().TopCards(ctx, "", lib.ID, db.SortAdded, "", 200, off)
-		if err != nil {
-			return err
-		}
-		top = append(top, page...)
-		if len(page) < 200 {
-			break
-		}
-	}
-	for i, c := range top {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if c.Kind == domain.ItemShow { // shows by season; movies one by one (mixed libraries hold both)
-			seasons, err := s.Store.Metadata().Children(ctx, c.ID)
-			if err != nil {
-				return err
-			}
-			for _, season := range seasons {
-				if err := s.Markers.AnalyseSeason(ctx, season.ID); err != nil && s.Log != nil {
-					s.Log.Warn("marker detection failed", "season", season.ID, "err", err)
-				}
-			}
-		} else if err := s.Markers.AnalyseItem(ctx, c.ID); err != nil && s.Log != nil {
-			s.Log.Warn("marker detection failed", "item", c.ID, "err", err)
-		}
-		if progress != nil {
-			progress(float64(i+1) / float64(len(top)))
-		}
-	}
-	return nil
 }
 
 // SessionGone reports whether an error means the session no longer exists.

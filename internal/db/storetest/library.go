@@ -119,6 +119,12 @@ func testLibraries(t *testing.T, s db.Store) {
 			t.Fatalf("show card without its episodes: %+v", cards[0])
 		}
 	}
+	// Cards by id count a show's episodes too (they sit under its seasons).
+	byID, err := s.Items().Cards(ctx(), viewer.ID, []string{series.ID, sea.ID})
+	must(t, err)
+	if len(byID) != 2 || byID[0].EpisodeCount != 1 || byID[0].UnplayedCount != 1 || byID[1].EpisodeCount != 1 {
+		t.Fatalf("cards by id: show and season episode counts: %+v %+v", byID[0], byID[len(byID)-1])
+	}
 	bad := &domain.Library{ID: db.NewID(), Name: "Bad", Kind: "cartoons", CreatedAt: db.Now(), UpdatedAt: db.Now(), Paths: []string{"/media/bad"}}
 	if err := s.Libraries().Insert(ctx(), bad); err == nil {
 		t.Fatal("a library of an unknown kind was stored")

@@ -374,11 +374,6 @@ func (s *Service) approve(ctx context.Context, r *domain.Request, by string, in 
 	if err != nil {
 		return nil, err
 	}
-	if target != nil {
-		if err := s.queueSend(ctx, r.ID); err != nil {
-			return nil, err
-		}
-	}
 	if !auto {
 		body := "It will be added to the library."
 		if target == nil {
@@ -387,9 +382,16 @@ func (s *Service) approve(ctx context.Context, r *domain.Request, by string, in 
 		s.tell(ctx, r.RequestedBy, "request.approved", "Request approved: "+displayTitle(r), body, "/requests")
 	}
 	s.publish(r)
-	// It may be here already (added by hand meanwhile).
+	// It may be here already (added by hand meanwhile). Checked before it is
+	// sent: the send job moves it on to processing, and a check afterwards,
+	// with this copy of the request, could set it back.
 	if _, err := s.checkOne(ctx, r, map[string]map[int]int{}); err != nil {
 		s.Log.Warn("checking a new request against the library", "err", err)
+	}
+	if target != nil {
+		if err := s.queueSend(ctx, r.ID); err != nil {
+			return nil, err
+		}
 	}
 	return s.Store.Requests().Get(ctx, r.ID)
 }
