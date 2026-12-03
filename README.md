@@ -9,6 +9,14 @@ Your own server for movies, shows, music, books and photos: streams to the web
 app, Jellyfin apps and Chromecast, takes requests and keeps the files tidy.
 FFmpeg is included, built by the project from the official FFmpeg sources.
 
+[Website](https://pro-it-services.github.io/muncher/) ·
+[Privacy policy](https://pro-it-services.github.io/muncher/privacy.html) ·
+[Terms of use](https://pro-it-services.github.io/muncher/terms.html) ·
+[Credits and licences](https://pro-it-services.github.io/muncher/credits.html)
+
+Muncher contains no media and does not help anyone obtain it: you add your own, and you are
+responsible for having the right to use and share it.
+
 ## Install
 
 Downloads are on the [releases page](https://github.com/Pro-IT-Services/muncher/releases).
