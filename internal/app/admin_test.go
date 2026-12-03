@@ -244,3 +244,17 @@ func getJSON(t *testing.T, c *client, path string, dst any) {
 		t.Fatal(err)
 	}
 }
+
+// Guessing the code (or the password) to turn two-factor sign-in off with a
+// signed-in session hits the same lockout as signing in.
+func TestTwoFactorChangesAreRateLimited(t *testing.T) {
+	c, _, stop := setUp(t)
+	defer stop()
+	for i := 0; i < 5; i++ {
+		c.do("POST", "/api/v1/me/2fa/disable", map[string]any{"password": "a good long phrase", "code": "000000"}, 422)
+	}
+	c.do("POST", "/api/v1/me/2fa/disable", map[string]any{"password": "a good long phrase", "code": c.recoveryCode()}, 429)
+	if st := c.do("GET", "/api/v1/me/2fa", nil, 200); st["enabled"] != true {
+		t.Fatalf("two-factor sign-in turned off while locked out: %v", st)
+	}
+}
