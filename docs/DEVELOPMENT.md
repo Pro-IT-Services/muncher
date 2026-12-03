@@ -4,7 +4,7 @@
 
 Development happens in a dedicated WSL distro called `muncher` (Debian 13), separate from the
 other `Debian` distro. The repository stays on the Windows side and is reached from WSL at
-`/mnt/c/Users/Alice/Documents/deve/MovieSrv`.
+`/mnt/c/Users/<you>/path/to/muncher`.
 
 | Tool | Version | Installed from |
 |---|---|---|
@@ -18,7 +18,7 @@ other `Debian` distro. The repository stays on the Windows side and is reached f
 Open a shell in it:
 
 ```powershell
-wsl -d muncher --cd /mnt/c/Users/Alice/Documents/deve/MovieSrv
+wsl -d muncher --cd /mnt/c/Users/<you>/path/to/muncher
 ```
 
 The Linux user is `alice` with no password set. Run `sudo passwd alice` from a root shell
@@ -76,8 +76,8 @@ superuser.
 ```
 
 On a fresh data directory the server starts in setup mode and prints a setup token. Open
-<http://localhost:8585>, enter the token, pick the database and create the owner. The local test
-account for the dev data directory is in `.dev/test-account.txt` (gitignored).
+<http://localhost:8585>, enter the token, pick the database and create the owner. Keep the local test
+account for the dev data directory in `.dev/` (gitignored), never in the repository.
 
 To try device-code sign-in without a TV, start a code from a terminal and approve it at
 <http://localhost:8585/link>:
