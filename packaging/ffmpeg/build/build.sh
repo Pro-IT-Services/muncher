@@ -16,6 +16,10 @@
 # sources.lock with this script, published next to the builds (GPL).
 set -euo pipefail
 
+# No automatic git maintenance: newer git packs fetched repositories in the
+# background, which races with removing a checkout once it is archived.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
+
 TARGET=${1:?usage: build.sh linux-amd64|linux-arm64|windows-amd64|darwin-arm64|sources [WORK_DIR]}
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mkdir -p "${2:-$PWD/ffmpeg-work}" && cd "${2:-$PWD/ffmpeg-work}" && pwd)
