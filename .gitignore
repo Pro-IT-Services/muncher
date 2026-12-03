@@ -27,3 +27,6 @@ graphify-out/
 
 # Packaging tools installed by scripts (WiX)
 /.tools/
+
+# Claude Code session data and worktrees
+/.claude/
