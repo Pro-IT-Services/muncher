@@ -10,7 +10,8 @@ type Device = { name: string; client: string; platform: string };
 
 /** Approve a TV (or another device without a keyboard) that shows a code. */
 export function LinkPage() {
-  const [code, setCode] = useState("");
+  // A TV's QR code opens /link?code=XXXX-XXXX, so the code is already filled in.
+  const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get("code") ?? "");
   const [device, setDevice] = useState<Device | null>(null);
   const [done, setDone] = useState<"" | "approved" | "declined">("");
   const [error, setError] = useState("");
