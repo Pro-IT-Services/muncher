@@ -976,6 +976,7 @@
   "Only admins see it, e.g. who the link is for": "Alleen beheerders zien dit, bijv. voor wie de link is",
   "Only approve a device you are looking at. It will see what your account sees.": "Keur alleen een apparaat goed dat je voor je ziet. Het ziet alles wat jouw account ziet.",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "Alleen voor een server die inloggen vereist. Versleuteld opgeslagen, nooit meer getoond.",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "Deze code kwam via een link. Meld alleen aan als {code} de code is op het scherm van een tv die nu voor je staat.",
   "Only forced (signs, foreign dialogue)": "Alleen geforceerd (borden, anderstalige dialogen)",
   "Only from": "Alleen van",
   "Only here: {episodes}": "Alleen hier: {episodes}",

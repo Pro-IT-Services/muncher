@@ -941,6 +941,7 @@
   "Only admins see it, e.g. who the link is for": "管理者だけに表示されます。例：リンクの宛先",
   "Only approve a device you are looking at. It will see what your account sees.": "目の前にあるデバイスだけを承認してください。そのデバイスからは、あなたのアカウントで見られるものがすべて見えるようになります。",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "ログインが必要なサーバーの場合のみ。暗号化して保存し、二度と表示しません。",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "このコードはリンクから開かれました。今あなたの目の前にあるテレビの画面に {code} が表示されている場合にだけサインインしてください。",
   "Only forced (signs, foreign dialogue)": "強制字幕のみ（看板、外国語の会話）",
   "Only from": "開始時刻",
   "Only here: {episodes}": "ここだけ: {episodes}",

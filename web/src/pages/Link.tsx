@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { Alert, Field } from "../components";
 import { t } from "../i18n";
@@ -10,8 +10,15 @@ type Device = { name: string; client: string; platform: string };
 
 /** Approve a TV (or another device without a keyboard) that shows a code. */
 export function LinkPage() {
-  // A TV's QR code opens /link?code=XXXX-XXXX, so the code is already filled in.
-  const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get("code") ?? "");
+  // A TV's QR code opens /link?code=XXXX-XXXX, so the code is already filled in. A link can
+  // also come from someone else (device-code phishing), so a code that came from a link is
+  // shown again with a warning before it can be approved, and is taken out of the address.
+  const [linked] = useState(() => new URLSearchParams(window.location.search).get("code") ?? "");
+  const [code, setCode] = useState(linked);
+  useEffect(() => {
+    if (linked) window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [linked]);
+  const fromLink = linked !== "" && code === linked;
   const [device, setDevice] = useState<Device | null>(null);
   const [done, setDone] = useState<"" | "approved" | "declined">("");
   const [error, setError] = useState("");
@@ -66,6 +73,11 @@ export function LinkPage() {
               })}
             </p>
             <p className="muted small">{t("Only approve a device you are looking at. It will see what your account sees.")}</p>
+            {fromLink && (
+              <Alert kind="info">
+                {t("This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.", { code })}
+              </Alert>
+            )}
             <Alert>{error}</Alert>
             <div className="actions">
               <button className="primary" disabled={busy} onClick={() => void decide(true)}>

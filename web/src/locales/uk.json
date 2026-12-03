@@ -1019,6 +1019,7 @@
   "Only admins see it, e.g. who the link is for": "Бачать лише адміністратори, наприклад кому адресовано посилання",
   "Only approve a device you are looking at. It will see what your account sees.": "Схвалюйте лише пристрій, який бачите перед собою. Він бачитиме все, що бачить ваш обліковий запис.",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "Лише для сервера, якому потрібен вхід. Зберігається в зашифрованому вигляді, більше не показується.",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "Цей код прийшов за посиланням. Входьте, лише якщо {code} — це код на екрані телевізора, який зараз перед вами.",
   "Only forced (signs, foreign dialogue)": "Лише примусові (написи, іншомовні діалоги)",
   "Only from": "Лише з",
   "Only here: {episodes}": "Лише тут: {episodes}",

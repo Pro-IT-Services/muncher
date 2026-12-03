@@ -1019,6 +1019,7 @@
   "Only admins see it, e.g. who the link is for": "Vidia ho len správcovia, napr. pre koho je odkaz určený",
   "Only approve a device you are looking at. It will see what your account sees.": "Schváľte len zariadenie, ktoré máte pred sebou. Uvidí to isté čo váš účet.",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "Len pre server, ktorý vyžaduje prihlásenie. Ukladá sa šifrovane, už sa nezobrazí.",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "Tento kód prišiel z odkazu. Prihláste sa, len ak je {code} kód na obrazovke televízora, ktorý máte práve pred sebou.",
   "Only forced (signs, foreign dialogue)": "Len vynútené (nápisy, cudzojazyčné dialógy)",
   "Only from": "Iba od",
   "Only here: {episodes}": "Len tu: {episodes}",

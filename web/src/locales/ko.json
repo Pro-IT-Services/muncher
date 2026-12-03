@@ -941,6 +941,7 @@
   "Only admins see it, e.g. who the link is for": "관리자만 볼 수 있습니다. 예: 링크를 누구에게 주는지",
   "Only approve a device you are looking at. It will see what your account sees.": "지금 눈앞에 있는 기기만 승인하세요. 이 기기는 내 계정에서 볼 수 있는 모든 것을 보게 됩니다.",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "로그인이 필요한 서버에만 해당합니다. 암호화해 저장하며 다시 표시하지 않습니다.",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "이 코드는 링크에서 왔습니다. 지금 앞에 있는 TV 화면에 {code} 코드가 표시되어 있을 때만 로그인하세요.",
   "Only forced (signs, foreign dialogue)": "강제 자막만(표지판, 외국어 대사)",
   "Only from": "시작 시간",
   "Only here: {episodes}": "여기에만: {episodes}",
