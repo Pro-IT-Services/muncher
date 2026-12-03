@@ -10,6 +10,7 @@ import (
 
 	"muncher/internal/auth"
 	"muncher/internal/domain"
+	"muncher/internal/forwarded"
 )
 
 type jfRoute = route
@@ -168,7 +169,7 @@ func (s *jfServer) serverName() string { return "Muncher" }
 
 func (s *jfServer) jfPublicInfo(w http.ResponseWriter, r *http.Request) {
 	jfJSON(w, http.StatusOK, map[string]any{
-		"LocalAddress": "http://" + r.Host, "ServerName": s.serverName(), "Version": JellyfinVersion,
+		"LocalAddress": forwarded.Scheme(r) + "://" + r.Host, "ServerName": s.serverName(), "Version": JellyfinVersion,
 		"ProductName": "Jellyfin Server", "OperatingSystem": "", "Id": s.serverID, "StartupWizardCompleted": true,
 	})
 }
@@ -180,7 +181,7 @@ func (s *jfServer) jfPing(w http.ResponseWriter, _ *http.Request) {
 
 func (s *jfServer) jfSystemInfo(w http.ResponseWriter, r *http.Request) {
 	jfJSON(w, http.StatusOK, map[string]any{
-		"LocalAddress": "http://" + r.Host, "ServerName": s.serverName(), "Version": JellyfinVersion,
+		"LocalAddress": forwarded.Scheme(r) + "://" + r.Host, "ServerName": s.serverName(), "Version": JellyfinVersion,
 		"ProductName": "Jellyfin Server", "OperatingSystem": runtime.GOOS, "Id": s.serverID, "StartupWizardCompleted": true,
 		"OperatingSystemDisplayName": runtime.GOOS, "HasPendingRestart": false, "IsShuttingDown": false,
 		"SupportsLibraryMonitor": true, "WebSocketPortNumber": 0, "CanSelfRestart": false, "CanLaunchWebBrowser": false,
@@ -278,7 +279,7 @@ func (s *jfServer) jfAuthenticate(w http.ResponseWriter, r *http.Request) {
 		req.Pw = req.Password
 	}
 	a := parseJFAuth(r)
-	raw, p, err := s.Auth.Login(r.Context(), req.Username, req.Pw, a.device(), clientIP(r))
+	raw, p, err := s.Auth.Login(r.Context(), req.Username, req.Pw, "", a.device(), clientIP(r))
 	var rl *auth.RateLimitedError
 	switch {
 	case err == nil:
@@ -286,8 +287,17 @@ func (s *jfServer) jfAuthenticate(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", retryAfter(rl.RetryAfter))
 		jfError(w, http.StatusTooManyRequests, rl.Error())
 		return
-	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrAccountDisabled):
+	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrAccountDisabled), errors.Is(err, auth.ErrTOTPInvalid):
 		jfError(w, http.StatusUnauthorized, "Error processing request.")
+		return
+	case errors.Is(err, auth.ErrTOTPRequired):
+		// Jellyfin apps have no field for a code: such accounts sign in
+		// with Quick Connect, approved from the web app.
+		jfError(w, http.StatusUnauthorized, "This account uses two-factor sign-in. Sign in with Quick Connect instead.")
+		return
+	case errors.Is(err, auth.ErrBusy):
+		w.Header().Set("Retry-After", "5")
+		jfError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	default:
 		s.Log.Error("jellyfin sign-in failed", "err", err)
@@ -442,7 +452,7 @@ func (s *jfServer) jfAuthenticateQC(w http.ResponseWriter, r *http.Request) {
 // jfQCAuthorize approves a code shown on a TV, as Muncher's own "link a
 // device" page does.
 func (s *jfServer) jfQCAuthorize(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Auth.DecideDeviceCode(r.Context(), s.user(r), jfQuery(r, "code"), true); err != nil {
+	if _, err := s.Auth.DecideDeviceCode(r.Context(), principal(r), jfQuery(r, "code"), true); err != nil {
 		jfError(w, http.StatusNotFound, err.Error())
 		return
 	}

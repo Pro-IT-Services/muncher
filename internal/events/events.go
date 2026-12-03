@@ -18,6 +18,9 @@ type Event struct {
 	UserID string `json:"-"`
 	// AdminOnly limits delivery to owners and admins.
 	AdminOnly bool `json:"-"`
+	// LibraryID limits delivery to admins and users who can see the
+	// library (checked by the event stream).
+	LibraryID string `json:"-"`
 }
 
 // VisibleTo reports whether a user may receive the event.

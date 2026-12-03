@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"muncher/internal/fsroot"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -115,10 +116,26 @@ func (g *Generator) Generate(ctx context.Context, versionID string) error {
 	defer cancel()
 	vf := fmt.Sprintf("fps=1/%d:round=down,scale=%d:%d:flags=bicubic,format=yuvj420p,tile=%dx%d",
 		int(Interval.Seconds()), Width, height, Cols, Rows)
+	// The input is opened inside its library folder and handed to FFmpeg as
+	// a descriptor (a Blu-ray folder: its checked real path).
+	lib, err := g.Store.Libraries().Get(ctx, file.LibraryID)
+	if err != nil {
+		return err
+	}
+	pin, err := fsroot.Pin(lib.Paths, file.Path)
+	if err != nil {
+		return err
+	}
+	defer pin.Close()
+	input := pin.Path
+	if pin.File == nil {
+		input = probe.Input(pin.Path)
+	}
 	cmd := exec.CommandContext(cctx, g.FFmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
-		"-skip_frame", "nokey", "-i", probe.Input(file.Path), "-map", fmt.Sprintf("0:%d", src.Video.Index),
+		"-skip_frame", "nokey", "-i", input, "-map", fmt.Sprintf("0:%d", src.Video.Index),
 		"-an", "-sn", "-dn", "-vf", vf, "-fps_mode", "passthrough", "-q:v", "5", "-start_number", "0",
 		filepath.Join(tmp, "%d.jpg"))
+	cmd.ExtraFiles = pin.Extra()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	started := time.Now()

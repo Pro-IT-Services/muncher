@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
-	"os"
 	"path"
 	"regexp"
 	"strconv"
@@ -419,7 +418,10 @@ func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
 	}
 	// The file must still be in the catalogue, present, inside its library
 	// (symlinks resolved), and something the user may see.
-	realPath, f, err := s.safeFile(r, c.File)
+	bookFh, _, f, err := s.openSafe(r, c.File)
+	if bookFh != nil {
+		defer bookFh.Close()
+	}
 	if err == nil {
 		var v *domain.Version
 		if v, err = s.Store.Media().GetVersion(ctx, f.VersionID); err == nil {
@@ -444,12 +446,7 @@ func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "no such page")
 			return
 		}
-		fh, err := os.Open(realPath)
-		if err != nil {
-			writeError(w, http.StatusNotFound, "not_found", "book not available")
-			return
-		}
-		defer fh.Close()
+		fh := bookFh
 		st, err := fh.Stat()
 		if err != nil {
 			writeError(w, http.StatusNotFound, "not_found", "book not available")
@@ -471,23 +468,26 @@ func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(readerCSS(r.URL.Query().Get("theme"), max(60, min(size, 250)))))
 		return
 	}
-	zr, err := zip.OpenReader(realPath)
+	var zr *zip.Reader
+	bst, err := bookFh.Stat()
+	if err == nil {
+		zr, err = zip.NewReader(bookFh, bst.Size())
+	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "book not available")
 		return
 	}
-	defer zr.Close()
 	entry := rest
 	if format == "cbz" {
 		n, err := strconv.Atoi(strings.TrimPrefix(rest, "page/"))
-		cm, cerr := books.OpenComic(&zr.Reader)
+		cm, cerr := books.OpenComic(zr)
 		if err != nil || cerr != nil || !strings.HasPrefix(rest, "page/") || n < 0 || n >= len(cm.Pages) {
 			writeError(w, http.StatusNotFound, "not_found", "no such page")
 			return
 		}
 		entry = cm.Pages[n]
 	}
-	zf := books.Find(&zr.Reader, entry)
+	zf := books.Find(zr, entry)
 	if zf == nil || zf.FileInfo().IsDir() {
 		writeError(w, http.StatusNotFound, "not_found", "no such page")
 		return

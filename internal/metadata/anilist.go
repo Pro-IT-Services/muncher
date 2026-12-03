@@ -389,6 +389,18 @@ func (a *AniList) Media(ctx context.Context, id string) (*alMedia, error) {
 	return out.Media, nil
 }
 
+// SequelAny is the entry the "sequel" relation points at, whatever it is (a
+// film between two seasons); nil when there is none.
+func (m *alMedia) SequelAny() *alRelated {
+	for i := range m.Relations.Edges {
+		e := &m.Relations.Edges[i]
+		if e.RelationType == "SEQUEL" && e.Node.Type == "ANIME" && e.Node.Format != "MUSIC" {
+			return &e.Node
+		}
+	}
+	return nil
+}
+
 // Sequel is the next season: the entry the "sequel" relation points at,
 // preferring another series over a film or special. Nil when there is none.
 func (m *alMedia) Sequel() *alRelated {

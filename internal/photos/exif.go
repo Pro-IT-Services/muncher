@@ -819,16 +819,19 @@ func Preview(file string) ([]byte, error) {
 }
 
 // scanJPEG finds the largest whole JPEG in a file (for formats such as CR3
-// whose previews are not in a TIFF directory).
+// whose previews are not in a TIFF directory). The work is bounded: all
+// walks together look at no more than a few times the file's bytes, so a
+// file full of false starts cannot make it quadratic.
 func scanJPEG(d []byte) []byte {
 	var best []byte
-	for i := 0; i+4 < len(d); {
+	budget := 4*len(d) + 1<<20
+	for i := 0; i+4 < len(d) && budget > 0; {
 		j := bytes.Index(d[i:], []byte{0xFF, 0xD8, 0xFF})
 		if j < 0 {
 			break
 		}
 		s := i + j
-		end := jpegEnd(d, s)
+		end := jpegEnd(d, s, &budget)
 		if end > s && end-s > len(best) && end-s > 1<<10 {
 			best = d[s:end]
 		}
@@ -842,9 +845,13 @@ func scanJPEG(d []byte) []byte {
 }
 
 // jpegEnd walks a JPEG's segments to the end of its image data.
-func jpegEnd(d []byte, s int) int {
+// budget is how many more bytes it may look at; it gives up at zero.
+func jpegEnd(d []byte, s int, budget *int) int {
 	i := s + 2
 	for i+4 <= len(d) {
+		if *budget--; *budget <= 0 {
+			return -1
+		}
 		if d[i] != 0xFF {
 			return -1
 		}
@@ -854,6 +861,9 @@ func jpegEnd(d []byte, s int) int {
 			ln := int(binary.BigEndian.Uint16(d[i+2:]))
 			i += 2 + ln
 			for i+1 < len(d) {
+				if *budget--; *budget <= 0 {
+					return -1
+				}
 				if d[i] == 0xFF && d[i+1] != 0 && (d[i+1] < 0xD0 || d[i+1] > 0xD7) {
 					if d[i+1] == 0xD9 {
 						return i + 2

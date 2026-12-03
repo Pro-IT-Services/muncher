@@ -84,3 +84,40 @@ UPDATE users SET language = sqlc.arg(language) WHERE id = sqlc.arg(id);
 
 -- name: ListUserLanguages :many
 SELECT DISTINCT language FROM users WHERE language <> '' AND is_disabled = FALSE ORDER BY language;
+
+-- name: UpdateUserIf :execrows
+-- Like UpdateUser, but only while role and disabled flag still hold the
+-- values the change was authorized against.
+UPDATE users SET display_name = sqlc.arg(display_name), role = sqlc.arg(role), is_disabled = sqlc.arg(is_disabled),
+                 max_content_rating = sqlc.narg(max_content_rating), max_age = sqlc.narg(max_age),
+                 block_unrated = sqlc.arg(block_unrated), all_libraries = sqlc.arg(all_libraries)
+WHERE id = sqlc.arg(id) AND role = sqlc.arg(old_role) AND is_disabled = sqlc.arg(old_is_disabled);
+
+-- name: SetUserLastLoginIfCredential :execrows
+-- Stamps a sign-in only while the password hash it was checked against is
+-- unchanged and the account enabled.
+UPDATE users SET last_login_at = sqlc.arg(last_login_at)
+WHERE id = sqlc.arg(id) AND password_hash = sqlc.arg(password_hash) AND NOT is_disabled;
+
+-- name: GetUserTOTP :one
+SELECT * FROM user_totp WHERE user_id = sqlc.arg(user_id);
+
+-- name: UpsertUserTOTP :exec
+INSERT INTO user_totp (user_id, secret, pending, enabled, last_step, recovery, updated_at)
+VALUES (sqlc.arg(user_id), sqlc.arg(secret), sqlc.arg(pending), sqlc.arg(enabled), sqlc.arg(last_step), sqlc.arg(recovery), sqlc.arg(updated_at))
+ON CONFLICT (user_id) DO UPDATE SET secret = excluded.secret, pending = excluded.pending, enabled = excluded.enabled,
+  last_step = excluded.last_step, recovery = excluded.recovery, updated_at = excluded.updated_at;
+
+-- name: UseUserTOTPStep :execrows
+-- Records a code's time step; refuses a step already used (no replay).
+UPDATE user_totp SET last_step = sqlc.arg(step) WHERE user_id = sqlc.arg(user_id) AND enabled AND last_step < sqlc.arg(step);
+
+-- name: UseUserTOTPRecovery :execrows
+-- Swaps the recovery list only if nobody else used a code meanwhile.
+UPDATE user_totp SET recovery = sqlc.arg(recovery) WHERE user_id = sqlc.arg(user_id) AND enabled AND recovery = sqlc.arg(old_recovery);
+
+-- name: DeleteUserTOTP :exec
+DELETE FROM user_totp WHERE user_id = sqlc.arg(user_id);
+
+-- name: ListTOTPEnabledUsers :many
+SELECT user_id FROM user_totp WHERE enabled;

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -32,6 +33,10 @@ func IsService() bool {
 // Run runs serve as the Windows service: Windows' stop and shutdown requests
 // cancel its context. It returns serve's exit code.
 func Run(serve func(ctx context.Context) int) int {
+	// The data directory holds the secret key and the database: only the
+	// system and administrators may open it (ProgramData lets every user
+	// read and create files).
+	_ = SecureDataDir(SystemDataDir())
 	h := &handler{serve: serve}
 	if err := svc.Run(Name, h); err != nil {
 		return 1
@@ -90,7 +95,10 @@ func Install(o Options) error {
 	if err := o.defaults(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(o.DataDir, 0o755); err != nil {
+	if err := checkExe(o.Exe); err != nil {
+		return err
+	}
+	if err := SecureDataDir(o.DataDir); err != nil {
 		return err
 	}
 	m, err := connect()
@@ -189,4 +197,38 @@ func stop(s *mgr.Service) error {
 		}
 	}
 	return nil
+}
+
+// SecureDataDir creates dir if needed and gives it a protected access list:
+// full control for SYSTEM and Administrators, nothing for anyone else. What
+// is inside inherits it.
+func SecureDataDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	sd, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	if err != nil {
+		return err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
+}
+
+// checkExe refuses to register a program that ordinary users could replace:
+// the service runs it, and the FFmpeg next to it, as LocalSystem. Program
+// Files is writable by administrators only.
+func checkExe(exe string) error {
+	clean := strings.ToLower(filepath.Clean(exe))
+	for _, env := range []string{"ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"} {
+		if d := os.Getenv(env); d != "" && strings.HasPrefix(clean, strings.ToLower(filepath.Clean(d))+`\`) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s is not under Program Files: the service runs it as LocalSystem, so it must be "+
+		"where only administrators can change it. Copy muncher.exe (and its ffmpeg folder) to "+
+		`C:\Program Files\Muncher and run "muncher service install" from there, or use the MSI installer`, exe)
 }

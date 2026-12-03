@@ -164,6 +164,9 @@ func CopySchedule(ix *Index) []Chunk {
 
 // TranscodeSchedule: fixed-length chunks.
 func TranscodeSchedule(duration float64) []Chunk {
+	if !(duration > 0 && duration <= MaxDuration) { // NaN, negative or absurd
+		return nil
+	}
 	n := int(math.Ceil(duration / transcode.SegmentSeconds))
 	if n < 1 {
 		n = 1

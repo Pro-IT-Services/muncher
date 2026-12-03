@@ -12,6 +12,7 @@ import (
 	"muncher/internal/buildinfo"
 	"muncher/internal/config"
 	"muncher/internal/db"
+	"muncher/internal/domain"
 	"muncher/internal/setup"
 )
 
@@ -72,5 +73,43 @@ func RestoreCommand(ctx context.Context, dataDir, from string, log *slog.Logger)
 			return nil, fmt.Errorf("data restored, but writing config.yaml failed: %w", err)
 		}
 	}
+	// Two-factor secrets are encrypted with the old server's secret.key,
+	// which a backup does not hold.
+	if ids, err := store.Users().ListTOTPUsers(ctx); err == nil && len(ids) > 0 {
+		log.Warn("accounts with two-factor sign-in need the old server's secret.key in the data directory; "+
+			"without it they sign in with a recovery code and set two-factor sign-in up again "+
+			"(muncher reset-2fa -user NAME turns it off for one account)", "accounts", len(ids))
+	}
 	return m, nil
+}
+
+// ResetTwoFactorCommand turns off two-factor sign-in for one account (a lost
+// phone, and no recovery code left). Anyone who can run it can already
+// change the server's files.
+func ResetTwoFactorCommand(ctx context.Context, dataDir, username string) error {
+	boot, _, found, err := config.Load(dataDir)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errors.New("no configuration in " + dataDir)
+	}
+	store, err := setup.OpenStore(ctx, dataDir, &boot.Database)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	u, err := store.Users().GetByUsername(ctx, username)
+	if errors.Is(err, db.ErrNotFound) {
+		return fmt.Errorf("no account named %q", username)
+	}
+	if err != nil {
+		return err
+	}
+	if err := store.Users().DeleteTOTP(ctx, u.ID); err != nil {
+		return err
+	}
+	_ = store.Activity().Add(ctx, &domain.Activity{ID: db.NewID(), At: db.Now(), UserID: u.ID, Severity: "warn",
+		Kind: "auth.2fa_disabled", Message: "Two-factor sign-in turned off for " + u.Username + " from the command line", Data: "{}"})
+	return nil
 }

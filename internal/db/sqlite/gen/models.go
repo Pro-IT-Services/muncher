@@ -584,3 +584,13 @@ type UserRequestRule struct {
 	ShowDays    sql.NullInt64
 	UpdatedAt   int64
 }
+
+type UserTotp struct {
+	UserID    string
+	Secret    string
+	Pending   string
+	Enabled   int64
+	LastStep  int64
+	Recovery  string
+	UpdatedAt int64
+}

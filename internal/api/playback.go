@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"muncher/internal/db"
@@ -199,7 +200,7 @@ func (s *server) stopPlayback(w http.ResponseWriter, r *http.Request) {
 func (s *server) hlsFile(w http.ResponseWriter, r *http.Request) {
 	sess := s.Playback.HLS.Get(r.PathValue("id"))
 	p := principal(r)
-	if sess == nil || (sess.Params.UserID != p.User.ID && !p.User.Role.IsAdmin()) {
+	if sess == nil || (sess.Params.UserID != p.User.ID && !p.User.Role.IsAdmin()) || !s.sessionAllowed(r.Context(), sess) {
 		writeError(w, http.StatusNotFound, "not_found", "no such session; start playback again")
 		return
 	}
@@ -223,6 +224,38 @@ func (s *server) hlsFile(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "no such part")
 	}
+}
+
+// sessionChecks remembers when each session's title was last found visible
+// to the session's owner.
+var sessionChecks sync.Map // session ID → time.Time
+
+// sessionAllowed checks, at most every 30 seconds, that the session's owner
+// may still see its title (a library grant removed, an age limit lowered),
+// and stops the session when not.
+func (s *server) sessionAllowed(ctx context.Context, sess *hls.Session) bool {
+	if t, ok := sessionChecks.Load(sess.ID); ok && time.Since(t.(time.Time)) < 30*time.Second {
+		return true
+	}
+	ok, err := s.Store.Items().Visible(ctx, sess.Params.UserID, sess.Params.ItemID)
+	if err != nil {
+		s.Log.Warn("session access check", "session", sess.ID, "err", err)
+		return false
+	}
+	if !ok {
+		sessionChecks.Delete(sess.ID)
+		s.Playback.HLS.Stop(sess.ID)
+		return false
+	}
+	sessionChecks.Store(sess.ID, time.Now())
+	// Forget sessions that have ended.
+	sessionChecks.Range(func(k, _ any) bool {
+		if s.Playback.HLS.Get(k.(string)) == nil {
+			sessionChecks.Delete(k)
+		}
+		return true
+	})
+	return true
 }
 
 func servePlaylist(w http.ResponseWriter, body []byte) {
@@ -539,7 +572,7 @@ func (s *server) beginPlayback(w http.ResponseWriter, r *http.Request, item *dom
 
 	start := playback.StartRequest{
 		User: principal(r).User, DeviceID: p.Token.DeviceID, Client: clientName(r), IP: clientIP(r),
-		Item: item, Version: version, File: file, Input: input, AudioID: req.AudioStreamID,
+		Item: item, Version: version, File: file, Input: input, Roots: s.libraryRoots(r, file.LibraryID), AudioID: req.AudioStreamID,
 		StartMs: req.StartMs, Profile: prof, MaxRate: req.MaxBitrate, Force: req.ForceTranscode, MaxWidth: req.MaxWidth,
 	}
 	if req.SubtitleStreamID != "" {

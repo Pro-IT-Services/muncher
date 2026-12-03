@@ -227,12 +227,7 @@ func (m *animeMatch) entry(ctx context.Context, n int) *alMedia {
 		m.chain[n] = nil
 		return nil
 	}
-	next := prev.Sequel()
-	if next == nil {
-		m.chain[n] = nil
-		return nil
-	}
-	e, err := m.r.aniList().Media(ctx, strconv.Itoa(next.ID))
+	e, err := nextSeason(ctx, m.r.aniList(), prev)
 	if err != nil {
 		if !errors.Is(err, errNotFound) {
 			m.r.Log.Warn("AniList season", "show", m.show.Title, "season", n, "err", err)
@@ -241,6 +236,32 @@ func (m *animeMatch) entry(ctx context.Context, n int) *alMedia {
 	}
 	m.chain[n] = e
 	return e
+}
+
+// nextSeason is the series entry after prev: its sequel, or when that is a
+// film or special between two seasons ("Demon Slayer" season 1, the Mugen
+// Train film, then the next series), the series after it. Nil when there is
+// none.
+func nextSeason(ctx context.Context, al *AniList, prev *alMedia) (*alMedia, error) {
+	if next := prev.Sequel(); next != nil {
+		return al.Media(ctx, strconv.Itoa(next.ID))
+	}
+	cur := prev
+	for hop := 0; hop < 2; hop++ {
+		between := cur.SequelAny()
+		if between == nil {
+			return nil, nil
+		}
+		m, err := al.Media(ctx, strconv.Itoa(between.ID))
+		if err != nil || m == nil {
+			return nil, err
+		}
+		if next := m.Sequel(); next != nil {
+			return al.Media(ctx, strconv.Itoa(next.ID))
+		}
+		cur = m
+	}
+	return nil, nil
 }
 
 // mergeSeasons layers TMDb's season under AniList's: AniList's overview and

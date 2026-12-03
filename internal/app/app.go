@@ -30,6 +30,7 @@ import (
 	"muncher/internal/domain"
 	"muncher/internal/downloads"
 	"muncher/internal/events"
+	"muncher/internal/forwarded"
 	"muncher/internal/images"
 	"muncher/internal/jobs"
 	"muncher/internal/library"
@@ -78,6 +79,7 @@ type App struct {
 	runner *jobs.Runner
 	cache  *sqlite.Cache // provider answers (cache.db)
 	jf     *jellyfin
+	trust  *forwarded.Trust // reverse proxies whose headers are believed
 }
 
 // ServeHTTP delegates to the handler for the current mode.
@@ -121,7 +123,16 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	appCtx, cancelApp := context.WithCancel(ctx)
 	defer cancelApp()
-	a := &App{log: log, paths: paths, boot: boot, ctx: appCtx, closing: make(chan struct{}), box: box}
+	// Behind a reverse proxy: the visitor's address, host and HTTPS from
+	// the proxies the admin trusts (config.Load has checked the list).
+	trust, err := forwarded.Parse(boot.TrustedProxies)
+	if err != nil {
+		return err
+	}
+	a := &App{log: log, paths: paths, boot: boot, ctx: appCtx, closing: make(chan struct{}), box: box, trust: trust}
+	if !trust.Empty() {
+		log.Info("trusting reverse proxies", "networks", trust.String())
+	}
 	log.Info("starting Muncher", "version", buildinfo.Version, "data_dir", dataDir)
 
 	var store db.Store
@@ -158,7 +169,7 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("listen on %s: %w", boot.Listen, err)
 	}
 	srv := &http.Server{
-		Handler:           a,
+		Handler:           a.trust.Wrap(a),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
@@ -269,6 +280,9 @@ func (a *App) enterNormal(store db.Store) {
 	bus := events.New()
 	act := activity.New(store, bus, a.log)
 	authSvc := auth.NewService(store, a.log)
+	if a.box != nil {
+		authSvc.Secrets = a.box
+	}
 	authSvc.OnActivity = act.Published
 
 	runner := jobs.NewRunner(store, bus, a.log)
@@ -313,6 +327,21 @@ func (a *App) enterNormal(store db.Store) {
 		// Requests for titles that just arrived are fulfilled.
 		if _, err := reqs.CheckAvailability(ctx); err != nil {
 			a.log.Warn("checking requests against the library", "err", err)
+		}
+		// Admins hear about titles that are now on the server twice (after
+		// the refresh, which joins two folders of one film).
+		if groups, err := manager.Duplicates(ctx, store); err != nil {
+			a.log.Warn("looking for duplicates", "err", err)
+		} else if n, titles := manager.NewDuplicates(groups, since); n > 0 {
+			title := "1 title is on the server more than once"
+			if n > 1 {
+				title = fmt.Sprintf("%d titles are on the server more than once", n)
+			}
+			body := strings.Join(titles, ", ")
+			if n > len(titles) {
+				body += fmt.Sprintf(" and %d more", n-len(titles))
+			}
+			notifier.ToAdmins(ctx, title, body, "/admin/duplicates")
 		}
 	}
 	refresher.Register(runner, sched)
@@ -453,7 +482,7 @@ func (a *App) enterNormal(store db.Store) {
 		web := api.NewHandler(deps)
 		// The official Jellyfin phone app opens the server's web interface:
 		// Muncher's, on the same port.
-		jf.handler = api.JellyfinWithWeb(h, web)
+		jf.handler = a.trust.Wrap(api.JellyfinWithWeb(h, web))
 		jf.start(a.ctx)
 		a.mu.Lock()
 		a.jf = jf

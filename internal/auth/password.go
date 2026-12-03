@@ -2,12 +2,14 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -67,6 +69,33 @@ var errBadHash = errors.New("auth: malformed password hash")
 
 // VerifyPassword reports whether password matches the encoded hash.
 func VerifyPassword(password, encoded string) (bool, error) {
+	return VerifyPasswordCtx(context.Background(), password, encoded)
+}
+
+// ErrBusy means every password-checking slot stayed taken for a while.
+var ErrBusy = errors.New("the server is busy checking sign-ins; try again in a moment")
+
+// slotWait is how long a password check waits for a hashing slot.
+const slotWait = 10 * time.Second
+
+// takeSlot takes a hashing slot, giving up when ctx ends or after slotWait,
+// so a flood of sign-ins cannot queue work without bound.
+func takeSlot(ctx context.Context) error {
+	t := time.NewTimer(slotWait)
+	defer t.Stop()
+	select {
+	case hashSlots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return ErrBusy
+	}
+}
+
+// VerifyPasswordCtx is VerifyPassword for a request: it stops waiting for a
+// hashing slot when the request ends.
+func VerifyPasswordCtx(ctx context.Context, password, encoded string) (bool, error) {
 	if len(password) > MaxPasswordBytes {
 		return false, nil
 	}
@@ -96,7 +125,9 @@ func VerifyPassword(password, encoded string) (bool, error) {
 	if err != nil || len(want) == 0 || len(want) > 128 {
 		return false, errBadHash
 	}
-	hashSlots <- struct{}{}
+	if err := takeSlot(ctx); err != nil {
+		return false, err
+	}
 	got := argon2.IDKey([]byte(password), salt, iter, mem, threads, uint32(len(want)))
 	<-hashSlots
 	return subtle.ConstantTimeCompare(got, want) == 1, nil

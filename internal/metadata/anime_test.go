@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -79,4 +80,51 @@ func TestAnimeLibrary(t *testing.T) {
 	}
 	g.find("Sousou no Frieren")
 	g.find("Kimi no Na wa.")
+}
+
+// A film between two seasons: season 2 is the series after the film, and
+// the watch order puts the film between them, with the side story marked.
+func TestAnimeFilmBetweenSeasonsAndWatchOrder(t *testing.T) {
+	g := newRig(t, domain.LibraryAnime)
+	t.Setenv("MUNCHER_ANILIST_URL", strings.TrimSuffix(os.Getenv("MUNCHER_TMDB_URL"), "/3")+"/anilist")
+	g.file("Demon Slayer (2019)/Season 1/Demon Slayer - S01E01.mkv")
+	g.file("Demon Slayer (2019)/Season 2/Demon Slayer - S02E01.mkv")
+	g.file("Demon Slayer (2019)/Demon Slayer Mugen Train.mkv")
+	g.scanAndRefresh()
+
+	show := g.find("Demon Slayer: Kimetsu no Yaiba")
+	seasons, err := g.store.Metadata().Children(bg, show.ID)
+	if err != nil || len(seasons) != 2 {
+		t.Fatalf("seasons: %v %v", seasons, err)
+	}
+	if seasons[1].Overview != "The Sound Hashira's mission." {
+		t.Fatalf("season 2 is not the series after the film: %q", seasons[1].Overview)
+	}
+	film := g.find("Demon Slayer: Kimetsu no Yaiba the Movie: Mugen Train")
+	if ids, _ := g.store.Metadata().ExternalIDs(bg, film.ID); ids[ProviderAniList] != "112151" || film.Kind != domain.ItemMovie {
+		t.Fatalf("film: %v %s", ids, film.Kind)
+	}
+
+	order, err := g.ref.AnimeWatchOrder(bg, 142329, AnimeTitlesEnglish) // from the last season back
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range order {
+		s := strconv.Itoa(e.AniListID) + " " + e.Format
+		if e.Side {
+			s += " side"
+		}
+		got = append(got, s)
+	}
+	want := []string{"101922 TV", "112151 MOVIE", "900001 SPECIAL side", "142329 TV"}
+	if strings.Join(got, ", ") != strings.Join(want, ", ") {
+		t.Fatalf("watch order: %v, want %v", got, want)
+	}
+	if order[1].Title != "Demon Slayer: Kimetsu no Yaiba the Movie: Mugen Train" || order[1].Year != 2020 {
+		t.Fatalf("film entry: %+v", order[1])
+	}
+	if m := g.ref.AnimeSeasons(bg, 101922, 2); m[101922] != 1 || m[142329] != 2 || len(m) != 2 {
+		t.Fatalf("seasons by AniList id: %v", m)
+	}
 }

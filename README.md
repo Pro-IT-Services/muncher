@@ -37,10 +37,35 @@ The muncher user needs read access to your media folders.
 **Docker:** `ghcr.io/pro-it-services/muncher`; see
 [packaging/docker/README.md](packaging/docker/README.md) for a compose file.
 
+**Behind a reverse proxy** (Caddy, nginx, Traefik): see
+[docs/reverse-proxy.md](docs/reverse-proxy.md), and set `MUNCHER_TRUSTED_PROXIES`.
+
 **macOS, or by hand:** download the plain `muncher-<platform>` binary and run
 it; it uses the FFmpeg installed on the system (`brew install ffmpeg`). To start
-it with the computer:
+it with the computer, put it in a folder only root (or, on Windows, administrators)
+can change, such as `/usr/local/libexec/muncher` or `C:\Program Files\Muncher`, and run
 
-    sudo ./muncher service install
+    sudo /usr/local/libexec/muncher/muncher service install
+
+The service runs as root (macOS) or LocalSystem (Windows), so `service install` refuses
+a program, or an `ffmpeg` folder beside it, that other users could replace.
 
 `muncher service uninstall` removes the service again; the data is kept.
+
+## Signing in
+
+Administrators turn on **two-factor sign-in** (an authenticator app such as Aegis,
+Google Authenticator or 1Password) under *Your account* before they can use the admin
+pages; the owner can lift that requirement under *Server → Features*. Anyone else may
+turn it on too. Keep the recovery codes shown when you turn it on: each signs in once
+without the phone. Jellyfin apps cannot ask for the code, so accounts with two-factor
+sign-in connect them with Quick Connect.
+
+A lost phone: an admin turns two-factor sign-in off for that person (the owner for
+admins), and for the owner, with the server stopped:
+
+    muncher reset-2fa -user NAME
+
+The authenticator secrets are encrypted with the server's `secret.key`, which backups do
+not hold: keep a copy of it with your backups. Restored without it, people sign in with a
+recovery code and set two-factor sign-in up again.

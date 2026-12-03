@@ -134,3 +134,16 @@ type Activity struct {
 	Message  string
 	Data     string // JSON object
 }
+
+// TOTP is a user's two-factor sign-in setup. Secret and Pending are
+// encrypted with the server's key; Recovery is a JSON array of the SHA-256
+// hashes of unused recovery codes.
+type TOTP struct {
+	UserID    string
+	Secret    string
+	Pending   string
+	Enabled   bool
+	LastStep  int64
+	Recovery  string
+	UpdatedAt time.Time
+}

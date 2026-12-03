@@ -3,6 +3,7 @@ package hls
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -486,11 +487,11 @@ func TestTranscodeLimitUnderConcurrency(t *testing.T) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	started, busy := 0, 0
-	for range 12 {
+	for i := range 12 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := m.Start(Params{Input: in, Plan: plan, Src: source, Duration: 40})
+			_, err := m.Start(Params{UserID: fmt.Sprint("u", i), Input: in, Plan: plan, Src: source, Duration: 40})
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -507,7 +508,43 @@ func TestTranscodeLimitUnderConcurrency(t *testing.T) {
 	if started != 2 || busy != 10 {
 		t.Fatalf("started %d, refused %d; the limit is 2", started, busy)
 	}
-	if m.reserved != 0 {
-		t.Fatalf("%d slots still reserved", m.reserved)
+	if m.pendingStarts != 0 {
+		t.Fatalf("%d starts still counted", m.pendingStarts)
+	}
+}
+
+// One user cannot take every transcode slot, and a stream stopped for
+// idleness gives its slot back.
+func TestTranscodeSlotsPerUserAndIdle(t *testing.T) {
+	ffmpeg, ffprobe := tools(t)
+	in := clip(t, ffmpeg)
+	chrome, _ := decision.BuiltIn("chrome")
+	source := src(in, t, ffprobe)
+	plan := decision.Decide(source, chrome, decision.Request{AudioIndex: -1, ForceTranscode: true})
+	m := manager(t, ffmpeg)
+	m.MaxTranscodes = 3
+	start := func(user, dev string) (*Session, error) {
+		return m.Start(Params{UserID: user, DeviceID: dev, Input: in, Plan: plan, Src: source, Duration: 40})
+	}
+	for _, d := range []string{"a", "b"} {
+		if _, err := start("child", d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := start("child", "c"); err != ErrBusy {
+		t.Fatalf("a third stream for one user: %v, want busy", err)
+	}
+	other, err := start("admin", "x")
+	if err != nil {
+		t.Fatalf("another user is refused: %v", err)
+	}
+	// Idle: FFmpeg stops and the slot is free again, though the session stays.
+	other.mu.Lock()
+	done := other.run.done
+	other.killRun()
+	other.mu.Unlock()
+	<-done
+	if _, err := start("admin", "y"); err != nil {
+		t.Fatalf("slot of an idle-stopped stream not given back: %v", err)
 	}
 }

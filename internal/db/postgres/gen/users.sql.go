@@ -98,6 +98,15 @@ func (q *Queries) DeleteUserLibraries(ctx context.Context, userID uuid.UUID) err
 	return err
 }
 
+const deleteUserTOTP = `-- name: DeleteUserTOTP :exec
+DELETE FROM user_totp WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserTOTP(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUserTOTP, userID)
+	return err
+}
+
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language FROM users WHERE id = $1
 `
@@ -148,6 +157,25 @@ func (q *Queries) GetUserByUsernameNorm(ctx context.Context, usernameNorm string
 		&i.MaxAge,
 		&i.BlockUnrated,
 		&i.Language,
+	)
+	return i, err
+}
+
+const getUserTOTP = `-- name: GetUserTOTP :one
+SELECT user_id, secret, pending, enabled, last_step, recovery, updated_at FROM user_totp WHERE user_id = $1
+`
+
+func (q *Queries) GetUserTOTP(ctx context.Context, userID uuid.UUID) (UserTotp, error) {
+	row := q.db.QueryRow(ctx, getUserTOTP, userID)
+	var i UserTotp
+	err := row.Scan(
+		&i.UserID,
+		&i.Secret,
+		&i.Pending,
+		&i.Enabled,
+		&i.LastStep,
+		&i.Recovery,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -207,6 +235,30 @@ func (q *Queries) LibraryVisible(ctx context.Context, arg LibraryVisibleParams) 
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const listTOTPEnabledUsers = `-- name: ListTOTPEnabledUsers :many
+SELECT user_id FROM user_totp WHERE enabled
+`
+
+func (q *Queries) ListTOTPEnabledUsers(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listTOTPEnabledUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUserLanguages = `-- name: ListUserLanguages :many
@@ -339,6 +391,27 @@ func (q *Queries) SetUserLastLogin(ctx context.Context, arg SetUserLastLoginPara
 	return err
 }
 
+const setUserLastLoginIfCredential = `-- name: SetUserLastLoginIfCredential :execrows
+UPDATE users SET last_login_at = $1
+WHERE id = $2 AND password_hash = $3 AND NOT is_disabled
+`
+
+type SetUserLastLoginIfCredentialParams struct {
+	LastLoginAt  *int64
+	ID           uuid.UUID
+	PasswordHash string
+}
+
+// Stamps a sign-in only while the password hash it was checked against is
+// unchanged and the account enabled.
+func (q *Queries) SetUserLastLoginIfCredential(ctx context.Context, arg SetUserLastLoginIfCredentialParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUserLastLoginIfCredential, arg.LastLoginAt, arg.ID, arg.PasswordHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setUserPasswordHash = `-- name: SetUserPasswordHash :execrows
 UPDATE users SET password_hash = $1 WHERE id = $2
 `
@@ -399,6 +472,114 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, 
 		arg.AllLibraries,
 		arg.ID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateUserIf = `-- name: UpdateUserIf :execrows
+UPDATE users SET display_name = $1, role = $2, is_disabled = $3,
+                 max_content_rating = $4, max_age = $5,
+                 block_unrated = $6, all_libraries = $7
+WHERE id = $8 AND role = $9 AND is_disabled = $10
+`
+
+type UpdateUserIfParams struct {
+	DisplayName      string
+	Role             string
+	IsDisabled       bool
+	MaxContentRating *string
+	MaxAge           *int32
+	BlockUnrated     bool
+	AllLibraries     bool
+	ID               uuid.UUID
+	OldRole          string
+	OldIsDisabled    bool
+}
+
+// Like UpdateUser, but only while role and disabled flag still hold the
+// values the change was authorized against.
+func (q *Queries) UpdateUserIf(ctx context.Context, arg UpdateUserIfParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateUserIf,
+		arg.DisplayName,
+		arg.Role,
+		arg.IsDisabled,
+		arg.MaxContentRating,
+		arg.MaxAge,
+		arg.BlockUnrated,
+		arg.AllLibraries,
+		arg.ID,
+		arg.OldRole,
+		arg.OldIsDisabled,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const upsertUserTOTP = `-- name: UpsertUserTOTP :exec
+INSERT INTO user_totp (user_id, secret, pending, enabled, last_step, recovery, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (user_id) DO UPDATE SET secret = excluded.secret, pending = excluded.pending, enabled = excluded.enabled,
+  last_step = excluded.last_step, recovery = excluded.recovery, updated_at = excluded.updated_at
+`
+
+type UpsertUserTOTPParams struct {
+	UserID    uuid.UUID
+	Secret    string
+	Pending   string
+	Enabled   bool
+	LastStep  int64
+	Recovery  string
+	UpdatedAt int64
+}
+
+func (q *Queries) UpsertUserTOTP(ctx context.Context, arg UpsertUserTOTPParams) error {
+	_, err := q.db.Exec(ctx, upsertUserTOTP,
+		arg.UserID,
+		arg.Secret,
+		arg.Pending,
+		arg.Enabled,
+		arg.LastStep,
+		arg.Recovery,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const useUserTOTPRecovery = `-- name: UseUserTOTPRecovery :execrows
+UPDATE user_totp SET recovery = $1 WHERE user_id = $2 AND enabled AND recovery = $3
+`
+
+type UseUserTOTPRecoveryParams struct {
+	Recovery    string
+	UserID      uuid.UUID
+	OldRecovery string
+}
+
+// Swaps the recovery list only if nobody else used a code meanwhile.
+func (q *Queries) UseUserTOTPRecovery(ctx context.Context, arg UseUserTOTPRecoveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useUserTOTPRecovery, arg.Recovery, arg.UserID, arg.OldRecovery)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const useUserTOTPStep = `-- name: UseUserTOTPStep :execrows
+UPDATE user_totp SET last_step = $1 WHERE user_id = $2 AND enabled AND last_step < $1
+`
+
+type UseUserTOTPStepParams struct {
+	Step   int64
+	UserID uuid.UUID
+}
+
+// Records a code's time step; refuses a step already used (no replay).
+func (q *Queries) UseUserTOTPStep(ctx context.Context, arg UseUserTOTPStepParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useUserTOTPStep, arg.Step, arg.UserID)
 	if err != nil {
 		return 0, err
 	}

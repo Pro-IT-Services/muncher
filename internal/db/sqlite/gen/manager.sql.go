@@ -257,6 +257,113 @@ func (q *Queries) ListLibraryTopItems(ctx context.Context, libraryID string) ([]
 	return items, nil
 }
 
+const listMultiVersionItems = `-- name: ListMultiVersionItems :many
+SELECT v.item_id FROM media_versions v JOIN items i ON i.id = v.item_id
+WHERE i.kind IN ('movie', 'episode')
+  AND EXISTS (SELECT 1 FROM media_files f WHERE f.version_id = v.id AND f.missing_since IS NULL)
+GROUP BY v.item_id HAVING COUNT(*) > 1
+ORDER BY v.item_id
+`
+
+// Movies and episodes with more than one version on disk (duplicates).
+func (q *Queries) ListMultiVersionItems(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listMultiVersionItems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var item_id string
+		if err := rows.Scan(&item_id); err != nil {
+			return nil, err
+		}
+		items = append(items, item_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSharedExternalIDs = `-- name: ListSharedExternalIDs :many
+SELECT x.provider, x.external_id, x.item_id FROM item_external_ids x JOIN items i ON i.id = x.item_id
+WHERE i.kind IN ('movie', 'show') AND x.provider IN ('tmdb', 'imdb', 'tvdb', 'anilist')
+  AND EXISTS (SELECT 1 FROM item_external_ids y JOIN items j ON j.id = y.item_id
+              WHERE y.provider = x.provider AND y.external_id = x.external_id AND j.kind = i.kind AND j.id <> i.id)
+ORDER BY x.provider, x.external_id, x.item_id
+`
+
+type ListSharedExternalIDsRow struct {
+	Provider   string
+	ExternalID string
+	ItemID     string
+}
+
+// Movies and shows that share an id at a metadata provider with another
+// movie or show (the same title twice, in two libraries or two folders).
+func (q *Queries) ListSharedExternalIDs(ctx context.Context) ([]ListSharedExternalIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSharedExternalIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSharedExternalIDsRow{}
+	for rows.Next() {
+		var i ListSharedExternalIDsRow
+		if err := rows.Scan(&i.Provider, &i.ExternalID, &i.ItemID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSharedGroupKeys = `-- name: ListSharedGroupKeys :many
+SELECT i.group_key, i.id FROM items i
+WHERE i.kind IN ('movie', 'show') AND i.group_key <> ''
+  AND EXISTS (SELECT 1 FROM items j WHERE j.group_key = i.group_key AND j.kind = i.kind AND j.id <> i.id)
+ORDER BY i.group_key, i.id
+`
+
+type ListSharedGroupKeysRow struct {
+	GroupKey string
+	ID       string
+}
+
+// Movies and shows with the same name (and year) as one in another library.
+func (q *Queries) ListSharedGroupKeys(ctx context.Context) ([]ListSharedGroupKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSharedGroupKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSharedGroupKeysRow{}
+	for rows.Next() {
+		var i ListSharedGroupKeysRow
+		if err := rows.Scan(&i.GroupKey, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const repointFilePath = `-- name: RepointFilePath :exec
 UPDATE media_files SET path = ?1 WHERE path = ?2
 `

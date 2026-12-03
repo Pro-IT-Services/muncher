@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"muncher/internal/fsroot"
 	"os"
 	"path/filepath"
 	"sort"
@@ -106,6 +107,20 @@ func (d *Detector) load(ctx context.Context, it *domain.Item, order int) (*title
 		return nil, err
 	}
 	f := files[0]
+	// FFmpeg reads the file's real path, checked to lie inside its library:
+	// a symlinked file must not lead the analysis outside it.
+	lib, err := d.Store.Libraries().Get(ctx, f.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	fh, real, err := fsroot.OpenIn(lib.Paths, f.Path)
+	if err != nil {
+		return nil, nil
+	}
+	fh.Close()
+	fc := *f
+	fc.Path = real
+	f = &fc
 	t := &title{item: it, version: v, file: f, manual: map[string]bool{}, found: map[string]*domain.Marker{},
 		sig: fmt.Sprintf("%s:%s:%d:%d", algorithm, f.ID, f.Size, f.Mtime.UnixMilli())}
 	t.ep = &Episode{Key: v.ID, Order: order}

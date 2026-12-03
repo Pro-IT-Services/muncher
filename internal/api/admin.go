@@ -227,6 +227,8 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	ping := time.NewTicker(ssePing)
 	defer ping.Stop()
+	// Which libraries this user may see, refreshed on each keep-alive.
+	visible := map[string]bool{}
 	for {
 		select {
 		case <-r.Context().Done():
@@ -234,10 +236,18 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		case <-s.Closing:
 			return
 		case <-ping.C:
-			if _, err := s.Auth.Authenticate(r.Context(), raw); err != nil {
+			np, err := s.Auth.Authenticate(r.Context(), raw)
+			if err != nil {
 				_ = send("signed_out", map[string]any{})
 				return
 			}
+			if np.User.Role.IsAdmin() != admin {
+				// The role changed: end the stream; the app reconnects and gets
+				// what its new role may see.
+				_ = send("resync", map[string]any{})
+				return
+			}
+			clear(visible)
 			if _, err := w.Write([]byte(": ping\n\n")); err != nil || rc.Flush() != nil {
 				return
 			}
@@ -248,7 +258,20 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 			if sub.TakeDropped() && !send("resync", map[string]any{}) {
 				return
 			}
-			if e.VisibleTo(p.User.ID, admin) && !send(e.Type, e.Data) {
+			if !e.VisibleTo(p.User.ID, admin) {
+				continue
+			}
+			if e.LibraryID != "" && !admin {
+				v, ok := visible[e.LibraryID]
+				if !ok {
+					v, _ = s.Store.Users().LibraryVisible(r.Context(), p.User.ID, e.LibraryID)
+					visible[e.LibraryID] = v
+				}
+				if !v {
+					continue
+				}
+			}
+			if !send(e.Type, e.Data) {
 				return
 			}
 		}

@@ -32,6 +32,7 @@ Commands:
   backup    Write a backup of the database
   restore   Load a backup into an empty database (stop the server first)
   service   Start Muncher with the computer: install, uninstall, start, stop, status
+  reset-2fa Turn off two-factor sign-in for an account (a lost phone; stop the server first)
   health    Exit 0 when the server on this computer answers (for container health checks)
   version   Print the version
 
@@ -57,6 +58,8 @@ func main() {
 		os.Exit(restoreCmd(args))
 	case "service":
 		os.Exit(serviceCmd(args))
+	case "reset-2fa":
+		os.Exit(reset2FACmd(args))
 	case "health":
 		os.Exit(healthCmd(args))
 	case "version":
@@ -141,6 +144,30 @@ func backupCmd(args []string) int {
 	}
 	fmt.Printf("Backup written to %s (%s, schema %d, %d tables, %d rows)\n",
 		path, m.SourceDriver, m.SchemaVersion, len(m.Tables), rows)
+	return 0
+}
+
+func reset2FACmd(args []string) int {
+	fs, dataDirFlag := newFlags("reset-2fa")
+	user := fs.String("user", "", "the account's user name (required)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *user == "" {
+		fmt.Fprintln(os.Stderr, "reset-2fa: -user is required")
+		fs.Usage()
+		return 2
+	}
+	dataDir, err := config.ResolveDataDir(*dataDirFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := app.ResetTwoFactorCommand(context.Background(), dataDir, *user); err != nil {
+		fmt.Fprintln(os.Stderr, "reset-2fa failed:", err)
+		return 1
+	}
+	fmt.Printf("Two-factor sign-in is off for %s; they can sign in with their password and set it up again.\n", *user)
 	return 0
 }
 

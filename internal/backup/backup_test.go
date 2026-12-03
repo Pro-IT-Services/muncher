@@ -211,10 +211,10 @@ func TestWriteManifest(t *testing.T) {
 		"item_external_ids": 2, "item_people": 2, "item_tags": 2, "collection_items": 1, "images": 2,
 		"markers": 1, "play_history": 1, "user_libraries": 1, "notifications": 1, "playlists": 0, "playlist_entries": 0, "photo_info": 0, "item_translations": 0, "tag_translations": 0,
 		"operation_batches": 0, "file_operations": 0,
-		"fulfil_targets": 0, "requests": 0, "request_seasons": 0, "request_fulfilments": 0, "user_request_rules": 0,
+		"fulfil_targets": 0, "requests": 0, "request_seasons": 0, "request_fulfilments": 0, "user_request_rules": 0, "user_totp": 0,
 		"issues": 0, "issue_comments": 0, "item_ratings": 0,
 		"user_item_feedback": 0,
-		"segment_analysis": 0}
+		"segment_analysis":   0}
 	if !reflect.DeepEqual(counts, want) {
 		t.Fatalf("row counts %v, want %v", counts, want)
 	}

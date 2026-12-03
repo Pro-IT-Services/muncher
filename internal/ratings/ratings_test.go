@@ -9,6 +9,8 @@ func TestAge(t *testing.T) {
 		"U": 0, "12A": 12, "15": 15, "18": 18, "R18": 18,
 		"FSK 0": 0, "FSK 12": 12, "DE:16": 16, "DE/18": 18, "-12": 12, "16+": 16, "SK 7": 7,
 		"MA15+": 15, "M": 15, "Tous publics": 0, "K-16": 16, " 12 ": 12,
+		// The same label, different countries; without one, the strictest.
+		"MX:C": 18, "AR:C": 18, "CA:C": 0, "C": 18, "MX:A": 0, "MX:B15": 15, "CA:R": 18,
 	}
 	for in, want := range cases {
 		got, ok := Age(in)

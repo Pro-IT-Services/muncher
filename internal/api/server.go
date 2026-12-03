@@ -16,6 +16,7 @@ import (
 	"muncher/internal/domain"
 	"muncher/internal/downloads"
 	"muncher/internal/events"
+	"muncher/internal/forwarded"
 	"muncher/internal/images"
 	"muncher/internal/jobs"
 	"muncher/internal/lang"
@@ -122,6 +123,7 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/home", s.authed(s.home)},
 		{"GET", "/api/v1/recommendations", s.authed(s.feature(recommendationsOn, s.recommendations))},
 		{"GET", "/api/v1/items/{id}/similar", s.authed(s.itemScoped(s.feature(recommendationsOn, s.similarItems)))},
+		{"GET", "/api/v1/items/{id}/watch-order", s.authed(s.itemScoped(s.watchOrder))},
 		{"POST", "/api/v1/items/{id}/not-interested", s.authed(s.itemScoped(s.feature(recommendationsOn, s.setNotInterested)))},
 		{"GET", "/api/v1/items/{id}", s.authed(s.itemScoped(s.itemDetail))},
 		{"GET", "/api/v1/items/{id}/children", s.authed(s.itemScoped(s.itemChildren))},
@@ -145,6 +147,7 @@ func (s *server) routes() []route {
 		{"DELETE", "/api/v1/admin/users/{id}", s.admin(s.deleteUser)},
 		{"GET", "/api/v1/admin/users/{id}/devices", s.admin(s.userDevices)},
 		{"DELETE", "/api/v1/admin/users/{id}/devices/{device}", s.admin(s.deleteUserDevice)},
+		{"DELETE", "/api/v1/admin/users/{id}/2fa", s.admin(s.resetTwoFactor)},
 		{"GET", "/api/v1/admin/stats", s.admin(s.stats)},
 		{"GET", "/api/v1/admin/libraries/{id}/manager", s.admin(s.getManagerSettings)},
 		{"PUT", "/api/v1/admin/libraries/{id}/manager", s.admin(s.putManagerSettings)},
@@ -152,6 +155,8 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/admin/libraries/{id}/manager/export", s.admin(s.planExport)},
 		{"GET", "/api/v1/admin/libraries/{id}/manager/batches", s.admin(s.listBatches)},
 		{"GET", "/api/v1/admin/libraries/{id}/reports", s.admin(s.libraryReports)},
+		{"GET", "/api/v1/admin/duplicates", s.admin(s.duplicates)},
+		{"GET", "/api/v1/admin/items/{id}/copies", s.admin(s.itemCopies)},
 		{"GET", "/api/v1/admin/manager/batches/{id}", s.admin(s.getBatch)},
 		{"POST", "/api/v1/admin/manager/batches/{id}/apply", s.admin(s.runBatch(false))},
 		{"POST", "/api/v1/admin/manager/batches/{id}/undo", s.admin(s.runBatch(true))},
@@ -163,6 +168,11 @@ func (s *server) routes() []route {
 		{"PUT", "/api/v1/admin/settings/subtitles", s.admin(s.putSubtitleSettings)},
 		{"PATCH", "/api/v1/me", s.authed(s.updateMe)},
 		{"POST", "/api/v1/me/password", s.authed(s.changePassword)},
+		{"GET", "/api/v1/me/2fa", s.authed(s.myTwoFactor)},
+		{"POST", "/api/v1/me/2fa/setup", s.authed(s.setupTwoFactor)},
+		{"POST", "/api/v1/me/2fa/enable", s.authed(s.enableTwoFactor)},
+		{"POST", "/api/v1/me/2fa/disable", s.authed(s.disableTwoFactor)},
+		{"POST", "/api/v1/me/2fa/recovery", s.authed(s.newRecoveryCodes)},
 		{"GET", "/api/v1/me/prefs", s.authed(s.getPrefs)},
 		{"PUT", "/api/v1/me/prefs", s.authed(s.putPrefs)},
 		{"GET", "/api/v1/me/history", s.authed(s.myHistory)},
@@ -358,6 +368,10 @@ func (s *server) admin(h http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusForbidden, "forbidden", "administrators only")
 			return
 		}
+		if s.needsTwoFactor(r, principal(r).User) {
+			twoFactorRequired(w)
+			return
+		}
 		h(w, r)
 	})
 }
@@ -368,20 +382,24 @@ func (s *server) owner(h http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusForbidden, "forbidden", "the owner only")
 			return
 		}
+		if s.needsTwoFactor(r, principal(r).User) {
+			twoFactorRequired(w)
+			return
+		}
 		h(w, r)
 	})
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, raw string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: SessionCookie, Value: raw, Path: "/", HttpOnly: true, Secure: r.TLS != nil,
+		Name: SessionCookie, Value: raw, Path: "/", HttpOnly: true, Secure: forwarded.HTTPS(r),
 		SameSite: http.SameSiteStrictMode, MaxAge: int(auth.SessionLifetime / time.Second),
 	})
 }
 
 func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
-		Name: SessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: r.TLS != nil,
+		Name: SessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: forwarded.HTTPS(r),
 		SameSite: http.SameSiteStrictMode, MaxAge: -1,
 	})
 }
@@ -464,11 +482,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		Password  string          `json:"password"`
 		Device    auth.DeviceInfo `json:"device"`
 		UseCookie bool            `json:"useCookie"`
+		// Code is the second factor (authenticator or recovery code).
+		Code string `json:"code"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	raw, p, err := s.Auth.Login(r.Context(), req.Username, req.Password, req.Device, clientIP(r))
+	raw, p, err := s.Auth.Login(r.Context(), req.Username, req.Password, req.Code, req.Device, clientIP(r))
 	var rl *auth.RateLimitedError
 	switch {
 	case err == nil:
@@ -481,6 +501,19 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, auth.ErrAccountDisabled):
 		writeError(w, http.StatusForbidden, "account_disabled", err.Error())
+		return
+	case errors.Is(err, auth.ErrTOTPRequired):
+		writeError(w, http.StatusUnauthorized, "totp_required", err.Error())
+		return
+	case errors.Is(err, auth.ErrTOTPInvalid):
+		writeError(w, http.StatusUnauthorized, "totp_invalid", err.Error())
+		return
+	case errors.Is(err, auth.ErrTOTPUnreadable):
+		writeError(w, http.StatusUnauthorized, "totp_unreadable", err.Error())
+		return
+	case errors.Is(err, auth.ErrBusy):
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusServiceUnavailable, "busy", err.Error())
 		return
 	default:
 		s.internalError(w, "login failed", err)

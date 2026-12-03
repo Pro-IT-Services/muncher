@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"context"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -63,10 +64,34 @@ func (r *Refresher) bookFiles(ctx context.Context, it *domain.Item) ([]*domain.M
 	return out, nil
 }
 
+// readSidecar reads a small regular file next to a book. It refuses links
+// (a sidecar must not lead outside the library), FIFOs, devices and files
+// over limit, and never buffers more than limit+1 bytes.
+func readSidecar(p string, limit int64) ([]byte, bool) {
+	lst, err := os.Lstat(p)
+	if err != nil || !lst.Mode().IsRegular() || lst.Size() > limit {
+		return nil, false
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !os.SameFile(lst, st) || !st.Mode().IsRegular() || st.Size() > limit {
+		return nil, false
+	}
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(b)) > limit {
+		return nil, false
+	}
+	return b, true
+}
+
 // readText reads a small text file next to a book ("" when there is none).
 func readText(dir, name string) string {
-	b, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil || len(b) > 256<<10 {
+	b, ok := readSidecar(filepath.Join(dir, name), 256<<10)
+	if !ok {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
@@ -75,7 +100,7 @@ func readText(dir, name string) string {
 // sidecar reads what book managers keep in the book's own folder.
 func sidecar(dir string) books.Meta {
 	var m books.Meta
-	if b, err := os.ReadFile(filepath.Join(dir, "metadata.opf")); err == nil && len(b) < 4<<20 {
+	if b, ok := readSidecar(filepath.Join(dir, "metadata.opf"), 4<<20); ok {
 		if e, err := books.ParseOPF(b, ""); err == nil {
 			m = e.Meta
 		}
@@ -164,19 +189,28 @@ func (r *Refresher) refreshBook(ctx context.Context, it *domain.Item, opt Option
 	var local, embedded []ImageMeta
 	if len(files) > 0 {
 		f := files[0]
-		dir := filepath.Dir(f.Path)
+		// Local files are read only from the book's real place, checked to
+		// lie inside its library: a symlinked book or folder must not make the
+		// overview or cover come from elsewhere.
+		real, rerr := library.ResolveFile(ctx, r.Store, f)
+		dir := filepath.Dir(real)
 		if it.Kind == domain.ItemAudiobook && !strings.EqualFold(filepath.Ext(f.Path), ".m4b") {
 			// The book's folder is above any "CD1" folder.
-			if d := books.BookDir(filepath.ToSlash(f.Path)); d != "" {
+			if d := books.BookDir(filepath.ToSlash(real)); d != "" {
 				dir = filepath.FromSlash(d)
 			}
 		}
-		own := ownFolder(it, f.Path)
+		own := rerr == nil && ownFolder(it, f.Path)
+		if own {
+			if lib, err := r.Store.Libraries().Get(ctx, it.LibraryID); err != nil || rootOf(resolvedRoots(lib.Paths), dir) == "" {
+				own = false
+			}
+		}
 		if own {
 			m = sidecar(dir)
 		}
-		if format := books.Format(f.Path); format != "" {
-			fm, info := library.ReadDoc(f.Path, format)
+		if format := books.Format(f.Path); format != "" && rerr == nil {
+			fm, info := library.ReadDoc(real, format)
 			m = mergeMeta(m, fm)
 			if info.Error == "" && (format == "epub" || format == "cbz") {
 				embedded = []ImageMeta{{Kind: domain.ImagePoster, URL: BookCoverURL(f.ID), Provider: domain.ProviderEmbedded}}
@@ -194,6 +228,9 @@ func (r *Refresher) refreshBook(ctx context.Context, it *domain.Item, opt Option
 		// Pictures in the folder: the folder's own when the book has it to
 		// itself, else ones named after the file ("Dune.jpg").
 		stem := strings.TrimSuffix(filepath.Base(f.Path), filepath.Ext(f.Path))
+		if rerr != nil {
+			dir = "" // no local pictures for a file that cannot be checked
+		}
 		l := dirListing(dir)
 		if p := findImage(dir, l, stem, stem+"-cover", stem+".cover"); p != "" {
 			local = []ImageMeta{{Kind: domain.ImagePoster, Path: p}}
@@ -296,4 +333,15 @@ func (r *Refresher) refreshBook(ctx context.Context, it *domain.Item, opt Option
 		}
 		return saveMusicImages(ctx, md, it.ID, local, embedded, nil, true)
 	})
+}
+
+// resolvedRoots returns library folders with symlinks resolved.
+func resolvedRoots(roots []string) []string {
+	out := make([]string, 0, len(roots))
+	for _, r := range roots {
+		if rr, err := filepath.EvalSymlinks(r); err == nil {
+			out = append(out, rr)
+		}
+	}
+	return out
 }

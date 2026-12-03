@@ -26,6 +26,10 @@ concurrency:
 jobs:
   release:
     runs-on: [self-hosted, Linux, X64]
+    # The job that holds the provider keys runs in the "release" environment:
+    # give it required reviewers and limit it to v* tags in the repository's
+    # settings (Settings → Environments), and keep the keys as its secrets.
+    environment: release
     container: ubuntu:24.04
     services:
       postgres:
@@ -56,6 +60,12 @@ jobs:
         with:
           fetch-depth: 0 # the version comes from git describe
           persist-credentials: false
+      # Only a commit already on main is released: a tag pushed on another
+      # branch's commit does not publish anything.
+      - name: Tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod

@@ -33,10 +33,30 @@ export function match(pattern: string, path: string): Record<string, string> | n
   if (p.length !== s.length) return null;
   const out: Record<string, string> = {};
   for (let i = 0; i < p.length; i++) {
-    if (p[i].startsWith(":")) out[p[i].slice(1)] = decodeURIComponent(s[i]);
-    else if (p[i] !== s[i]) return null;
+    if (p[i].startsWith(":")) {
+      const v = safeParam(s[i]);
+      if (v === null) return null;
+      out[p[i].slice(1)] = v;
+    } else if (p[i] !== s[i]) return null;
   }
   return out;
+}
+
+/**
+ * safeParam decodes one path segment, refusing values that would change the
+ * shape of an API path they are put into: a slash, a query or fragment mark,
+ * a backslash, or a dot segment. Pages put route values into API paths, so a
+ * crafted link must not be able to aim a request at another endpoint.
+ */
+function safeParam(seg: string): string | null {
+  let v: string;
+  try {
+    v = decodeURIComponent(seg);
+  } catch {
+    return null;
+  }
+  if (v === "" || v === "." || v === ".." || /[/\\?#]/.test(v)) return null;
+  return v;
 }
 
 export function Link({ to, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) {

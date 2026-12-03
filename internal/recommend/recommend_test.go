@@ -440,12 +440,13 @@ func TestPeopleWithTheSameTasteShare(t *testing.T) {
 			played(u, "action-03", now.Add(-6*day), 1),
 		}
 	}
-	// Two friends of action films also loved one documentary; a third
+	// Three friends of action films also loved one documentary; another
 	// person with other tastes watched other things.
 	friend1 := append(common("f1"), played("f1", "doc-07", now.Add(-day), 2))
 	friend2 := append(common("f2"), played("f2", "doc-07", now.Add(-2*day), 1))
+	friend3 := append(common("f3"), played("f3", "doc-07", now.Add(-2*day), 1))
 	other := []domain.WatchRow{played("o", "romance-00", now.Add(-day), 1), played("o", "doc-03", now.Add(-day), 1)}
-	w := newWorld(l, common("me"), friend1, friend2, other)
+	w := newWorld(l, common("me"), friend1, friend2, friend3, other)
 	fy := rowOf(w.ranker("me").home(), RowForYou)
 	k := slices.Index(ids(fy.Picks), "doc-07")
 	if k < 0 || k >= 10 {
@@ -458,7 +459,7 @@ func TestPeopleWithTheSameTasteShare(t *testing.T) {
 		t.Errorf("doc-03 (another taste) ranks above doc-07")
 	}
 	// Titles liked by the same people are related.
-	co := w.soc.coWatched(w.ix.pos["action-01"], w.ix.n())
+	co := w.soc.coWatched("me", w.ix.pos["action-01"], w.ix.n())
 	if co[w.ix.pos["doc-07"]] <= 0 || co[w.ix.pos["doc-03"]] != 0 {
 		t.Errorf("co-watching of action-01: doc-07 %.2f, doc-03 %.2f", co[w.ix.pos["doc-07"]], co[w.ix.pos["doc-03"]])
 	}
@@ -579,5 +580,30 @@ func TestReasonsAreTrue(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Errorf("not scored: %v", want)
+	}
+}
+
+// One other account's watching must not show through: with fewer than
+// minCrowd others behind it, a title gets no social lift and no "viewers"
+// reason.
+func TestOneOtherViewerStaysPrivate(t *testing.T) {
+	l := newLib()
+	common := func(u string) []domain.WatchRow {
+		return []domain.WatchRow{
+			played(u, "action-00", now.Add(-3*day), 1),
+			played(u, "action-01", now.Add(-4*day), 1),
+		}
+	}
+	friend := append(common("f1"), played("f1", "doc-07", now.Add(-day), 2))
+	w := newWorld(l, common("me"), friend)
+	if fy := rowOf(w.ranker("me").home(), RowForYou); fy != nil {
+		for _, p := range fy.Picks {
+			if p.Reason.Kind == ReasonViewers {
+				t.Errorf("%s explained by one other viewer", p.ItemID)
+			}
+		}
+	}
+	if co := w.soc.coWatched("me", w.ix.pos["action-01"], w.ix.n()); co[w.ix.pos["doc-07"]] != 0 {
+		t.Errorf("co-watching from one other viewer: %.2f", co[w.ix.pos["doc-07"]])
 	}
 }

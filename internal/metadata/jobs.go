@@ -166,7 +166,7 @@ func (r *Refresher) RefreshLibrary(ctx context.Context, p LibraryPayload, progre
 	}
 	r.translateGenres(ctx)
 	if r.Bus != nil {
-		r.Bus.Publish(events.Event{Type: "library.updated", Data: map[string]any{"libraryId": p.LibraryID}})
+		r.Bus.Publish(events.Event{Type: "library.updated", Data: map[string]any{"libraryId": p.LibraryID}, LibraryID: p.LibraryID})
 	}
 	if p.NotifySince != nil && r.Announce != nil {
 		r.Announce(ctx, p.LibraryID, *p.NotifySince)

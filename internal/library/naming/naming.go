@@ -47,7 +47,28 @@ var ignoredDirs = map[string]bool{
 	".trash": true, ".trashes": true, "lost+found": true, ".deletedbytmm": true, ".actors": true,
 	"extras": true, "featurettes": true, "behind the scenes": true, "deleted scenes": true,
 	"interviews": true, "scenes": true, "shorts": true, "trailers": true, "other": true, "samples": true,
-	"sample": true, "bonus": true,
+	"sample": true, "bonus": true, "clips": true, "trailer": true, "teasers": true, "featurette": true,
+	"extra": true, "backdrops": true, "theme-music": true,
+}
+
+// Extras named the Plex, Jellyfin and Kodi way, next to the main file or as
+// the whole name: "Movie-trailer.mkv", "tvshow-trailer.mp4", "trailer.mp4",
+// "Movie.teaser2.mkv", "Movie-behindthescenes.mkv", "theme.mp4". Words that
+// could end a real title or a scene-style episode name ("The Big Short",
+// "Show.S01E05.The.Other") count only after "-" or "_"; "trailer" and the
+// like also after "." or a space.
+var (
+	extraClearRE = regexp.MustCompile(`(?i)[-._ ](trailer|teaser|featurette|behindthescenes|deletedscene|themevideo)[-._ ]?\(?\d{0,2}\)?$`)
+	extraPlexRE  = regexp.MustCompile(`(?i)[-_](deleted|interview|scene|clip|short|other|extra|theme)[-_ ]?\(?\d{0,2}\)?$`)
+	extraWholeRE = regexp.MustCompile(`(?i)^(trailer|teaser|theme|backdrop|featurette)[-._ ]?\(?\d{0,2}\)?$`)
+)
+
+// IsExtra reports whether a video file is an extra (a trailer, teaser,
+// featurette, deleted scene, theme video …) rather than a film or episode.
+func IsExtra(name string) bool {
+	stem := strings.TrimSuffix(name, path.Ext(name))
+	stem = strings.TrimSpace(bracketTagRE.ReplaceAllString(stem, " ")) // "[1080p]" after the word
+	return extraClearRE.MatchString(stem) || extraPlexRE.MatchString(stem) || extraWholeRE.MatchString(stem)
 }
 
 // SystemDir reports whether a folder is a system, NAS or trash folder (as
@@ -334,6 +355,13 @@ func dropVersion(rest string) string {
 func yearLike(n string) bool {
 	y, _ := strconv.Atoi(n)
 	return len(n) == 4 && y >= 1900 && y <= time.Now().Year()+2
+}
+
+// IsSeasonDir reports whether a folder name is a season's ("Season 1",
+// "S01", "Specials").
+func IsSeasonDir(name string) bool {
+	_, ok := seasonFromDir(name)
+	return ok
 }
 
 // seasonFromDir returns the season a folder name stands for.

@@ -97,7 +97,37 @@ func (s *server) libraryJSON(r *http.Request, l *domain.Library, admin bool) (li
 	out.Counts.Movies, out.Counts.Shows, out.Counts.Episodes = c.Movies, c.Shows, c.Episodes
 	out.Counts.Artists, out.Counts.Albums, out.Counts.Tracks = c.Artists, c.Albums, c.Tracks
 	out.Counts.Photos, out.Counts.HomeVideos = c.Photos, c.HomeVideos
-	out.Counts.Files, out.Counts.MissingFiles = c.Files, c.MissingFiles
+	if admin {
+		out.Counts.Files, out.Counts.MissingFiles = c.Files, c.MissingFiles
+		return out, nil
+	}
+	// An age limit hides titles: count only what this viewer can see, so the
+	// totals do not tell how much is hidden.
+	if u := principal(r).User; u.MaxAge != nil {
+		hidden := false
+		for _, k := range []struct {
+			kind domain.ItemKind
+			n    *int64
+		}{{domain.ItemMovie, &out.Counts.Movies}, {domain.ItemShow, &out.Counts.Shows},
+			{domain.ItemArtist, &out.Counts.Artists}} {
+			if *k.n == 0 {
+				continue
+			}
+			v, err := s.Store.Items().CountTopOfKind(r.Context(), u.ID, l.ID, k.kind, "")
+			if err != nil {
+				return out, err
+			}
+			if v != *k.n {
+				hidden = true
+				*k.n = v
+			}
+		}
+		if hidden {
+			// Episodes, albums and tracks of hidden titles are not counted
+			// per viewer; leave them out rather than give the whole numbers.
+			out.Counts.Episodes, out.Counts.Albums, out.Counts.Tracks = 0, 0, 0
+		}
+	}
 	return out, nil
 }
 
@@ -696,20 +726,39 @@ var mimeTypes = map[string]string{
 
 // safeFile resolves a catalogue file and checks it still lies inside one of
 // its library's folders (symlinks resolved), so a stale or tampered row can
-// never serve an arbitrary path.
+// never serve an arbitrary path. Handlers that send the bytes themselves use
+// openSafe instead, which keeps the checked handle.
 func (s *server) safeFile(r *http.Request, id string) (string, *domain.MediaFile, error) {
+	fh, real, f, err := s.openSafe(r, id)
+	if err != nil {
+		return "", nil, err
+	}
+	fh.Close()
+	return real, f, nil
+}
+
+// openSafe opens a catalogue file through an os.Root of its library folder:
+// a folder swapped for a symlink after the check cannot lead the open
+// outside the library. The caller closes the file.
+func (s *server) openSafe(r *http.Request, id string) (*os.File, string, *domain.MediaFile, error) {
 	f, err := s.Store.Media().GetFile(r.Context(), id)
 	if err != nil {
-		return "", nil, err
+		return nil, "", nil, err
 	}
-	if f.MissingSince != nil {
-		return "", nil, db.ErrNotFound
-	}
-	real, err := s.resolveInLibrary(r, f.LibraryID, f.Path)
+	fh, real, err := library.OpenFile(r.Context(), s.Store, f)
 	if err != nil {
-		return "", nil, err
+		return nil, "", nil, err
 	}
-	return real, f, nil
+	return fh, real, f, nil
+}
+
+// libraryRoots returns a library's folders (nil if it cannot be read).
+func (s *server) libraryRoots(r *http.Request, libraryID string) []string {
+	lib, err := s.Store.Libraries().Get(r.Context(), libraryID)
+	if err != nil {
+		return nil
+	}
+	return lib.Paths
 }
 
 // resolveInLibrary resolves symlinks in p and checks that the real path lies
@@ -719,25 +768,17 @@ func (s *server) resolveInLibrary(r *http.Request, libraryID, p string) (string,
 	if err != nil {
 		return "", err
 	}
-	real, err := filepath.EvalSymlinks(p)
+	fh, real, err := library.OpenIn(lib.Paths, p)
 	if err != nil {
-		return "", db.ErrNotFound
+		return "", err
 	}
-	for _, root := range lib.Paths {
-		rr, err := filepath.EvalSymlinks(root)
-		if err != nil {
-			continue
-		}
-		if real == rr || strings.HasPrefix(real, strings.TrimSuffix(rr, string(filepath.Separator))+string(filepath.Separator)) {
-			return real, nil
-		}
-	}
-	return "", errors.New("path outside its library folders")
+	fh.Close()
+	return real, nil
 }
 
 // streamFile sends a media file with HTTP range support (direct play).
 func (s *server) streamFile(w http.ResponseWriter, r *http.Request) {
-	path, f, err := s.safeFile(r, r.PathValue("id"))
+	fh, _, f, err := s.openSafe(r, r.PathValue("id"))
 	if errors.Is(err, db.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "file not available")
 		return
@@ -745,11 +786,6 @@ func (s *server) streamFile(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.Log.Warn("refused to stream file", "file", r.PathValue("id"), "err", err)
 		writeError(w, http.StatusForbidden, "forbidden", "file not allowed")
-		return
-	}
-	fh, err := os.Open(path)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "file not available")
 		return
 	}
 	defer fh.Close()

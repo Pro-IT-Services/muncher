@@ -460,7 +460,7 @@ func (r *ranker) related(x int32) (sim, co []float32) {
 	n := r.ix.n()
 	sim = make([]float32, n)
 	r.ix.similarTo(x, sim)
-	return sim, r.soc.coWatched(x, n)
+	return sim, r.soc.coWatched(r.user, x, n)
 }
 
 func (r *ranker) becauseOf(seed int32, shown map[int32]bool) Row {

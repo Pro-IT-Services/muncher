@@ -31,6 +31,7 @@ func setUp(t *testing.T) (*client, string, func()) {
 	c.do("POST", "/api/v1/auth/login", map[string]any{
 		"username": "owner", "password": "a good long phrase", "useCookie": true,
 	}, 200)
+	c.enable2FA("a good long phrase")
 	return c, dataDir, stop
 }
 
@@ -214,7 +215,14 @@ func TestBackupAndRestoreCommands(t *testing.T) {
 	if c2.do("GET", "/api/v1/system/info", nil, 200)["mode"] != "normal" {
 		t.Fatal("restored server is not in normal mode")
 	}
-	c2.do("POST", "/api/v1/auth/login", map[string]any{"username": "owner", "password": "a good long phrase"}, 200)
+	c2.do("POST", "/api/v1/auth/login", map[string]any{"username": "owner", "password": "a good long phrase"}, 401)
+	// The restored server has its own secret.key: the authenticator secret
+	// cannot be read there, but a recovery code still signs in.
+	c2.do("POST", "/api/v1/auth/login", map[string]any{"username": "owner", "password": "a good long phrase", "code": "123456"}, 401)
+	c2.do("POST", "/api/v1/auth/login", map[string]any{"username": "owner", "password": "a good long phrase", "code": c.recoveryCode()}, 200)
+	if err := ResetTwoFactorCommand(context.Background(), newDir, "owner"); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, _, err := BackupCommand(context.Background(), t.TempDir(), ""); err == nil {
 		t.Fatal("backup of an unconfigured data directory accepted")

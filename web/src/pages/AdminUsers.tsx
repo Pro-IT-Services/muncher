@@ -20,6 +20,7 @@ type AdminUser = {
   blockUnrated: boolean;
   lastLoginAt?: string;
   devices: number;
+  twoFactor?: boolean; // two-factor sign-in is on
 };
 type AgeLimit = { age: number; label: string };
 
@@ -72,6 +73,7 @@ export function PeoplePanel({ libraries, me }: { libraries: Library[]; me: { id:
                 {" · "}
                 {u.lastLoginAt ? t("last signed in {when}", { when: relative(u.lastLoginAt) }) : t("never signed in")}
                 {u.devices > 0 ? ` · ${count(u.devices, "device")}` : ""}
+                {u.twoFactor ? ` · ${t("Two-factor sign-in")}` : ""}
               </div>
             </div>
             <button className="small" onClick={() => setEditing(u)}>
@@ -169,6 +171,17 @@ function UserDialog(props: {
     try {
       await api.del(`/api/v1/admin/users/${u.id}`);
       props.onSaved();
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+
+  const [twoFactor, setTwoFactor] = useState(!!u?.twoFactor);
+  async function resetTwoFactor() {
+    if (!u || !(await ask(t("Turn off {name}'s two-factor sign-in? They sign in with just their password until they set it up again.", { name: u.username })))) return;
+    try {
+      await api.del(`/api/v1/admin/users/${u.id}/2fa`);
+      setTwoFactor(false);
     } catch (err) {
       setError(message(err));
     }
@@ -294,6 +307,15 @@ function UserDialog(props: {
               ))}
             </ul>
           </>
+        )}
+
+        {u && !self && twoFactor && (
+          <p>
+            {t("Two-factor sign-in is on.")}{" "}
+            <button type="button" className="small" onClick={() => void resetTwoFactor()}>
+              {t("Turn off")}
+            </button>
+          </p>
         )}
 
         <Alert>{error}</Alert>

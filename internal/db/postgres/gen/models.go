@@ -579,3 +579,13 @@ type UserRequestRule struct {
 	ShowDays    *int32
 	UpdatedAt   int64
 }
+
+type UserTotp struct {
+	UserID    uuid.UUID
+	Secret    string
+	Pending   string
+	Enabled   bool
+	LastStep  int64
+	Recovery  string
+	UpdatedAt int64
+}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"muncher/internal/forwarded"
 	"muncher/internal/metadata"
 )
 
@@ -69,8 +70,10 @@ func isJSON(r *http.Request) bool {
 	return ct == "application/json" || strings.HasPrefix(ct, "application/json;")
 }
 
-// clientIP returns the caller's address. Forwarded headers are not trusted
-// until trusted proxies are configured (a later phase).
+// clientIP returns the caller's address. Behind a trusted reverse proxy
+// (MUNCHER_TRUSTED_PROXIES) the forwarded package has already put the
+// visitor's address in RemoteAddr; X-Forwarded-For from anyone else is
+// never read.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -160,9 +163,5 @@ func Common(log *slog.Logger, next http.Handler) http.Handler {
 var providerImages = metadata.ImageOrigin()
 
 func sameOrigin(origin string, r *http.Request) bool {
-	scheme := "http://"
-	if r.TLS != nil {
-		scheme = "https://"
-	}
-	return strings.EqualFold(origin, scheme+r.Host)
+	return strings.EqualFold(origin, forwarded.Scheme(r)+"://"+r.Host)
 }

@@ -144,6 +144,10 @@ var BackupTables = []Table{
 	{Name: "user_libraries", OrderBy: "user_id,library_id", Columns: []Column{
 		{"user_id", ColID}, {"library_id", ColID},
 	}},
+	{Name: "user_totp", OrderBy: "user_id", Columns: []Column{
+		{"user_id", ColID}, {"secret", ColText}, {"pending", ColText}, {"enabled", ColBool},
+		{"last_step", ColInt}, {"recovery", ColText}, {"updated_at", ColInt},
+	}},
 	{Name: "notifications", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"user_id", ColID}, {"kind", ColText}, {"title", ColText}, {"body", ColText},
 		{"link", ColText}, {"created_at", ColInt}, {"read_at", ColInt},

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"muncher/internal/db"
@@ -70,6 +71,8 @@ type Service struct {
 	Notify *notify.Service
 	// Rescan scans a library (Radarr or Sonarr reported an import).
 	Rescan func(ctx context.Context, libraryID string)
+
+	createMu sync.Mutex // one Create at a time: quotas and duplicates are checked, then written
 }
 
 // Register adds the job kinds and the periodic check.
@@ -152,6 +155,10 @@ func (s *Service) Create(ctx context.Context, u *domain.User, in CreateInput) (*
 	if (in.MediaType != domain.MediaMovie && in.MediaType != domain.MediaShow) || in.TmdbID <= 0 || len(in.Note) > 500 {
 		return nil, ErrBadInput
 	}
+	// Two requests sent at once must not both pass the quota and the
+	// duplicate checks before either is saved.
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	lim, err := s.Limits(ctx, u)
 	if err != nil {
 		return nil, err

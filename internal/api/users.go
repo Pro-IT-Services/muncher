@@ -39,6 +39,7 @@ type adminUserJSON struct {
 	CreatedAt        time.Time  `json:"createdAt"`
 	LastLoginAt      *time.Time `json:"lastLoginAt,omitempty"`
 	Devices          int        `json:"devices"`
+	TwoFactor        bool       `json:"twoFactor"`
 }
 
 func (s *server) adminUser(r *http.Request, u *domain.User) (adminUserJSON, error) {
@@ -51,7 +52,7 @@ func (s *server) adminUser(r *http.Request, u *domain.User) (adminUserJSON, erro
 		return adminUserJSON{}, err
 	}
 	return adminUserJSON{u.ID, u.Username, u.DisplayName, string(u.Role), u.Disabled, u.AllLibraries, libs, u.MaxAge,
-		u.MaxContentRating, u.BlockUnrated, u.CreatedAt, u.LastLoginAt, len(devs)}, nil
+		u.MaxContentRating, u.BlockUnrated, u.CreatedAt, u.LastLoginAt, len(devs), s.Auth.HasTOTP(r.Context(), u.ID)}, nil
 }
 
 func (s *server) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -249,7 +250,10 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	wasDisabled := u.Disabled
+	// What the change is authorized against: if the owner changes this
+	// account's role or disabled flag meanwhile, the write is refused rather
+	// than putting the old values back.
+	loadedRole, wasDisabled := u.Role, u.Disabled
 	libs, status, msg := s.applyChange(r, me, u, c, false)
 	if status != 0 {
 		changeError(w, status, msg)
@@ -272,7 +276,12 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
-		if err := tx.Users().Update(r.Context(), u); err != nil {
+		// The caller must still hold the role this request was authorized with.
+		caller, err := tx.Users().Get(r.Context(), me.ID)
+		if err != nil || caller.Disabled || caller.Role != me.Role {
+			return db.ErrConflict
+		}
+		if err := tx.Users().UpdateIf(r.Context(), u, loadedRole, wasDisabled); err != nil {
 			return err
 		}
 		if libs != nil {
@@ -291,6 +300,10 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	if errors.Is(err, db.ErrConflict) {
+		writeError(w, http.StatusConflict, "conflict", "the account was changed meanwhile; reload and try again")
+		return
+	}
 	if err != nil {
 		s.internalError(w, "update user", err)
 		return
@@ -569,6 +582,10 @@ type Prefs struct {
 	// recap, credits, preview): "auto" skips by itself when detection is
 	// sure, "ask" shows a button, "off" does nothing.
 	SegmentSkip map[string]string `json:"segmentSkip"`
+	// WatchOrderList shows the whole watch order on anime pages; null
+	// follows the server's default (ServerWatchOrderList, read only).
+	WatchOrderList       *bool `json:"watchOrderList"`
+	ServerWatchOrderList bool  `json:"serverWatchOrderList"`
 }
 
 func (s *server) prefsOf(r *http.Request, stored string) Prefs {
@@ -581,6 +598,7 @@ func (s *server) prefsOf(r *http.Request, stored string) Prefs {
 		p.SubtitleStyle = nil
 	}
 	p.SegmentSkip = segmentSkip(p.SegmentSkip)
+	p.ServerWatchOrderList = s.loadFeatures(r.Context()).WatchOrderList
 	p.ServerSubtitleStyle = playback.DefaultSubtitleStyle
 	if s.Playback != nil {
 		if st, err := s.Playback.LoadSettings(r.Context()); err == nil {
@@ -605,6 +623,10 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 		ServerSubtitleStyle json.RawMessage `json:"serverSubtitleStyle"`
 		// Left out: kept as it is.
 		SegmentSkip map[string]string `json:"segmentSkip"`
+		// Left out: kept as it is; null: back to the server's default.
+		WatchOrderList json.RawMessage `json:"watchOrderList"`
+		// Sent back as received; ignored.
+		ServerWatchOrderList json.RawMessage `json:"serverWatchOrderList"`
 	}
 	if !decodeJSON(w, r, &p) {
 		return
@@ -652,6 +674,16 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		all["subtitleStyle"] = st
+	}
+	switch raw := strings.TrimSpace(string(p.WatchOrderList)); raw {
+	case "":
+	case "null":
+		delete(all, "watchOrderList")
+	case "true", "false":
+		all["watchOrderList"] = raw == "true"
+	default:
+		writeError(w, http.StatusUnprocessableEntity, "invalid", "watchOrderList is true, false or null")
+		return
 	}
 	raw, _ := json.Marshal(all)
 	if len(raw) > 16<<10 {
@@ -796,7 +828,7 @@ func (s *server) deviceCodeDecide(w http.ResponseWriter, r *http.Request) {
 	if req.Approve == nil {
 		dev, err = s.Auth.LookupDeviceCode(p.User.ID, req.UserCode)
 	} else {
-		dev, err = s.Auth.DecideDeviceCode(r.Context(), p.User, req.UserCode, *req.Approve)
+		dev, err = s.Auth.DecideDeviceCode(r.Context(), p, req.UserCode, *req.Approve)
 	}
 	switch {
 	case errors.Is(err, auth.ErrTooManyAttempts):

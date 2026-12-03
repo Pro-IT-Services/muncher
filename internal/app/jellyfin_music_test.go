@@ -33,7 +33,7 @@ func TestJellyfinMusic(t *testing.T) {
 	waitIdle(t, owner)
 
 	app := &jfClient{t: t, base: base, app: "Finamp", device: "Phone", deviceID: "finamp-1"}
-	auth := app.do("POST", "/Users/AuthenticateByName", map[string]any{"Username": "owner", "Pw": "a good long phrase"}, 200)
+	auth := app.ownerSignIn(owner)
 	app.token = auth["AccessToken"].(string)
 	uid := auth["User"].(map[string]any)["Id"].(string)
 
@@ -174,7 +174,7 @@ func TestJellyfinBooks(t *testing.T) {
 	waitIdle(t, owner)
 
 	app := &jfClient{t: t, base: base, app: "Jellyfin Web", device: "Browser", deviceID: "web-1"}
-	auth := app.do("POST", "/Users/AuthenticateByName", map[string]any{"Username": "owner", "Pw": "a good long phrase"}, 200)
+	auth := app.ownerSignIn(owner)
 	app.token = auth["AccessToken"].(string)
 	views := byName(app.list("/UserViews"))
 	if views["Books"]["CollectionType"] != "books" {
