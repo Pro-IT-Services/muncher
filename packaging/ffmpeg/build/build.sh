@@ -457,6 +457,8 @@ build_srt() {
 # Teletext subtitles of TV recordings and streams.
 build_zvbi() {
 	cd "$SRC/zvbi"
+	# Automake before 1.16.2 (Ubuntu 20.04's) wants README, not README.md.
+	[ -e README ] || [ ! -f README.md ] || cp README.md README
 	[ -x configure ] || ./autogen.sh
 	local more=()
 	[ "$OS" = windows ] && more=(--with-libiconv-prefix="$PREFIX")
