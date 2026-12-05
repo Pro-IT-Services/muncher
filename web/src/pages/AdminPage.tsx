@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
+  ArrowSquareInIcon,
   ArrowUpIcon,
   BellIcon,
   ChartBarIcon,
@@ -31,6 +32,7 @@ import { Backups, Jobs, Tasks } from "./Admin";
 import { History, PlaybackSettings, Streams } from "./AdminPlayback";
 import { PeoplePanel, StatsPanel } from "./AdminUsers";
 import { InvitesPanel } from "./AdminInvites";
+import { ImportPanel } from "./AdminImport";
 import { SubtitlesPanel } from "./Subtitles";
 import { RequestsPanel } from "./AdminRequests";
 import { NotifyPanel } from "./AdminNotify";
@@ -43,7 +45,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The Server area's sections, in menu order. Each has its own address,
  *  /admin/<id>; /admin is the overview. */
-const SECTIONS: { id: string; label: string; icon: Icon; about: string }[] = [
+const SECTIONS: { id: string; label: string; icon: Icon; about: string; ownerOnly?: boolean }[] = [
   { id: "overview", label: N_("Overview"), icon: ChartBarIcon, about: N_("What is playing now, and how the server has been used.") },
   { id: "people", label: N_("People"), icon: UsersIcon, about: N_("Who can sign in, what they can see, and their devices.") },
   { id: "invites", label: N_("Invite links"), icon: UserPlusIcon, about: N_("Links that let someone make their own account, with access you choose.") },
@@ -61,6 +63,13 @@ const SECTIONS: { id: string; label: string; icon: Icon; about: string }[] = [
   { id: "apps", label: N_("Apps and casting"), icon: DevicesIcon, about: N_("Jellyfin apps on phones and TVs, and Chromecast.") },
   { id: "features", label: N_("Features"), icon: ToggleRightIcon, about: N_("Parts of Muncher you can switch off for everyone.") },
   { id: "sign-in", label: N_("Sign-in"), icon: KeyIcon, about: N_("The server's public address, and signing in with an identity provider.") },
+  {
+    id: "import",
+    label: N_("Import"),
+    icon: ArrowSquareInIcon,
+    about: N_("Bring watch history, favourites, thumbs and playlists over from Plex, Jellyfin or Emby."),
+    ownerOnly: true,
+  },
   { id: "maintenance", label: N_("Maintenance"), icon: WrenchIcon, about: N_("Background tasks, backups and when things run.") },
   { id: "activity", label: N_("Activity"), icon: ClockCounterClockwiseIcon, about: N_("What has happened on the server, newest first.") },
 ];
@@ -76,7 +85,8 @@ export function AdminPage({ me, libraries, section: asked }: { me: User; librari
   useEffect(() => {
     if (section !== asked) navigate(serverSection(section), true);
   }, [section, asked]);
-  const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
+  const sections = SECTIONS.filter((s) => isOwner || !s.ownerOnly);
+  const current = sections.find((s) => s.id === section) ?? sections[0];
   // On a phone the menu is a row of tabs: keep the open one in view.
   const menu = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -157,6 +167,9 @@ export function AdminPage({ me, libraries, section: asked }: { me: User; librari
         </div>
       );
       break;
+    case "import":
+      body = <ImportPanel />;
+      break;
     case "activity":
       body = <ActivityLog />;
       break;
@@ -175,7 +188,7 @@ export function AdminPage({ me, libraries, section: asked }: { me: User; librari
     <div className="server">
       <nav className="server-menu" aria-label={t("Server")} ref={menu}>
         <span className="server-menu-title">{t("Server")}</span>
-        {SECTIONS.map((s) => (
+        {sections.map((s) => (
           <Link
             key={s.id}
             to={serverSection(s.id)}
