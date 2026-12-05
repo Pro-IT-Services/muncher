@@ -565,14 +565,43 @@ func TestTwoFactorRequiredLater(t *testing.T) {
 	app.token = app.do("POST", "/Users/AuthenticateByName", map[string]any{"Username": "carl", "Pw": "carls long passphrase"}, 200)["AccessToken"].(string)
 	app.do("GET", "/Users/Me", nil, 200)
 
+	// An e-reader with an app password, over OPDS and KOReader sync.
+	appPw := carl.do("POST", "/api/v1/me/app-passwords", map[string]any{"name": "Kobo", "password": "carls long passphrase"}, 201)["password"].(string)
+	opds := &reader{t: t, base: owner.base, user: "carl", pass: appPw}
+	kosync := &reader{t: t, base: owner.base, hdr: map[string]string{"x-auth-user": "carl", "x-auth-key": md5Hex(appPw)}}
+	if resp, body := opds.get("GET", "/opds/", nil); resp.StatusCode != 200 {
+		t.Fatalf("opds before: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := kosync.get("GET", "/kosync/users/auth", nil); resp.StatusCode != 200 {
+		t.Fatalf("kosync before: %d %s", resp.StatusCode, body)
+	}
+
 	owner.do("PUT", "/api/v1/admin/users/"+carlID+"/rights", map[string]any{"requireTwoFactor": true}, 200)
 	if e := carl.do("GET", "/api/v1/libraries", nil, 403); errCode(e) != "2fa_setup_required" {
 		t.Fatalf("carl's libraries: %v", e)
 	}
+	// The e-reader is held back too, and the account's single sign-on
+	// status stays readable (an account without a password confirms the
+	// setup at its provider).
+	if resp, body := opds.get("GET", "/opds/", nil); resp.StatusCode != 403 {
+		t.Fatalf("opds after: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := kosync.get("GET", "/kosync/users/auth", nil); resp.StatusCode != 403 {
+		t.Fatalf("kosync after: %d %s", resp.StatusCode, body)
+	}
+	carl.do("GET", "/api/v1/me/oidc", nil, 200)
 	app.do("GET", "/Users/Me", nil, 403)
 	// Giving up the Jellyfin token still works.
 	app.do("POST", "/Sessions/Logout", nil, 204)
 	app.do("GET", "/Users/Me", nil, 401)
+
+	// With a public address set, invite links are built on it, not on the
+	// address the request came to.
+	owner.do("PUT", "/api/v1/admin/settings/public-url", map[string]any{"publicUrl": "https://media.example.com"}, 200)
+	if made := owner.do("POST", "/api/v1/admin/invites", map[string]any{}, 201); made["url"] != "https://media.example.com/invite#"+made["code"].(string) {
+		t.Fatalf("invite on the public address: %v", made)
+	}
+	owner.do("PUT", "/api/v1/admin/settings/public-url", map[string]any{"publicUrl": ""}, 200)
 
 	// The open event stream ends at its next keep-alive (25 s).
 	deadline := time.After(40 * time.Second)
