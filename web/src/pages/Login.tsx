@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, ApiError, browserDevice, type SystemInfo } from "../api";
 import { Alert, Field, Logo } from "../components";
 import { t } from "../i18n";
+import { SSOSignIn } from "./SSO";
 
 export function Login(props: { info: SystemInfo; notice?: string; onSignedIn: () => void }) {
   const [username, setUsername] = useState("");
@@ -79,6 +80,7 @@ export function Login(props: { info: SystemInfo; notice?: string; onSignedIn: ()
             {busy ? t("Signing in…") : t("Sign in")}
           </button>
         </div>
+        <SSOSignIn onSignedIn={props.onSignedIn} />
         <p className="footnote muted">Muncher {props.info.version}</p>
       </form>
     </div>

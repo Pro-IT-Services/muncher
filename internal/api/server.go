@@ -28,6 +28,7 @@ import (
 	"muncher/internal/playback"
 	"muncher/internal/recommend"
 	"muncher/internal/requests"
+	"muncher/internal/sso"
 	"muncher/internal/together"
 )
 
@@ -67,6 +68,8 @@ type Deps struct {
 	Photos *photos.Renderer
 	// Recommend ranks the library for each person (one is made when nil).
 	Recommend *recommend.Engine
+	// SSO keeps single sign-on in flight (one is made when nil).
+	SSO *sso.Service
 }
 
 // JellyfinSettings are whether the Jellyfin-compatible API runs, and where.
@@ -325,6 +328,26 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/invites/accept", http.HandlerFunc(s.acceptInvite)},
 		{"GET", "/api/v1/admin/users/{id}/rights", s.admin(s.userRights)},
 		{"PUT", "/api/v1/admin/users/{id}/rights", s.admin(s.putUserRights)},
+
+		// Single sign-on (OpenID Connect).
+		{"GET", "/api/v1/auth/oidc/providers", http.HandlerFunc(s.oidcPublicProviders)},
+		{"POST", "/api/v1/auth/oidc/start", http.HandlerFunc(s.oidcStart)},
+		{"GET", "/api/v1/auth/oidc/callback", http.HandlerFunc(s.oidcCallback)},
+		{"GET", "/api/v1/auth/oidc/choice", http.HandlerFunc(s.getOIDCChoice)},
+		{"DELETE", "/api/v1/auth/oidc/choice", http.HandlerFunc(s.cancelOIDCChoice)},
+		{"POST", "/api/v1/auth/oidc/choice/link", http.HandlerFunc(s.linkOIDCChoice)},
+		{"POST", "/api/v1/auth/oidc/choice/create", http.HandlerFunc(s.createOIDCChoice)},
+		{"POST", "/api/v1/auth/oidc/choice/totp", http.HandlerFunc(s.totpOIDCChoice)},
+		{"GET", "/api/v1/me/oidc", s.authed(s.myOIDC)},
+		{"POST", "/api/v1/me/oidc/link", s.authed(s.linkMyOIDC)},
+		{"POST", "/api/v1/me/oidc/confirm", s.authed(s.confirmMyOIDC)},
+		{"DELETE", "/api/v1/me/oidc/{id}", s.authed(s.unlinkMyOIDC)},
+		{"GET", "/api/v1/admin/settings/public-url", s.admin(s.getPublicURL)},
+		{"PUT", "/api/v1/admin/settings/public-url", s.admin(s.putPublicURL)},
+		{"GET", "/api/v1/admin/oidc/providers", s.admin(s.listOIDCProviders)},
+		{"POST", "/api/v1/admin/oidc/providers", s.admin(s.saveOIDCProvider(true))},
+		{"PUT", "/api/v1/admin/oidc/providers/{id}", s.admin(s.saveOIDCProvider(false))},
+		{"DELETE", "/api/v1/admin/oidc/providers/{id}", s.admin(s.deleteOIDCProvider)},
 	}
 }
 
@@ -332,6 +355,12 @@ func (s *server) routes() []route {
 func NewHandler(d Deps) http.Handler {
 	if d.Recommend == nil {
 		d.Recommend = recommend.New(d.Store, d.Log)
+	}
+	if d.SSO == nil {
+		d.SSO = &sso.Service{Log: d.Log}
+		if d.Auth != nil && d.Auth.Secrets != nil {
+			d.SSO.Box = d.Auth.Secrets
+		}
 	}
 	s := &server{Deps: d, inviteLimit: auth.NewInviteLimiter()}
 	s.loadCast(context.Background())

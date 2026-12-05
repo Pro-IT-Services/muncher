@@ -109,52 +109,73 @@ type SecretBox interface {
 // Signing in again from the same device replaces its previous token. code is
 // the second factor, for accounts that have one (ErrTOTPRequired without).
 func (s *Service) Login(ctx context.Context, username, password, code string, dev DeviceInfo, ip string) (string, *Principal, error) {
+	u, err := s.VerifyLogin(ctx, username, password, code, ip)
+	if err != nil {
+		return "", nil, err
+	}
+	return s.issue(ctx, u, dev, ip, "signed in", u.PasswordHash)
+}
+
+// VerifyLogin checks a username, password and (for accounts that have one)
+// second factor as signing in does, with the same lockout, without signing
+// in. Linking a single sign-on identity to an account uses it.
+func (s *Service) VerifyLogin(ctx context.Context, username, password, code, ip string) (*domain.User, error) {
 	acct := domain.NormalizeUsername(username)
 	ok, wait, release := s.limiter.Begin(ip, acct)
 	defer release()
 	if !ok {
-		return "", nil, &RateLimitedError{RetryAfter: wait}
+		return nil, &RateLimitedError{RetryAfter: wait}
 	}
 
 	u, err := s.store.Users().GetByUsername(ctx, acct)
 	if errors.Is(err, db.ErrNotFound) {
 		if _, err := VerifyPasswordCtx(ctx, password, dummyHash); errors.Is(err, ErrBusy) {
-			return "", nil, err
+			return nil, err
 		}
 		s.limiter.Fail(ip, acct)
-		return "", nil, ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	ok, err = VerifyPasswordCtx(ctx, password, u.PasswordHash)
+	ok, err = checkPassword(ctx, password, u)
 	if errors.Is(err, ErrBusy) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return "", nil, ErrBusy
+		return nil, ErrBusy
 	}
 	if err != nil {
 		s.log.Error("stored password hash unreadable", "user", u.ID, "err", err)
-		return "", nil, ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 	if !ok {
 		s.limiter.Fail(ip, acct)
 		s.audit(ctx, u.ID, "warn", "auth.login_failed", "Failed sign-in for "+u.Username, ip)
-		return "", nil, ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 	if u.Disabled {
-		return "", nil, ErrAccountDisabled
+		return nil, ErrAccountDisabled
 	}
 	switch err := s.CheckTOTP(ctx, u, code); {
 	case errors.Is(err, ErrTOTPRequired):
-		return "", nil, err // the password was right: not a failure
+		return nil, err // the password was right: not a failure
 	case errors.Is(err, ErrTOTPInvalid):
 		s.limiter.Fail(ip, acct)
 		s.audit(ctx, u.ID, "warn", "auth.login_failed", "Wrong two-factor code for "+u.Username, ip)
-		return "", nil, err
+		return nil, err
 	case err != nil:
-		return "", nil, err
+		return nil, err
 	}
 	s.limiter.Succeed(ip, acct)
-	return s.issue(ctx, u, dev, ip, "signed in", u.PasswordHash)
+	return u, nil
+}
+
+// checkPassword checks password against u's. An account without a password
+// (made by single sign-on) never matches, after the same work as a check.
+func checkPassword(ctx context.Context, password string, u *domain.User) (bool, error) {
+	if !u.HasPassword() {
+		_, err := VerifyPasswordCtx(ctx, password, dummyHash)
+		return false, err
+	}
+	return VerifyPasswordCtx(ctx, password, u.PasswordHash)
 }
 
 // Issue creates a session token for a user's device (after a password
@@ -162,6 +183,12 @@ func (s *Service) Login(ctx context.Context, username, password, code string, de
 // device replaces its previous token.
 func (s *Service) Issue(ctx context.Context, u *domain.User, dev DeviceInfo, ip, how string) (string, *Principal, error) {
 	return s.issue(ctx, u, dev, ip, how, "")
+}
+
+// IssueAfterPassword is Issue for a sign-in whose password VerifyLogin
+// checked: if the password changed meanwhile, no token is issued.
+func (s *Service) IssueAfterPassword(ctx context.Context, u *domain.User, dev DeviceInfo, ip, how string) (string, *Principal, error) {
+	return s.issue(ctx, u, dev, ip, how, u.PasswordHash)
 }
 
 // issue is Issue bound to the password hash a sign-in was checked against:

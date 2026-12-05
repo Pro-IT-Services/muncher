@@ -262,13 +262,17 @@ func (s *server) createInvite(w http.ResponseWriter, r *http.Request) {
 	// The code goes after '#': browsers do not send it, so it stays out of
 	// proxies' logs and Referer headers.
 	path := "/invite#" + code
+	// Built on the server's public address when an admin set one; else on
+	// the address this request came to.
+	base := s.publicURL(ctx)
+	if base == "" {
+		base = forwarded.Scheme(r) + "://" + r.Host
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"invite": toInviteJSON(inv, map[string]string{me.ID: me.Username}, nil, now),
 		// Shown this once: only the hash is kept.
 		"code": code, "path": path,
-		// The address this request came to. (When there is a public
-		// address setting, links are built on it here.)
-		"url": forwarded.Scheme(r) + "://" + r.Host + path,
+		"url": base + path,
 	})
 }
 
@@ -683,8 +687,10 @@ func (s *server) mustSetUpTwoFactor(ctx context.Context, u *domain.User) (bool, 
 }
 
 // twoFactorSetupRoutes are what someone who must first turn on two-factor
-// sign-in may use meanwhile.
+// sign-in may use meanwhile. An account single sign-on made has no password:
+// it confirms the setup at its provider (GET /me/oidc shows how).
 var twoFactorSetupRoutes = map[string]bool{
 	"GET /api/v1/auth/me": true, "POST /api/v1/auth/logout": true, "PATCH /api/v1/me": true,
 	"GET /api/v1/me/2fa": true, "POST /api/v1/me/2fa/setup": true, "POST /api/v1/me/2fa/enable": true,
+	"GET /api/v1/me/oidc": true, "POST /api/v1/me/oidc/confirm": true,
 }

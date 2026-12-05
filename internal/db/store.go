@@ -85,6 +85,7 @@ type Repos interface {
 	Recommend() RecommendRepo
 	Watchlist() WatchlistRepo
 	Invites() InviteRepo
+	OIDC() OIDCRepo
 }
 
 // WatchlistRepo stores what people want to watch. Every call is for one

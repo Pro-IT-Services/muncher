@@ -144,13 +144,28 @@ func (s *server) resetTwoFactor(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "reset 2fa", err)
 		return
 	}
+	if !s.unlinkAfterReset(w, r, u, me, "two-factor sign-in was reset") {
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // reauthenticate checks the signed-in person's password and second factor
 // (with the sign-in lockout), answering when they fail.
+// An account without a password (made by single sign-on) confirms at its
+// provider instead, shortly before; the second factor is still asked for.
 func (s *server) reauthenticate(w http.ResponseWriter, r *http.Request, password, code string) bool {
-	err := s.Auth.Reauthenticate(r.Context(), principal(r).User, password, code, clientIP(r))
+	u := principal(r).User
+	var err error
+	if !u.HasPassword() && password == "" {
+		if !s.ssoConfirmed(r) {
+			reauthRequired(w)
+			return false
+		}
+		err = s.Auth.CheckSecondFactor(r.Context(), u, code, clientIP(r))
+	} else {
+		err = s.Auth.Reauthenticate(r.Context(), u, password, code, clientIP(r))
+	}
 	var rl *auth.RateLimitedError
 	switch {
 	case err == nil:

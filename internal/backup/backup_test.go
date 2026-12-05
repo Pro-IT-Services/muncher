@@ -212,6 +212,7 @@ func TestWriteManifest(t *testing.T) {
 		"markers": 1, "play_history": 1, "user_libraries": 1, "notifications": 1, "notify_channels": 0, "notify_prefs": 0, "playlists": 0, "playlist_entries": 0, "photo_info": 0, "item_translations": 0, "tag_translations": 0,
 		"operation_batches": 0, "file_operations": 0,
 		"fulfil_targets": 0, "requests": 0, "request_seasons": 0, "request_fulfilments": 0, "user_request_rules": 0, "user_totp": 0,
+		"oidc_providers": 0, "user_oidc_identities": 0,
 		"issues": 0, "issue_comments": 0, "item_ratings": 0,
 		"user_item_feedback": 0, "user_hidden_watching": 0, "user_ratings": 0, "user_watchlist": 0,
 		"segment_analysis": 0,

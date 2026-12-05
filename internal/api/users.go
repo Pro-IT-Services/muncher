@@ -302,6 +302,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var unlinked int64
 	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
 		// The caller must still hold the role this request was authorized with.
 		caller, err := tx.Users().Get(r.Context(), me.ID)
@@ -323,6 +324,10 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			if err := tx.Users().SetPasswordHash(r.Context(), u.ID, hash); err != nil {
 				return err
 			}
+			// A reset takes the account back: its single sign-on links go too.
+			if unlinked, err = tx.OIDC().DeleteUserIdentities(r.Context(), u.ID); err != nil {
+				return err
+			}
 		}
 		// Disabling or a new password signs the account out everywhere.
 		if (u.Disabled && !wasDisabled) || hash != "" {
@@ -339,6 +344,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Activity.Add(r.Context(), me.ID, "info", "user.updated", me.Username+" changed the account "+u.Username, map[string]any{"user": u.ID})
+	s.noteUnlinked(r.Context(), u, me, unlinked, "an admin set a new password")
 	j, err := s.adminUser(r, u)
 	if err != nil {
 		s.internalError(w, "user details", err)
@@ -558,10 +564,19 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
-	ok, err := auth.VerifyPassword(req.Current, p.User.PasswordHash)
-	if err != nil || !ok {
-		writeError(w, http.StatusUnprocessableEntity, "wrong_password", "the current password is wrong")
+	// An account made by single sign-on sets its first password after
+	// confirming at its provider; it keeps its links then.
+	first := !p.User.HasPassword() && req.Current == ""
+	if first && !s.ssoConfirmed(r) {
+		reauthRequired(w)
 		return
+	}
+	if !first {
+		ok, err := auth.VerifyPassword(req.Current, p.User.PasswordHash)
+		if err != nil || !ok {
+			writeError(w, http.StatusUnprocessableEntity, "wrong_password", "the current password is wrong")
+			return
+		}
 	}
 	if err := auth.ValidatePassword(req.New, p.User.Username); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
@@ -572,10 +587,18 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "hash password", err)
 		return
 	}
-	// Every other device is signed out; this one stays.
+	// Every other device is signed out (this one stays), and single sign-on
+	// links are removed: a password change is how an account is taken back.
+	var unlinked int64
 	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
 		if err := tx.Users().SetPasswordHash(r.Context(), p.User.ID, hash); err != nil {
 			return err
+		}
+		if !first {
+			var err error
+			if unlinked, err = tx.OIDC().DeleteUserIdentities(r.Context(), p.User.ID); err != nil {
+				return err
+			}
 		}
 		toks, err := tx.Tokens().ListByUser(r.Context(), p.User.ID)
 		if err != nil {
@@ -595,6 +618,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Activity.Add(r.Context(), p.User.ID, "info", "auth.password_changed", p.User.Username+" changed their password", nil)
+	s.noteUnlinked(r.Context(), p.User, p.User, unlinked, "the password was changed")
 	w.WriteHeader(http.StatusNoContent)
 }
 

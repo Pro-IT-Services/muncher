@@ -8,6 +8,7 @@ import {
   DevicesIcon,
   FolderIcon,
   FolderOpenIcon,
+  KeyIcon,
   PlayCircleIcon,
   TagIcon,
   TrayArrowDownIcon,
@@ -22,6 +23,7 @@ import { Alert, Backdrop, Field, Needs, needs, ask } from "../components";
 import { LANGUAGES, METADATA_TAGS, languageLabel, t, N_ } from "../i18n";
 import { useLiveEvent } from "../events";
 import { FeaturesPanel } from "./AdminFeatures";
+import { SignInPanel } from "./AdminSSO";
 import { TwoFactorPanel, type TwoFactorStatus } from "./Account";
 import { DuplicatesPanel } from "./AdminDuplicates";
 import { count, relative, when } from "../format";
@@ -57,6 +59,7 @@ const SECTIONS: { id: string; label: string; icon: Icon; about: string }[] = [
   { id: "channels", label: N_("Notifications"), icon: BellIcon, about: N_("E-mail, ntfy, Gotify, Discord and webhook channels, and messages to everyone.") },
   { id: "apps", label: N_("Apps and casting"), icon: DevicesIcon, about: N_("Jellyfin apps on phones and TVs, and Chromecast.") },
   { id: "features", label: N_("Features"), icon: ToggleRightIcon, about: N_("Parts of Muncher you can switch off for everyone.") },
+  { id: "sign-in", label: N_("Sign-in"), icon: KeyIcon, about: N_("The server's public address, and signing in with an identity provider.") },
   { id: "maintenance", label: N_("Maintenance"), icon: WrenchIcon, about: N_("Background tasks, backups and when things run.") },
   { id: "activity", label: N_("Activity"), icon: ClockCounterClockwiseIcon, about: N_("What has happened on the server, newest first.") },
 ];
@@ -137,6 +140,9 @@ export function AdminPage({ me, libraries, section: asked }: { me: User; librari
       break;
     case "features":
       body = <FeaturesPanel />;
+      break;
+    case "sign-in":
+      body = <SignInPanel libraries={libraries} isOwner={isOwner} />;
       break;
     case "maintenance":
       body = (

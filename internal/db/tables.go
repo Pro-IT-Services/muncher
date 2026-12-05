@@ -148,6 +148,17 @@ var BackupTables = []Table{
 		{"user_id", ColID}, {"secret", ColText}, {"pending", ColText}, {"enabled", ColBool},
 		{"last_step", ColInt}, {"recovery", ColText}, {"updated_at", ColInt},
 	}},
+	{Name: "oidc_providers", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"name", ColText}, {"issuer", ColText}, {"client_id", ColText}, {"secret_enc", ColText},
+		{"scopes", ColText}, {"auth_url", ColText}, {"token_url", ColText}, {"jwks_url", ColText},
+		{"algorithms", ColJSON}, {"enabled", ColBool}, {"allow_create", ColBool}, {"allow_admin", ColBool},
+		{"enforces_2fa", ColBool}, {"mfa_acr", ColText}, {"mapping", ColJSON}, {"created_at", ColInt},
+		{"updated_at", ColInt},
+	}},
+	{Name: "user_oidc_identities", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"user_id", ColID}, {"provider_id", ColID}, {"issuer", ColText}, {"subject", ColText},
+		{"label", ColText}, {"created_at", ColInt}, {"last_login_at", ColInt},
+	}},
 	{Name: "notifications", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"user_id", ColID}, {"kind", ColText}, {"title", ColText}, {"body", ColText},
 		{"link", ColText}, {"created_at", ColInt}, {"read_at", ColInt},
