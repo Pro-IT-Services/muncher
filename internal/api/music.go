@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -44,6 +45,9 @@ type trackJSON struct {
 	Bitrate    *int64   `json:"bitrate,omitempty"`
 	SampleRate *int     `json:"sampleRate,omitempty"`
 	Channels   *int     `json:"channels,omitempty"`
+	// From the file's tags; absent when it has none.
+	ReplayGain *replayGainJSON `json:"replayGain,omitempty"`
+	Gapless    *gaplessJSON    `json:"gapless,omitempty"`
 }
 
 // trackList describes tracks the user may see, in the order of ids.
@@ -92,6 +96,7 @@ func (s *server) trackList(ctx context.Context, userID string, ids []string) ([]
 		}
 		if f := s.audioFile(ctx, it.ID); f != nil {
 			t.FileID, t.Container, t.Bitrate = f.ID, f.Container, f.Bitrate
+			t.ReplayGain, t.Gapless = audioJSON(s.fileAudio(ctx, f))
 			if streams, err := s.Store.Media().ListStreams(ctx, f.ID); err == nil {
 				if a := probe.MainAudio(streams); a != nil {
 					t.Codec, t.SampleRate, t.Channels = a.Codec, a.SampleRate, a.Channels
@@ -306,6 +311,20 @@ func (s *server) setFavorite(w http.ResponseWriter, r *http.Request) {
 
 // ── converting audio for the browser ────────────────────────────────────
 
+// gainFilter is the FFmpeg filter for a gain in dB. A boost could clip, so a
+// limiter just below full scale follows; level=0 keeps it from scaling the
+// output back up to full scale (its default), which would undo the gain.
+func gainFilter(db float64) string {
+	f := "volume=" + strconv.FormatFloat(db, 'f', 2, 64) + "dB:precision=float"
+	if db > 0 {
+		f += ",alimiter=limit=0.97:level=0"
+	}
+	return f
+}
+
+// maxStreamGainDB bounds the gain a client may ask a converted stream for.
+const maxStreamGainDB = 30
+
 var audioFormats = map[string]struct {
 	codec, muxer, contentType string
 	maxKbps                   int
@@ -376,7 +395,16 @@ func (s *server) audioStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	startMs, _ := strconv.ParseInt(q.Get("startMs"), 10, 64)
-	switch err := s.convertAudio(w, r, []string{path}, name, kbps, startMs); {
+	// The player works out the gain (ReplayGain, clipping protection, the
+	// person's setting) and asks for it; the server only applies a number.
+	gainDB := 0.0
+	if v := q.Get("gainDb"); v != "" {
+		if gainDB, err = strconv.ParseFloat(v, 64); err != nil || math.IsNaN(gainDB) || gainDB < -maxStreamGainDB || gainDB > maxStreamGainDB {
+			writeError(w, http.StatusBadRequest, "bad_request", "gainDb must be a number of dB between -"+strconv.Itoa(maxStreamGainDB)+" and "+strconv.Itoa(maxStreamGainDB))
+			return
+		}
+	}
+	switch err := s.convertAudio(w, r, []string{path}, name, kbps, startMs, gainDB); {
 	case errors.Is(err, errNoFFmpeg):
 		writeError(w, http.StatusServiceUnavailable, "no_ffmpeg", "converting needs FFmpeg on the server")
 	case errors.Is(err, errAudioBusy):
@@ -392,7 +420,7 @@ var (
 // convertAudio streams files, one after the other, converted to one of
 // audioFormats (an audiobook's parts become one stream). It returns an
 // error, without answering, only when it cannot start.
-func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, paths []string, name string, kbps int, startMs int64) error {
+func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, paths []string, name string, kbps int, startMs int64, gainDB float64) error {
 	f := audioFormats[name]
 	if s.Playback == nil || s.Playback.FFmpeg == "" {
 		return errNoFFmpeg
@@ -436,7 +464,11 @@ func (s *server) convertAudio(w http.ResponseWriter, r *http.Request, paths []st
 		list.Close()
 		args = append(args, "-f", "concat", "-safe", "0", "-i", "file:"+list.Name())
 	}
-	args = append(args, "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1",
+	args = append(args, "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1")
+	if gainDB != 0 {
+		args = append(args, "-af", gainFilter(gainDB))
+	}
+	args = append(args,
 		"-c:a", f.codec, "-b:a", strconv.Itoa(kbps)+"k", "-f", f.muxer, "pipe:1")
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Hour)
 	defer cancel()

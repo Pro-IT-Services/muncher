@@ -445,6 +445,15 @@ func (a *App) enterNormal(store db.Store) {
 			a.log.Info("search index built", "items", n)
 		}
 	}()
+	go func() {
+		if n, err := library.BackfillAudio(a.ctx, store); err != nil {
+			if a.ctx.Err() == nil {
+				a.log.Warn("reading loudness tags of songs", "err", err)
+			}
+		} else if n > 0 {
+			a.log.Info("loudness tags of songs read", "files", n)
+		}
+	}()
 	watcher := &library.Watcher{Store: store, Service: libs, Log: a.log}
 	libs.PathsChanged = watcher.Reload
 	watcher.Start(a.ctx)

@@ -171,7 +171,8 @@ func (w *Watcher) handle(ev fsnotify.Event) {
 		})
 	}
 	name := filepath.Base(ev.Name)
-	if !naming.IsVideo(name) && !naming.IsSubtitle(name) && !probe.IsDiscImage(name) && filepath.Ext(name) != "" {
+	if !naming.IsVideo(name) && !naming.IsSubtitle(name) && !naming.IsAudio(name) && !naming.IsLyrics(name) &&
+		!probe.IsDiscImage(name) && filepath.Ext(name) != "" {
 		return // .nfo, .jpg, partial downloads: not interesting
 	}
 	if t, ok := w.timers[libID]; ok {

@@ -86,6 +86,20 @@ type Download struct {
 	ExpiresAt  sql.NullInt64
 }
 
+type FileAudio struct {
+	FileID         string
+	TrackGain      sql.NullFloat64
+	TrackPeak      sql.NullFloat64
+	AlbumGain      sql.NullFloat64
+	AlbumPeak      sql.NullFloat64
+	DelaySamples   sql.NullInt64
+	PaddingSamples sql.NullInt64
+	Samples        sql.NullInt64
+	HasLyrics      int64
+	SidecarLyrics  int64
+	UpdatedAt      int64
+}
+
 type FileOperation struct {
 	ID      string
 	BatchID string

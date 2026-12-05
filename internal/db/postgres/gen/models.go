@@ -86,6 +86,20 @@ type Download struct {
 	ExpiresAt  *int64
 }
 
+type FileAudio struct {
+	FileID         uuid.UUID
+	TrackGain      *float64
+	TrackPeak      *float64
+	AlbumGain      *float64
+	AlbumPeak      *float64
+	DelaySamples   *int32
+	PaddingSamples *int32
+	Samples        *int64
+	HasLyrics      bool
+	SidecarLyrics  bool
+	UpdatedAt      int64
+}
+
 type FileOperation struct {
 	ID      uuid.UUID
 	BatchID uuid.UUID

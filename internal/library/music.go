@@ -132,7 +132,14 @@ func (s *Scanner) fileMusic(ctx context.Context, lib *domain.Library, t *musicTa
 		if err != nil {
 			return err
 		}
-		return storeProbe(ctx, r, t, file, v, now, res)
+		if err := storeProbe(ctx, r, t, file, v, now, res); err != nil {
+			return err
+		}
+		if t.probe == nil {
+			return nil
+		}
+		// Loudness and encoder padding come from the same tags.
+		return r.Audio().Set(ctx, FileAudioOf(file.ID, t.probe.Tags, t.f.lyrics, now))
 	})
 }
 
@@ -299,4 +306,17 @@ func TrackArtists(it *domain.Item) []string {
 	var x TrackExtra
 	_ = json.Unmarshal([]byte(it.Extra), &x)
 	return x.Artists
+}
+
+// FileAudioOf reads what an audio file's tags say about its sound
+// (ReplayGain, encoder delay and padding). A file without such tags still
+// gets a row of nothing, which marks it as read.
+func FileAudioOf(fileID string, tags map[string]string, sidecar bool, now time.Time) *domain.FileAudio {
+	g, gl := music.GainFromTags(tags), music.GaplessFromTags(tags)
+	a := &domain.FileAudio{FileID: fileID, TrackGain: g.TrackGain, TrackPeak: g.TrackPeak, AlbumGain: g.AlbumGain,
+		AlbumPeak: g.AlbumPeak, HasLyrics: music.EmbeddedLyrics(tags) != "", SidecarLyrics: sidecar, UpdatedAt: now}
+	if gl.Samples > 0 {
+		a.DelaySamples, a.PaddingSamples, a.Samples = &gl.DelaySamples, &gl.PaddingSamples, &gl.Samples
+	}
+	return a
 }

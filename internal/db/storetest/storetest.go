@@ -56,6 +56,7 @@ func Run(t *testing.T, open Opener) {
 		{"ItemQuery", testItemQuery},
 		{"Downloads", testDownloads},
 		{"Music", testMusic},
+		{"Audio", testAudio},
 		{"Books", testBooks},
 		{"Photos", testPhotos},
 		{"Languages", testLanguages},

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { CircleNotchIcon, ClockIcon, DotsThreeIcon, HeartIcon, PauseIcon, PlayIcon, QueueIcon, RepeatIcon, RepeatOnceIcon, ShuffleIcon, SkipBackIcon, SkipForwardIcon, XIcon } from "@phosphor-icons/react";
+import { CircleNotchIcon, ClockIcon, DotsThreeIcon, HeartIcon, MicrophoneStageIcon, PauseIcon, PlayIcon, QueueIcon, RepeatIcon, RepeatOnceIcon, ShuffleIcon, SkipBackIcon, SkipForwardIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
 import { api, imageUrl, type Card, type ItemDetail, type Library, type Playlist, type Track } from "../api";
 import { Alert, Backdrop, ask } from "../components";
 import { useLiveEvent } from "../events";
@@ -27,6 +27,7 @@ import {
 } from "../music";
 import { Link, navigate } from "../router";
 import { ArtworkDialog, EditDialog } from "./MetadataDialogs";
+import { LyricsPanel, SoundPanel } from "./MusicExtras";
 
 // Music: a music library's albums, artists and songs; album, artist and
 // playlist pages; and the player bar with its queue.
@@ -736,6 +737,8 @@ export function PlaylistPage({ id }: { id: string }) {
 export function MusicBar() {
   const m = useMusic();
   const [queueOpen, setQueueOpen] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [soundOpen, setSoundOpen] = useState(false);
   const track = current(m);
   if (!track) return null;
   const dur = m.durationMs || track.runtimeMs || 0;
@@ -811,10 +814,36 @@ export function MusicBar() {
           aria-label={t("Volume")}
           onChange={(e) => setVolume(Number(e.target.value))}
         />
-        <button className={queueOpen ? "icon-btn on" : "icon-btn"} aria-expanded={queueOpen} aria-label={t("Queue")} title={t("Queue")} onClick={() => setQueueOpen(!queueOpen)}>
+        <button
+          className={lyricsOpen ? "icon-btn on" : "icon-btn"}
+          aria-expanded={lyricsOpen}
+          aria-label={t("Lyrics")}
+          title={t("Lyrics")}
+          onClick={() => (setLyricsOpen(!lyricsOpen), setQueueOpen(false), setSoundOpen(false))}
+        >
+          <MicrophoneStageIcon aria-hidden />
+        </button>
+        <button
+          className={soundOpen ? "icon-btn on" : "icon-btn"}
+          aria-expanded={soundOpen}
+          aria-label={t("Sound")}
+          title={t("Sound")}
+          onClick={() => (setSoundOpen(!soundOpen), setQueueOpen(false), setLyricsOpen(false))}
+        >
+          <SlidersHorizontalIcon aria-hidden />
+        </button>
+        <button
+          className={queueOpen ? "icon-btn on" : "icon-btn"}
+          aria-expanded={queueOpen}
+          aria-label={t("Queue")}
+          title={t("Queue")}
+          onClick={() => (setQueueOpen(!queueOpen), setLyricsOpen(false), setSoundOpen(false))}
+        >
           <QueueIcon aria-hidden />
         </button>
       </div>
+      {lyricsOpen && <LyricsPanel track={track} onClose={() => setLyricsOpen(false)} />}
+      {soundOpen && <SoundPanel onClose={() => setSoundOpen(false)} />}
       {queueOpen && (
         <div className="queue panel" role="dialog" aria-label={t("Queue")}>
           <div className="panel-head">

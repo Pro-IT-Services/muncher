@@ -399,6 +399,25 @@ export type Track = {
   bitrate?: number;
   sampleRate?: number;
   channels?: number;
+  replayGain?: ReplayGain;
+  gapless?: Gapless;
+};
+
+/** Loudness from the file's tags: dB to add, peaks as a fraction of full scale. */
+export type ReplayGain = { trackGain?: number; trackPeak?: number; albumGain?: number; albumPeak?: number };
+
+/** Silence the encoder added, in samples. */
+export type Gapless = { delaySamples: number; paddingSamples: number; samples: number };
+
+export type LyricLine = { startMs?: number; text: string };
+
+export type Lyrics = {
+  source: "lrc" | "txt" | "embedded";
+  synced: boolean;
+  title?: string;
+  artist?: string;
+  album?: string;
+  lines: LyricLine[];
 };
 
 export type Playlist = {

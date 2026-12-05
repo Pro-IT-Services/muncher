@@ -714,6 +714,16 @@ tr:hover .play-num .p, tr.current .play-num .p { display: inline; color: var(--a
 .queue-list li.current .link span:first-child { color: var(--accent); }
 .queue-list li.past { opacity: 0.55; }
 .queue-list .link { color: var(--text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyrics, .sound { position: fixed; right: 1rem; bottom: 5.2rem; width: min(460px, calc(100vw - 2rem)); max-height: 60vh; overflow-y: auto; z-index: var(--z-queue); box-shadow: 0 20px 50px rgb(0 0 0 / 0.55); }
+.lyrics .panel-head, .sound .panel-head { gap: 0.5rem; }
+.lyrics .panel-head h2, .sound .panel-head h2 { flex: 1; }
+.lyrics-song { margin: 0 0 0.6rem; }
+.lyrics-lines { list-style: none; margin: 0; padding: 0; font-size: 1.05rem; line-height: 1.5; }
+.lyrics-lines li { padding: 0.1rem 0; overflow-wrap: anywhere; }
+.lyrics-lines.synced li { color: var(--muted); }
+.lyrics-lines.synced li.current { color: var(--text); font-weight: 600; }
+.lyrics-lines.synced li.past { opacity: 0.7; }
+.lyrics-lines .link { color: inherit; font: inherit; text-align: left; }
 .grow { flex: 1; min-width: 0; }
 
 @media (max-width: 760px) {

@@ -73,6 +73,15 @@ func (s *jfServer) musicFields(c *jfCtx, it *domain.Item, d *jfItemDto) {
 				d.ImageTags["Primary"] = ai.primary // served for the song too
 			}
 		}
+		if f := s.audioFile(c.ctx, it.ID); f != nil {
+			a := s.fileAudio(c.ctx, f)
+			if a != nil {
+				if d.NormalizationGain = a.TrackGain; d.NormalizationGain == nil {
+					d.NormalizationGain = a.AlbumGain
+				}
+			}
+			d.HasLyrics = a != nil && (a.HasLyrics || a.SidecarLyrics)
+		}
 		names := library.TrackArtists(it)
 		if len(names) == 0 && artist != nil {
 			names = []string{artist.Title}
@@ -268,7 +277,7 @@ func (s *jfServer) jfConvert(w http.ResponseWriter, r *http.Request, paths []str
 	}
 	kbps = max(64, min(kbps, audioFormats[format].maxKbps))
 	startMs := ticksToMs(int64(jfQueryInt(r, "StartTimeTicks", 0)))
-	if err := s.convertAudio(w, r, paths, format, kbps, startMs); err != nil {
+	if err := s.convertAudio(w, r, paths, format, kbps, startMs, 0); err != nil {
 		jfError(w, http.StatusServiceUnavailable, err.Error())
 	}
 }

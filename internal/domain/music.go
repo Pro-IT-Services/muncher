@@ -73,3 +73,20 @@ type MonthCount struct {
 
 // MaxPlaylistEntries keeps a playlist to a size every client copes with.
 const MaxPlaylistEntries = 10000
+
+// FileAudio is what an audio file's tags say about its sound: ReplayGain
+// (dB to add, peaks as a fraction of full scale) and the encoder's delay and
+// padding in samples. A nil field was not in the tags.
+type FileAudio struct {
+	FileID         string
+	TrackGain      *float64
+	TrackPeak      *float64
+	AlbumGain      *float64
+	AlbumPeak      *float64
+	DelaySamples   *int
+	PaddingSamples *int
+	Samples        *int64
+	HasLyrics      bool // the tags hold lyrics
+	SidecarLyrics  bool // a .lrc or .txt lay beside the song at the last scan
+	UpdatedAt      time.Time
+}

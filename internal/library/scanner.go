@@ -77,6 +77,8 @@ type found struct {
 	mtime time.Time
 	subs  []extSub // external subtitle files next to it
 	disc  bool     // a Blu-ray folder (path is the folder)
+	// lyrics: a .lrc or .txt with the song's name lies beside it (music).
+	lyrics bool
 	// inShow: in a mixed library, the file sits in a show's folder (one
 	// with episodes), so a film there is named by its own file, not the
 	// show's folder.
@@ -151,6 +153,12 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 	if err != nil {
 		return res, err
 	}
+	var sidecars map[string]bool // music: lyrics files seen beside songs at the last scan
+	if lib.Kind == domain.LibraryMusic {
+		if sidecars, err = s.Store.Audio().Sidecars(ctx, lib.ID); err != nil {
+			return res, err
+		}
+	}
 	byPath := make(map[string]*domain.MediaFile, len(existing))
 	for _, f := range existing {
 		byPath[f.Path] = f
@@ -221,6 +229,11 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 				}
 				res.Restored++
 			}
+			if have, ok := sidecars[ex.ID]; ok && have != f.lyrics {
+				if err := s.Store.Audio().SetSidecar(ctx, ex.ID, f.lyrics); err != nil {
+					return res, err
+				}
+			}
 			if ex.ProbedAt == nil && ex.ProbeError == "" {
 				probes = append(probes, probeTask{file: ex, subs: f.subs})
 			} else if !sameStrings(extSubs[ex.ID], subPaths(f.subs)) {
@@ -243,6 +256,11 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 				ex.Mtime = f.mtime
 				if wasMissing {
 					res.Restored++
+				}
+				if have, ok := sidecars[ex.ID]; ok && have != f.lyrics {
+					if err := s.Store.Audio().SetSidecar(ctx, ex.ID, f.lyrics); err != nil {
+						return res, err
+					}
 				}
 				if !sameStrings(extSubs[ex.ID], subPaths(f.subs)) {
 					if err := s.updateExternalSubs(ctx, ex.ID, f.subs); err != nil {
@@ -349,6 +367,7 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 	}
 	var out []found
 	subsByDir := map[string][]string{}
+	lyricFiles := map[string]bool{}
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -405,6 +424,8 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 				return nil
 			}
 			out = append(out, found{path: p, rel: filepath.ToSlash(rel), size: info.Size(), mtime: info.ModTime()})
+		case audio && kind == domain.LibraryMusic && naming.IsLyrics(name):
+			lyricFiles[p] = true // lyrics beside a song (the same names LoadLyrics tries)
 		case audio:
 			if strings.HasPrefix(name, ".") || !(naming.IsAudio(name) || (kind == domain.LibraryBooks && books.Format(name) != "")) {
 				return nil
@@ -443,6 +464,14 @@ func walkRoot(ctx context.Context, root string, kind domain.LibraryKind) ([]foun
 		return nil, err
 	}
 	for i := range out {
+		if len(lyricFiles) > 0 {
+			base := strings.TrimSuffix(out[i].path, filepath.Ext(out[i].path))
+			for _, e := range lyricExts {
+				if lyricFiles[base+e] {
+					out[i].lyrics = true
+				}
+			}
+		}
 		dir := filepath.Dir(out[i].path)
 		stem := strings.TrimSuffix(filepath.Base(out[i].path), filepath.Ext(out[i].path))
 		if out[i].disc {

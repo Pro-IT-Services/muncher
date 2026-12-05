@@ -2709,6 +2709,20 @@ paths:
               schema: { type: array, items: { $ref: "#/components/schemas/Track" } }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/v1/items/{id}/lyrics:
+    get:
+      summary: A song's lyrics from a .lrc or .txt file beside it, or from its tags; synced lyrics win over plain ones
+      description: Text only (no markup), at most 512 KB read. 404 when there are none or the song is not visible to the person.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Lyrics as lines; synced lines carry their start time
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Lyrics" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /api/v1/items/{id}/listened:
     post:
       summary: Report how far a track was played when it stopped; half of it, or four minutes, counts as a play
@@ -2857,6 +2871,7 @@ paths:
         - { name: format, in: query, schema: { type: string, enum: [mp3, aac, opus], default: mp3 } }
         - { name: bitrate, in: query, schema: { type: integer, default: 192 }, description: kbit/s }
         - { name: startMs, in: query, schema: { type: integer } }
+        - { name: gainDb, in: query, schema: { type: number, minimum: -30, maximum: 30 }, description: "Gain to apply while converting (ReplayGain as the player worked it out); a boost is limited to avoid clipping" }
       responses:
         "200":
           description: The audio, streamed as it is converted
@@ -3375,6 +3390,41 @@ components:
         bitrate: { type: integer }
         sampleRate: { type: integer }
         channels: { type: integer }
+        replayGain: { $ref: "#/components/schemas/ReplayGain" }
+        gapless: { $ref: "#/components/schemas/Gapless" }
+
+    ReplayGain:
+      type: object
+      description: Loudness from the file's tags; a missing field was not tagged
+      properties:
+        trackGain: { type: number, description: dB to add }
+        trackPeak: { type: number, description: Highest sample, 1 is full scale }
+        albumGain: { type: number }
+        albumPeak: { type: number }
+
+    Gapless:
+      type: object
+      description: Silence the encoder added, from the tags (iTunSMPB)
+      properties:
+        delaySamples: { type: integer }
+        paddingSamples: { type: integer }
+        samples: { type: integer, format: int64, description: Real samples, without delay and padding }
+
+    Lyrics:
+      type: object
+      properties:
+        source: { type: string, enum: [lrc, txt, embedded] }
+        synced: { type: boolean }
+        title: { type: string }
+        artist: { type: string }
+        album: { type: string }
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              startMs: { type: integer, format: int64, description: Only in synced lyrics }
+              text: { type: string }
 
     Playlist:
       type: object

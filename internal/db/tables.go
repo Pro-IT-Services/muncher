@@ -230,6 +230,11 @@ var BackupTables = []Table{
 	{Name: "playlist_entries", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"playlist_id", ColID}, {"item_id", ColID}, {"position", ColInt}, {"added_at", ColInt},
 	}},
+	{Name: "file_audio", OrderBy: "file_id", Columns: []Column{
+		{"file_id", ColID}, {"track_gain", ColFloat}, {"track_peak", ColFloat}, {"album_gain", ColFloat},
+		{"album_peak", ColFloat}, {"delay_samples", ColInt}, {"padding_samples", ColInt}, {"samples", ColInt},
+		{"has_lyrics", ColBool}, {"sidecar_lyrics", ColBool}, {"updated_at", ColInt},
+	}},
 	// Recommendations.
 	{Name: "user_item_feedback", OrderBy: "user_id, item_id", Columns: []Column{
 		{"user_id", ColID}, {"item_id", ColID}, {"feedback", ColText}, {"created_at", ColInt},
