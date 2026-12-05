@@ -32,7 +32,11 @@ type startPlaybackRequest struct {
 	ProfileName      string            `json:"profileName"`
 	MaxBitrate       int64             `json:"maxBitrate"`
 	MaxWidth         int               `json:"maxWidth"`
-	ForceTranscode   bool              `json:"forceTranscode"`
+	// Quality is a level of the quality list (original, 1080p, 720p, 720p-low,
+	// 480p); it replaces maxBitrate and maxWidth. Leave all three out to get
+	// the person's default for this connection.
+	Quality        string `json:"quality"`
+	ForceTranscode bool   `json:"forceTranscode"`
 }
 
 type markerJSON struct {
@@ -87,6 +91,7 @@ func (s *server) startPlayback(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"playId": started.PlayID, "method": plan.Method, "reasons": nonNilStrings(plan.Reasons), "backend": started.Backend,
 		"durationMs": int64(started.Duration * 1000), "versionId": version.ID, "fileId": file.ID,
+		"quality": run.quality,
 	}
 	if plan.Method == decision.Direct {
 		out["url"] = "/api/v1/files/" + file.ID + "/stream"
@@ -524,6 +529,8 @@ type playbackRun struct {
 	version *domain.Version
 	file    *domain.MediaFile
 	start   playback.StartRequest
+	// quality is the level the stream was started at, after the ceiling.
+	quality string
 }
 
 // beginPlayback picks the version and part, checks the tracks and starts
@@ -570,10 +577,16 @@ func (s *server) beginPlayback(w http.ResponseWriter, r *http.Request, item *dom
 		return nil, false
 	}
 
+	rate, width, quality, ceiling, err := s.qualityFor(r, p.User, req.Quality, req.MaxBitrate, req.MaxWidth)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		return nil, false
+	}
+
 	start := playback.StartRequest{
 		User: principal(r).User, DeviceID: p.Token.DeviceID, Client: clientName(r), IP: clientIP(r),
 		Item: item, Version: version, File: file, Input: input, Roots: s.libraryRoots(r, file.LibraryID), AudioID: req.AudioStreamID,
-		StartMs: req.StartMs, Profile: prof, MaxRate: req.MaxBitrate, Force: req.ForceTranscode, MaxWidth: req.MaxWidth,
+		StartMs: req.StartMs, Profile: prof, MaxRate: rate, Force: req.ForceTranscode, MaxWidth: width, Ceiling: ceiling,
 	}
 	if req.SubtitleStreamID != "" {
 		st, err := s.Store.Media().GetStream(ctx, req.SubtitleStreamID)
@@ -610,5 +623,5 @@ func (s *server) beginPlayback(w http.ResponseWriter, r *http.Request, item *dom
 		return nil, false
 	}
 
-	return &playbackRun{started: started, version: version, file: file, start: start}, true
+	return &playbackRun{started: started, version: version, file: file, start: start, quality: quality}, true
 }

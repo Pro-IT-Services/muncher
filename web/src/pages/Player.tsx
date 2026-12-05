@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { ArrowLeftIcon, CornersOutIcon, GearSixIcon, PauseIcon, PlayIcon, ScreencastIcon, SpeakerHighIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, ArrowLeftIcon, CornersOutIcon, GearSixIcon, PauseIcon, PlayIcon, ScreencastIcon, SpeakerHighIcon, SpeakerSlashIcon } from "@phosphor-icons/react";
 import type HlsType from "hls.js";
 import { api, ApiError, type Card, type ItemDetail, type MediaFile, type MediaStream, type SystemInfo } from "../api";
 import { loadCast, loadMedia, pickDevice, remote, type CastStart } from "../cast";
@@ -12,6 +12,8 @@ import { navigate, useLocation } from "../router";
 import { TogetherBar, useTogether } from "./Together";
 import { DEFAULT_SUBTITLE_STYLE, textCSS, type SubtitleStyle } from "../subtitleStyle";
 import { hasNativeFullscreen, setNativeFullscreen } from "../nativeApp";
+import { audioFormatName } from "../audioFormat";
+import { QUALITIES, qualityIndex } from "../quality";
 
 const REPORT_EVERY_MS = 10_000;
 
@@ -59,13 +61,11 @@ type Started = {
   trickplay?: Trickplay;
 };
 
-const QUALITIES = [
-  { label: N_("Original"), maxBitrate: 0, maxWidth: 0 },
-  { label: N_("1080p · 8 Mbit/s"), maxBitrate: 9_000_000, maxWidth: 1920 },
-  { label: N_("720p · 4 Mbit/s"), maxBitrate: 4_500_000, maxWidth: 1280 },
-  { label: N_("720p · 2 Mbit/s"), maxBitrate: 2_200_000, maxWidth: 1280 },
-  { label: N_("480p · 1 Mbit/s"), maxBitrate: 1_100_000, maxWidth: 854 },
-];
+/** Episodes started by themselves in a row, with no key or touch since. A
+ *  page-level count: the player is left and entered at every episode. */
+let autoplayRun = 0;
+/** The episode the last countdown started; any other way in starts the count again. */
+let autoplayTarget = "";
 
 function methodLabel(s: Started): string {
   const why = s.reasons.map(reasonName).join(", ");
@@ -88,6 +88,14 @@ type Prefs = {
   subtitleStyle?: SubtitleStyle | null;
   serverSubtitleStyle?: SubtitleStyle;
   segmentSkip?: Partial<Record<SegmentKind, SkipAction>>;
+  stillWatchingAfter?: number;
+  skipBackSeconds?: number;
+  skipForwardSeconds?: number;
+  defaultQualityHome?: string;
+  defaultQualityAway?: string;
+  maxQualityHome?: string;
+  maxQualityAway?: string;
+  homeNetwork?: boolean;
 };
 
 /** "+0.3" or "-1.5": a subtitle delay in seconds (later is positive). */
@@ -125,7 +133,7 @@ function streamLabel(s: MediaStream): string {
   const lang = s.language ? s.language.toUpperCase() : "";
   if (s.kind === "audio") {
     const ch = s.channelLayout || (s.channels ? t("{n} ch", { n: s.channels }) : "");
-    return [lang || t("Audio"), s.codec.toUpperCase(), ch, s.title].filter(Boolean).join(" · ");
+    return [lang || t("Audio"), audioFormatName(s.audioFormat) || s.codec.toUpperCase(), ch, s.title].filter(Boolean).join(" · ");
   }
   const pic = !s.webVtt && /pgs|dvd|dvb|xsub/.test(s.codec) ? t("burned in") : "";
   return [lang || t("Subtitles"), s.title, s.forced ? t("forced") : "", s.external ? t("external") : "", pic].filter(Boolean).join(" · ");
@@ -144,6 +152,8 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
   const [subId, setSubId] = useState("");
   const [quality, setQuality] = useState(0);
   const [upNext, setUpNext] = useState<Card | null>(null);
+  // "Are you still watching?": the next episode, held until the person answers.
+  const [stillWatching, setStillWatching] = useState<Card | null>(null);
   const [countdown, setCountdown] = useState(10);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -176,6 +186,9 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
     Promise.all([api.get<ItemDetail>(`/api/v1/items/${itemId}`), api.get<Prefs>("/api/v1/me/prefs").catch(() => null)])
       .then(([it, p]) => {
         prefs.current = p;
+        // The person's default quality for this connection, never above the ceiling.
+        const home = p?.homeNetwork ?? true;
+        setQuality(Math.max(qualityIndex(home ? p?.defaultQualityHome : p?.defaultQualityAway), qualityIndex(home ? p?.maxQualityHome : p?.maxQualityAway)));
         setSubStyle(p?.subtitleStyle ?? p?.serverSubtitleStyle ?? DEFAULT_SUBTITLE_STYLE);
         setItem(it);
       })
@@ -285,8 +298,7 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
         subtitleStreamId: subId,
         startMs,
         profile: browserProfile(),
-        maxBitrate: q.maxBitrate,
-        maxWidth: q.maxWidth,
+        quality: q.id,
       })
       .then(async (s) => {
         if (cancelled) {
@@ -411,12 +423,39 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
   useEffect(() => {
     if (!upNext) return;
     if (countdown <= 0) {
+      // Nobody pressed anything: this episode starts by itself.
+      autoplayRun++;
+      autoplayTarget = upNext.id;
       navigate(`/play/${upNext.id}`, true);
       return;
     }
     const timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => clearTimeout(timer);
   }, [upNext, countdown]);
+
+  // A key press or touch means someone is there: the episodes-in-a-row count
+  // starts again. Arriving any way but the countdown does too.
+  useEffect(() => {
+    if (autoplayTarget !== itemId) autoplayRun = 0;
+    const reset = () => {
+      autoplayRun = 0;
+    };
+    const events = ["keydown", "pointerdown", "touchstart", "wheel"] as const;
+    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    return () => events.forEach((e) => window.removeEventListener(e, reset));
+  }, [itemId]);
+
+  // Levels above the admin's ceiling for this connection are not offered (the
+  // server holds the ceiling anyway).
+  const ceilingIndex = qualityIndex(prefs.current?.homeNetwork === false ? prefs.current.maxQualityAway : prefs.current?.maxQualityHome);
+
+  // Skip lengths, per person (5 to 60 s).
+  const skipBack = () => prefs.current?.skipBackSeconds ?? 10;
+  const skipForward = () => prefs.current?.skipForwardSeconds ?? 10;
+  function skipBy(seconds: number) {
+    const v = videoRef.current;
+    if (v) v.currentTime = Math.min(v.duration || Infinity, Math.max(0, v.currentTime + seconds));
+  }
 
   // Controls fade out while watching.
   const idleTimer = useRef<number>(0);
@@ -450,6 +489,13 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
     if (item?.kind === "episode" && item.show) {
       const show = await api.get<ItemDetail>(`/api/v1/items/${item.show.id}`).catch(() => null);
       if (show?.nextUp && show.nextUp.id !== item.id) {
+        // After N episodes in a row with no input, ask instead of counting down.
+        const limit = prefs.current?.stillWatchingAfter ?? 3;
+        if (limit > 0 && autoplayRun + 1 >= limit) {
+          videoRef.current?.pause();
+          setStillWatching(show.nextUp);
+          return;
+        }
         setCountdown(10);
         setUpNext(show.nextUp);
         return;
@@ -465,7 +511,7 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
     if ((code === 3 || code === 4) && started?.method === "direct") {
       // The browser said it could play this but could not: convert instead.
       startAt.current = v?.currentTime ?? startAt.current;
-      setQuality((q) => (q === 0 ? 1 : q));
+      setQuality((q) => (q === 0 ? Math.max(1, ceilingIndex) : q));
       return;
     }
     setError(t("Playback failed. The file may have been moved or the server is unreachable."));
@@ -664,10 +710,10 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
           else v.pause();
           break;
         case "ArrowRight":
-          v.currentTime = Math.min(v.duration || Infinity, v.currentTime + 10);
+          skipBy(skipForward());
           break;
         case "ArrowLeft":
-          v.currentTime = Math.max(0, v.currentTime - 10);
+          skipBy(-skipBack());
           break;
         case "f":
           void toggleFullscreen();
@@ -889,9 +935,9 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
             <button className="icon" onClick={() => remote().playOrPause()} aria-label={remoteState.paused ? t("Play") : t("Pause")}>
               {remoteState.paused ? <PlayIcon weight="fill" aria-hidden /> : <PauseIcon weight="fill" aria-hidden />}
             </button>
-            <button onClick={() => remote().seek(Math.max(0, remoteState.time - 10))}>{t("−10 s")}</button>
+            <button onClick={() => remote().seek(Math.max(0, remoteState.time - skipBack()))}>{t("−{n} s", { n: skipBack() })}</button>
             <span className="small">{clock(remoteState.time * 1000)}</span>
-            <button onClick={() => remote().seek(remoteState.time + 10)}>{t("+10 s")}</button>
+            <button onClick={() => remote().seek(remoteState.time + skipForward())}>{t("+{n} s", { n: skipForward() })}</button>
             <button onClick={() => remote().stop()}>{t("Stop casting")}</button>
           </div>
         </div>
@@ -958,6 +1004,12 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
             aria-label={paused ? t("Play") : t("Pause")}
           >
             {paused ? <PlayIcon weight="fill" aria-hidden /> : <PauseIcon weight="fill" aria-hidden />}
+          </button>
+          <button className="icon" onClick={() => skipBy(-skipBack())} aria-label={t("Back {n} s", { n: skipBack() })} title={t("Back {n} s", { n: skipBack() })}>
+            <ArrowCounterClockwiseIcon aria-hidden />
+          </button>
+          <button className="icon" onClick={() => skipBy(skipForward())} aria-label={t("Forward {n} s", { n: skipForward() })} title={t("Forward {n} s", { n: skipForward() })}>
+            <ArrowClockwiseIcon aria-hidden />
           </button>
           <button className="icon" onClick={() => setMuted(!muted)} aria-label={muted ? t("Unmute") : t("Mute")}>
             {muted ? <SpeakerSlashIcon aria-hidden /> : <SpeakerHighIcon aria-hidden />}
@@ -1028,11 +1080,13 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
           <label>
             <span className="muted small">{t("Quality")}</span>
             <select aria-label={t("Quality")} value={quality} onChange={(e) => changeTrack("quality", Number(e.target.value))}>
-              {QUALITIES.map((q, i) => (
-                <option key={q.label} value={i}>
-                  {t(q.label)}
-                </option>
-              ))}
+              {QUALITIES.map((q, i) =>
+                i < ceilingIndex ? null : (
+                  <option key={q.id} value={i}>
+                    {t(q.label)}
+                  </option>
+                ),
+              )}
             </select>
           </label>
           {!together.group && (
@@ -1101,6 +1155,28 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
           <div className="actions">
             <button className="primary" onClick={() => navigate(`/play/${upNext.id}`, true)}>
               {t("Play now")}
+            </button>
+            <button onClick={() => back(item)}>{t("Stop")}</button>
+          </div>
+        </div>
+      )}
+
+      {stillWatching && (
+        <div className="up-next" role="alertdialog" aria-label={t("Are you still watching?")}>
+          <strong>{t("Are you still watching?")}</strong>
+          <div className="muted small">
+            {t("Up next: {title}", { title: `${episodeCode(stillWatching.parentIndexNumber, stillWatching.indexNumber)} · ${displayTitle(stillWatching.title)}` })}
+          </div>
+          <div className="actions">
+            <button
+              className="primary"
+              autoFocus
+              onClick={() => {
+                autoplayRun = 0;
+                navigate(`/play/${stillWatching.id}`, true);
+              }}
+            >
+              {t("Yes, keep playing")}
             </button>
             <button onClick={() => back(item)}>{t("Stop")}</button>
           </div>

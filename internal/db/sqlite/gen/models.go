@@ -547,6 +547,8 @@ type User struct {
 	MaxAge           sql.NullInt64
 	BlockUnrated     int64
 	Language         string
+	MaxQualityHome   string
+	MaxQualityAway   string
 }
 
 type UserHiddenWatching struct {

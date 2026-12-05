@@ -17,6 +17,7 @@ import (
 
 	"muncher/internal/db"
 	"muncher/internal/domain"
+	"muncher/internal/forwarded"
 	"muncher/internal/library"
 	"muncher/internal/playback"
 	"muncher/internal/playback/decision"
@@ -555,7 +556,7 @@ func (s *jfServer) jfPlaybackInfo(w http.ResponseWriter, r *http.Request) {
 	for _, src := range sources {
 		direct := allowDirect
 		if p.profile != nil {
-			plan := decision.Decide(decision.FromStreams(src.file, src.streams), p.profile, s.decisionRequest(p, src))
+			plan := decision.Decide(decision.FromStreams(src.file, src.streams), p.profile, s.decisionRequest(r, p, src))
 			direct = direct && plan.Method == decision.Direct
 		}
 		if !src.SupportsTranscoding && !direct {
@@ -563,6 +564,9 @@ func (s *jfServer) jfPlaybackInfo(w http.ResponseWriter, r *http.Request) {
 		}
 		if src.file.Container == probe.DiscContainer {
 			direct = false // a Blu-ray disc is only played converted
+		}
+		if decision.OverCeiling(decision.FromStreams(src.file, src.streams), ceilingFor(s.user(r), forwarded.Local(r))) {
+			direct = false // above what the admin allows this person
 		}
 		src.SupportsDirectPlay, src.SupportsDirectStream = direct, direct
 		if direct {
@@ -594,8 +598,8 @@ func (s *jfServer) jfPlaybackInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 // decisionRequest translates the app's track choices for the decision.
-func (s *jfServer) decisionRequest(p *jfPlay, src *jfMediaSource) decision.Request {
-	req := decision.Request{AudioIndex: -1, MaxBitrate: p.maxRate}
+func (s *jfServer) decisionRequest(r *http.Request, p *jfPlay, src *jfMediaSource) decision.Request {
+	req := decision.Request{AudioIndex: -1, MaxBitrate: p.maxRate, Ceiling: ceilingFor(s.user(r), forwarded.Local(r))}
 	if p.audio >= 0 && p.audio < len(src.streams) && src.streams[p.audio].Kind == "audio" {
 		req.AudioIndex = src.streams[p.audio].Index
 	}
@@ -637,6 +641,10 @@ func (s *jfServer) jfStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer fh.Close()
+	if !s.streamAllowed(r, s.user(r), f) {
+		jfError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
 	st, err := fh.Stat()
 	if err != nil || !st.Mode().IsRegular() { // a Blu-ray folder is only played converted
 		jfError(w, http.StatusNotFound, "Not found")
@@ -742,10 +750,10 @@ func (s *jfServer) startHLS(r *http.Request, it *domain.Item, p *jfPlay) error {
 	}
 	streamOnly := *prof
 	streamOnly.Containers = nil
-	dreq := s.decisionRequest(p, src)
+	dreq := s.decisionRequest(r, p, src)
 	req := playback.StartRequest{User: s.user(r), DeviceID: principal(r).Token.DeviceID, Client: parseJFAuth(r).Client,
 		IP: clientIP(r), Item: it, Version: src.version, File: src.file, Input: input, Roots: s.libraryRoots(r, src.file.LibraryID), StartMs: p.startMs,
-		Profile: &streamOnly, MaxRate: p.maxRate}
+		Profile: &streamOnly, MaxRate: p.maxRate, Ceiling: dreq.Ceiling}
 	if dreq.AudioIndex >= 0 {
 		req.AudioID = src.streams[p.audio].ID
 	}

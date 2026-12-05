@@ -48,9 +48,14 @@ type User struct {
 	BlockUnrated bool // with an age limit, also hide titles without a rating
 	// Language is the user's language ("sk", "en" …); "" until they choose
 	// one at their first sign-in (the server's default applies meanwhile).
-	Language    string
-	CreatedAt   time.Time
-	LastLoginAt *time.Time
+	Language string
+	// MaxQualityHome and MaxQualityAway are the ceilings an admin set on
+	// streaming quality (a level of the player's quality list) for
+	// connections from the home network and from outside; "" is none.
+	MaxQualityHome string
+	MaxQualityAway string
+	CreatedAt      time.Time
+	LastLoginAt    *time.Time
 }
 
 // ErrInvalidUsername is returned by ValidateUsername.

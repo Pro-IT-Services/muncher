@@ -96,6 +96,10 @@ type Request struct {
 	MaxBitrate     int64  // bits per second; 0 unlimited
 	MaxWidth       int    // 0: 1920 when transcoding
 	ForceTranscode bool
+	// Ceiling is a level (see Levels) the admin allows this person at most,
+	// for this connection; "" is none. Whatever else the request says, the
+	// plan stays inside it.
+	Ceiling string
 }
 
 // VideoOut describes an encode.
@@ -164,6 +168,11 @@ func Decide(src Source, prof *Profile, req Request) Plan {
 }
 
 func decide(src Source, prof *Profile, req Request, burnImages bool) Plan {
+	if src.Video == nil {
+		// Audio only: the ceiling is about picture quality.
+		req.Ceiling = ""
+	}
+	req = req.capped()
 	plan := Plan{Audio: AudioOut{Index: -1}}
 
 	audio := pickAudio(src.Audio, req.AudioIndex)
@@ -174,7 +183,8 @@ func decide(src Source, prof *Profile, req Request, burnImages bool) Plan {
 	if src.Video != nil {
 		videoProblems = videoIssues(*src.Video, prof)
 	}
-	overBitrate := req.MaxBitrate > 0 && src.Bitrate > req.MaxBitrate
+	overBitrate := req.MaxBitrate > 0 && (src.Bitrate > req.MaxBitrate || (src.Bitrate <= 0 && req.limited()))
+	overCeiling := req.overCeiling(src.Video)
 
 	// Audio checks.
 	var audioProblems []string
@@ -201,7 +211,7 @@ func decide(src Source, prof *Profile, req Request, burnImages bool) Plan {
 	}
 
 	containerOK := slices.Contains(prof.Containers, src.Container)
-	videoOK := len(videoProblems) == 0 && !overBitrate
+	videoOK := len(videoProblems) == 0 && !overBitrate && !overCeiling
 	// Audio-only files have nothing to copy or encode on the video side.
 	videoCopyHLS := videoOK && (src.Video == nil || prof.hlsVideo(src.Video.Codec))
 
@@ -217,6 +227,9 @@ func decide(src Source, prof *Profile, req Request, burnImages bool) Plan {
 		plan.because(videoProblems...)
 		if overBitrate {
 			plan.because(ReasonBitrate)
+		}
+		if overCeiling {
+			plan.because(ReasonResolution)
 		}
 		if len(plan.Reasons) == 0 {
 			// The video would play, but not in an HLS stream from this

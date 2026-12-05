@@ -121,3 +121,6 @@ DELETE FROM user_totp WHERE user_id = sqlc.arg(user_id);
 
 -- name: ListTOTPEnabledUsers :many
 SELECT user_id FROM user_totp WHERE enabled;
+
+-- name: SetUserMaxQuality :exec
+UPDATE users SET max_quality_home = sqlc.arg(max_quality_home), max_quality_away = sqlc.arg(max_quality_away) WHERE id = sqlc.arg(id);

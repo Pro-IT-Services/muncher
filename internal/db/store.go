@@ -540,6 +540,8 @@ type UserRepo interface {
 	SetPrefs(ctx context.Context, id, prefs string) error
 	// SetDisplayName changes only the display name.
 	SetDisplayName(ctx context.Context, id, name string) error
+	// SetMaxQuality changes only the streaming quality ceilings (home network, outside).
+	SetMaxQuality(ctx context.Context, id, home, away string) error
 	// SetLanguage changes only the user's language.
 	SetLanguage(ctx context.Context, id, language string) error
 	// Languages lists the languages enabled users have chosen.

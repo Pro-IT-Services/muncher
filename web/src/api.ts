@@ -286,6 +286,8 @@ export type MediaStream = {
   hdrFormat?: string;
   channels?: number;
   channelLayout?: string;
+  /** Badge of an audio track: atmos, dtsx, dtshdma, dts, truehd or eac3. */
+  audioFormat?: string;
   bitrate?: number;
   webVtt?: boolean;
 };

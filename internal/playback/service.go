@@ -277,6 +277,9 @@ type StartRequest struct {
 	MaxRate  int64
 	Force    bool
 	MaxWidth int
+	// Ceiling is the quality level the admin allows this person on this
+	// connection ("" none); the decision never goes above it.
+	Ceiling string
 }
 
 // Started is how the client should play.
@@ -295,7 +298,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (*Started, error)
 		return nil, err
 	}
 	src := decision.FromStreams(req.File, streams)
-	dreq := decision.Request{AudioIndex: -1, MaxBitrate: req.MaxRate, ForceTranscode: req.Force, MaxWidth: req.MaxWidth}
+	dreq := decision.Request{AudioIndex: -1, MaxBitrate: req.MaxRate, ForceTranscode: req.Force, MaxWidth: req.MaxWidth, Ceiling: req.Ceiling}
 	// A Blu-ray disc is always converted: its streams cannot be copied out
 	// chunk by chunk (no keyframe index for a whole disc in reasonable time).
 	if probe.IsDisc(req.Input) {

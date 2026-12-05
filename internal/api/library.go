@@ -458,8 +458,11 @@ type streamJSON struct {
 	HDRFormat     string   `json:"hdrFormat,omitempty"`
 	Channels      *int     `json:"channels,omitempty"`
 	ChannelLayout string   `json:"channelLayout,omitempty"`
-	Bitrate       *int64   `json:"bitrate,omitempty"`
-	WebVTT        bool     `json:"webVtt,omitempty"` // can be loaded as a browser text track
+	// AudioFormat is the badge of an audio stream: atmos, dtsx, dtshdma, dts,
+	// truehd or eac3; left out for other formats.
+	AudioFormat string `json:"audioFormat,omitempty"`
+	Bitrate     *int64 `json:"bitrate,omitempty"`
+	WebVTT      bool   `json:"webVtt,omitempty"` // can be loaded as a browser text track
 }
 
 type fileJSON struct {
@@ -647,7 +650,8 @@ func (s *server) versionsJSON(r *http.Request, itemID string, admin bool) ([]ver
 					Title: st.Title, Default: st.Default, Forced: st.Forced, External: st.External, Width: st.Width,
 					Height: st.Height, FrameRate: st.FrameRate, BitDepth: st.BitDepth, HDRFormat: st.HDRFormat,
 					Channels: st.Channels, ChannelLayout: st.ChannelLayout, Bitrate: st.Bitrate,
-					WebVTT: st.External && subtitle.BrowserReady(st.Codec),
+					WebVTT:      st.External && subtitle.BrowserReady(st.Codec),
+					AudioFormat: audioFormatOf(st),
 				})
 			}
 			chapters, err := s.Store.Media().ListChapters(ctx, f.ID)
@@ -809,6 +813,10 @@ func (s *server) streamFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer fh.Close()
+	if !s.streamAllowed(r, principal(r).User, f) {
+		writeError(w, http.StatusForbidden, "forbidden", "above the streaming quality allowed for your account; play it through the player")
+		return
+	}
 	st, err := fh.Stat()
 	if err != nil {
 		s.internalError(w, "stat media file", err)
