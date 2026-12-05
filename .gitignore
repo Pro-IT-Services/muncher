@@ -30,3 +30,6 @@ graphify-out/
 
 # Local editor session data and worktrees
 /.claude/
+
+# Plans and other working notes stay local
+docs/PLAN.md
