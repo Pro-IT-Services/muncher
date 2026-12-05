@@ -66,7 +66,7 @@ var fields = map[string]fieldSpec{
 	"played":       {typ: typDays, ops: dayOps, min: 1, max: 36500},
 	"play_count":   {typ: typNum, ops: numOps, min: 0, max: 1000000},
 	"favorite":     {typ: typBool, ops: boolOps},
-	"rating":       {typ: typRate, ops: rateOps}, // the owner's thumbs: up, down or none
+	"rating":       {typ: typRate, ops: rateOps},                     // the owner's thumbs: up, down or none
 	"length":       {typ: typNum, ops: numOps, min: 0, max: 1000000}, // seconds
 }
 

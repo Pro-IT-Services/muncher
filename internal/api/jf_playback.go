@@ -17,7 +17,6 @@ import (
 
 	"muncher/internal/db"
 	"muncher/internal/domain"
-	"muncher/internal/forwarded"
 	"muncher/internal/library"
 	"muncher/internal/playback"
 	"muncher/internal/playback/decision"
@@ -565,7 +564,7 @@ func (s *jfServer) jfPlaybackInfo(w http.ResponseWriter, r *http.Request) {
 		if src.file.Container == probe.DiscContainer {
 			direct = false // a Blu-ray disc is only played converted
 		}
-		if decision.OverCeiling(decision.FromStreams(src.file, src.streams), ceilingFor(s.user(r), forwarded.Local(r))) {
+		if decision.OverCeiling(decision.FromStreams(src.file, src.streams), ceilingFor(s.user(r), homeNetwork(r, inContainer()))) {
 			direct = false // above what the admin allows this person
 		}
 		src.SupportsDirectPlay, src.SupportsDirectStream = direct, direct
@@ -599,7 +598,7 @@ func (s *jfServer) jfPlaybackInfo(w http.ResponseWriter, r *http.Request) {
 
 // decisionRequest translates the app's track choices for the decision.
 func (s *jfServer) decisionRequest(r *http.Request, p *jfPlay, src *jfMediaSource) decision.Request {
-	req := decision.Request{AudioIndex: -1, MaxBitrate: p.maxRate, Ceiling: ceilingFor(s.user(r), forwarded.Local(r))}
+	req := decision.Request{AudioIndex: -1, MaxBitrate: p.maxRate, Ceiling: ceilingFor(s.user(r), homeNetwork(r, inContainer()))}
 	if p.audio >= 0 && p.audio < len(src.streams) && src.streams[p.audio].Kind == "audio" {
 		req.AudioIndex = src.streams[p.audio].Index
 	}

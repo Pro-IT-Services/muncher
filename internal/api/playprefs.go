@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"muncher/internal/domain"
-	"muncher/internal/forwarded"
 	"muncher/internal/playback/decision"
 	"muncher/internal/probe"
 )
@@ -181,15 +180,17 @@ func ceilingFor(u *domain.User, home bool) string {
 // gets the person's default for this connection. The ceiling is not applied
 // here but passed on to the decision, which holds it whatever the numbers.
 // Home is decided from the connection alone, through the trusted proxies
-// (forwarded.Local), never from anything the client sends.
+// (homeNetwork: forwarded.Local, and in a container only loopback or a trusted
+// proxy), never from anything the client sends.
 func (s *server) qualityFor(r *http.Request, u *domain.User, level string, rate int64, width int) (outRate int64, outWidth int, chosen, ceiling string, err error) {
-	ceiling = ceilingFor(u, forwarded.Local(r))
+	home := homeNetwork(r, inContainer())
+	ceiling = ceilingFor(u, home)
 	if level != "" && !decision.ValidLevel(level) {
 		return 0, 0, "", "", errors.New("unknown quality level")
 	}
 	if level == "" && rate == 0 && width == 0 {
 		p := playPrefsOf(u.Prefs)
-		if forwarded.Local(r) {
+		if home {
 			level = p.QualityHome
 		} else {
 			level = p.QualityAway
@@ -210,7 +211,7 @@ func (s *server) qualityFor(r *http.Request, u *domain.User, level string, rate 
 // (the playback decision converts such files instead). Downloads are a
 // separate right and are not checked here.
 func (s *server) streamAllowed(r *http.Request, u *domain.User, f *domain.MediaFile) bool {
-	ceiling := ceilingFor(u, forwarded.Local(r))
+	ceiling := ceilingFor(u, homeNetwork(r, inContainer()))
 	if ceiling == "" {
 		return true
 	}

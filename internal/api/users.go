@@ -17,7 +17,6 @@ import (
 	"muncher/internal/auth"
 	"muncher/internal/db"
 	"muncher/internal/domain"
-	"muncher/internal/forwarded"
 	"muncher/internal/lang"
 	"muncher/internal/metadata"
 	"muncher/internal/notify"
@@ -705,7 +704,7 @@ func (s *server) prefsOf(r *http.Request, stored string) Prefs {
 	p.DefaultQualityHome, p.DefaultQualityAway = pp.QualityHome, pp.QualityAway
 	p.ReplayGainMode, p.UntaggedGainDb, p.Gapless, p.MusicSettingsSaved = pp.ReplayGain, pp.UntaggedDb, pp.Gapless, pp.MusicSaved
 	u := principal(r).User
-	p.HomeNetwork = forwarded.Local(r)
+	p.HomeNetwork = homeNetwork(r, inContainer())
 	p.MaxQualityHome, p.MaxQualityAway = ceilingFor(u, true), ceilingFor(u, false)
 	// A default chosen before an admin lowered the ceiling shows as the ceiling.
 	if decision.Exceeds(p.DefaultQualityHome, p.MaxQualityHome) && p.MaxQualityHome != "" {
