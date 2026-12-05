@@ -7,6 +7,7 @@ import { count } from "../format";
 import { N_, t } from "../i18n";
 import { Link, navigate } from "../router";
 import { RequestRow, StatusBadge } from "./Requests";
+import { loadWatchlist, watchlistTmdb } from "../watching";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -157,6 +158,21 @@ export function DiscoverTitlePage({ mediaType, tmdbId, isAdmin }: { mediaType: s
   }, [mediaType, tmdbId]);
   useEffect(load, [load]);
   useLiveEvent("request", load);
+  // Whether this title is on the person's watchlist (a library title or one waiting for it).
+  const [onList, setOnList] = useState(false);
+  useEffect(() => {
+    loadWatchlist()
+      .then((l) => setOnList(l.some((e) => e.tmdbId === Number(tmdbId) && e.kind === mediaType)))
+      .catch(() => setOnList(false));
+  }, [mediaType, tmdbId]);
+  async function toggleList() {
+    try {
+      await watchlistTmdb(mediaType === "show" ? "show" : "movie", Number(tmdbId), !onList);
+      setOnList(!onList);
+    } catch (e) {
+      setError(message(e));
+    }
+  }
 
   if (error) return <Alert>{error}</Alert>;
   if (!d) return <p className="muted">{t("Loading…")}</p>;
@@ -224,6 +240,7 @@ export function DiscoverTitlePage({ mediaType, tmdbId, isAdmin }: { mediaType: s
             {!show && limits?.can4k && limits.movie4k && !d.requests.some((r) => r.is4k && open.includes(r.status)) && (
               <button onClick={() => setAsking("4k")}>{t("Request in 4K")}</button>
             )}
+            <button onClick={() => void toggleList()}>{onList ? t("On your watchlist") : t("Add to watchlist")}</button>
             <a
               className="button"
               href={`https://www.themoviedb.org/${show ? "tv" : "movie"}/${d.tmdbId}`}

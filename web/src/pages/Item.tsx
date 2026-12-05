@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { PlayIcon } from "@phosphor-icons/react";
+import { PlayIcon, ThumbsDownIcon, ThumbsUpIcon } from "@phosphor-icons/react";
 import { api, imageUrl, type Credit, type ItemDetail, type MediaStream, type RecCard, type Version } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
@@ -18,6 +18,7 @@ import { PhotoItem } from "./Photos";
 import { RecommendationRow, setNotInterested } from "../recommend";
 import { seasonsInWatchOrder, useWatchOrder, WatchOrder } from "../watchOrder";
 import { TitleCopies } from "./AdminDuplicates";
+import { hideFromContinue, rateTitle, watchlistItem, type MissingEpisodes } from "../watching";
 
 const RATING_NAMES = { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic" } as const;
 
@@ -75,6 +76,17 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
       .then((r) => setSimilar(r.items))
       .catch(() => setSimilar([]));
   }, [id, videoKind]);
+  // Episodes the library lacks, for people who switched that on (Account).
+  const [missing, setMissing] = useState<MissingEpisodes | null>(null);
+  const showOrSeason = item?.id === id && (item.kind === "show" || item.kind === "season");
+  useEffect(() => {
+    setMissing(null);
+    if (!showOrSeason) return;
+    api
+      .get<MissingEpisodes>(`/api/v1/items/${id}/missing-episodes`)
+      .then(setMissing)
+      .catch(() => setMissing(null));
+  }, [id, showOrSeason]);
   const watchOrder = useWatchOrder(
     id,
     item?.id === id && ((item.kind === "season" && !!item.show) || ((item.kind === "show" || item.kind === "movie") && !!item.externalIds?.anilist)),
@@ -110,6 +122,24 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
     load();
   }
 
+  async function thumb(v: -1 | 0 | 1) {
+    if (!item) return;
+    await rateTitle(item.id, (item.userData.rating ?? 0) === v ? 0 : v).catch((e) => setError(String(e.message)));
+    load();
+  }
+
+  async function toggleWatchlist() {
+    if (!item) return;
+    await watchlistItem(item.id, !item.userData.watchlist).catch((e) => setError(String(e.message)));
+    load();
+  }
+
+  async function toggleHidden() {
+    if (!item) return;
+    await hideFromContinue(item.id, !item.userData.hiddenFromContinue).catch((e) => setError(String(e.message)));
+    load();
+  }
+
   async function togglePlayed() {
     if (!item) return;
     await api.post(`/api/v1/items/${id}/played`, { played: !item.userData.played }).catch((e) => setError(String(e.message)));
@@ -131,6 +161,32 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
     >
       {item.userData.notInterested ? t("Recommend it again") : t("Not interested")}
     </button>
+  );
+  const rated = item.userData.rating ?? 0;
+  const watchingButtons = (
+    <>
+      {["movie", "show", "episode"].includes(item.kind) && (
+        <span className="thumbs">
+          <button aria-pressed={rated === 1} title={t("I like this")} aria-label={t("I like this")} onClick={() => void thumb(1)}>
+            <ThumbsUpIcon weight={rated === 1 ? "fill" : "regular"} aria-hidden />
+          </button>
+          <button aria-pressed={rated === -1} title={t("I don't like this")} aria-label={t("I don't like this")} onClick={() => void thumb(-1)}>
+            <ThumbsDownIcon weight={rated === -1 ? "fill" : "regular"} aria-hidden />
+          </button>
+        </span>
+      )}
+      {(item.kind === "movie" || item.kind === "show") && (
+        <button onClick={() => void toggleWatchlist()}>{item.userData.watchlist ? t("On your watchlist") : t("Add to watchlist")}</button>
+      )}
+      {(item.userData.hiddenFromContinue || (["movie", "show"].includes(item.kind) && (item.userData.positionMs > 0 || !!item.nextUp))) && (
+        <button
+          onClick={() => void toggleHidden()}
+          title={item.userData.hiddenFromContinue ? undefined : t("Takes it off Continue Watching. Your progress is kept.")}
+        >
+          {item.userData.hiddenFromContinue ? t("Show in Continue Watching") : t("Hide from Continue Watching")}
+        </button>
+      )}
+    </>
   );
   const version: Version | undefined = item.versions?.[versionIdx];
   const file = version?.files[0];
@@ -179,7 +235,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
         </div>
       )}
       <div className={still ? "detail detail-wide" : "detail"}>
-        <Poster title={posterTitle} imageId={still ? item.stillId : item.posterId} wide={still} />
+        <Poster title={posterTitle} imageId={still ? item.stillId : item.posterId} wide={still} spoiler={item.spoiler} />
         <div className="detail-body">
           {heading && <div className="muted">{heading}</div>}
           {item.logoId && (item.kind === "movie" || item.kind === "show") && (
@@ -279,6 +335,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               )}
               <button onClick={() => void togglePlayed()}>{item.userData.played ? t("Mark unwatched") : t("Mark watched")}</button>
               {!allMissing && <button onClick={() => setDialog("download")}>{t("Download")}</button>}
+              {watchingButtons}
               {interestButton}
             </div>
           )}
@@ -293,6 +350,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
                 </button>
               )}
               <button onClick={() => void togglePlayed()}>{t("Mark all watched")}</button>
+              {watchingButtons}
               {interestButton}
             </div>
           )}
@@ -451,6 +509,27 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
           ) : (
             <Grid cards={item.kind === "show" ? seasonsInWatchOrder(item.children, watchOrder.shelf) : item.children} />
           )}
+        </section>
+      )}
+
+      {missing?.enabled && missing.seasons.length > 0 && (
+        <section className="row">
+          <h2>{t("Missing episodes")}</h2>
+          <p className="muted small">{t("These have aired but are not in the library.")}</p>
+          {missing.seasons.map((s) => (
+            <div key={s.season}>
+              {item.kind === "show" && <h3 className="subhead">{t("Season {n}", { n: s.season })}</h3>}
+              <ul className="missing-list">
+                {s.episodes.map((e) => (
+                  <li key={e.number}>
+                    <span className="ep-num">{e.number}</span>
+                    <span className="grow">{e.title ? displayTitle(e.title) : t("Episode {n}", { n: e.number })}</span>
+                    {e.airDate && <span className="muted small">{day(e.airDate)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </section>
       )}
 

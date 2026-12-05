@@ -23,6 +23,7 @@ import (
 	"muncher/internal/library"
 	"muncher/internal/manager"
 	"muncher/internal/metadata"
+	"muncher/internal/notify"
 	"muncher/internal/photos"
 	"muncher/internal/playback"
 	"muncher/internal/recommend"
@@ -63,6 +64,8 @@ type Deps struct {
 	Photos *photos.Renderer
 	// Recommend ranks the library for each person (one is made when nil).
 	Recommend *recommend.Engine
+	// Notify tells people about watchlist titles that arrived (optional).
+	Notify *notify.Service
 }
 
 // JellyfinSettings are whether the Jellyfin-compatible API runs, and where.
@@ -125,6 +128,14 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/items/{id}/similar", s.authed(s.itemScoped(s.feature(recommendationsOn, s.similarItems)))},
 		{"GET", "/api/v1/items/{id}/watch-order", s.authed(s.itemScoped(s.watchOrder))},
 		{"POST", "/api/v1/items/{id}/not-interested", s.authed(s.itemScoped(s.feature(recommendationsOn, s.setNotInterested)))},
+		// Home and watching: hide from Continue Watching, thumbs, watchlist, missing episodes.
+		{"PUT", "/api/v1/items/{id}/continue-hidden", s.authed(s.itemScoped(s.setContinueHidden))},
+		{"PUT", "/api/v1/items/{id}/rating", s.authed(s.itemScoped(s.setRating))},
+		{"PUT", "/api/v1/items/{id}/watchlist", s.authed(s.itemScoped(s.setItemWatchlist))},
+		{"GET", "/api/v1/items/{id}/missing-episodes", s.authed(s.itemScoped(s.missingEpisodes))},
+		{"GET", "/api/v1/watchlist", s.authed(s.myWatchlist)},
+		{"PUT", "/api/v1/watchlist/tmdb/{type}/{id}", s.authed(s.putTmdbWatchlist)},
+		{"DELETE", "/api/v1/watchlist/tmdb/{type}/{id}", s.authed(s.deleteTmdbWatchlist)},
 		{"GET", "/api/v1/items/{id}", s.authed(s.itemScoped(s.itemDetail))},
 		{"GET", "/api/v1/items/{id}/children", s.authed(s.itemScoped(s.itemChildren))},
 		{"POST", "/api/v1/items/{id}/progress", s.authed(s.itemScoped(s.reportProgress))},

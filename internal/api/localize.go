@@ -80,6 +80,19 @@ func (l *localizer) tagline(id, own string) string {
 
 // cards turns item cards into JSON with titles in the viewer's language.
 func (s *server) cards(ctx context.Context, u *domain.User, cs []*domain.ItemCard) []cardJSON {
+	out := s.localCards(ctx, u, cs)
+	// Hide spoilers: unwatched episodes keep only their number.
+	if p := watchPrefsOf(u); p.HideSpoilers {
+		for i, c := range cs {
+			if hideSpoiler(p, c.Kind, c.Played) {
+				redactCard(&out[i])
+			}
+		}
+	}
+	return out
+}
+
+func (s *server) localCards(ctx context.Context, u *domain.User, cs []*domain.ItemCard) []cardJSON {
 	out := toCards(cs)
 	ids := make([]string, 0, 2*len(cs))
 	for _, c := range cs {

@@ -324,6 +324,10 @@ func (a *App) enterNormal(store db.Store) {
 		if err := notifier.NewTitles(ctx, libraryID, since); err != nil {
 			a.log.Warn("notifying about new titles", "err", err)
 		}
+		// Watchlist titles that just arrived are linked and announced.
+		if err := notifier.WatchlistArrivals(ctx, ""); err != nil {
+			a.log.Warn("checking watchlists against the library", "err", err)
+		}
 		// Requests for titles that just arrived are fulfilled.
 		if _, err := reqs.CheckAvailability(ctx); err != nil {
 			a.log.Warn("checking requests against the library", "err", err)
@@ -466,7 +470,7 @@ func (a *App) enterNormal(store db.Store) {
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
 		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb, Manager: mgr,
-		Requests: reqs, Downloads: dls, Together: tog, Recommend: rec,
+		Requests: reqs, Downloads: dls, Together: tog, Recommend: rec, Notify: notifier,
 	}
 	if ffmpegPath != "" {
 		deps.Photos = photos.NewRenderer(ffmpegPath, filepath.Join(a.paths.CacheDir, "photos"))

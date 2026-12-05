@@ -368,7 +368,12 @@ paths:
 
   /api/v1/home:
     get:
-      summary: Continue watching and recently added (episodes grouped by show)
+      summary: Continue watching (with Next Up) and recently added (episodes grouped by show)
+      description: >
+        `continueWatching` merges started movies and episodes with Next Up (cards with `nextUp`
+        true: the first unwatched episode after the last one watched, for shows watched in the
+        last six months), newest activity first. Titles hidden with `PUT /items/{id}/continue-hidden`
+        are left out of both until played again.
       responses:
         "200":
           description: Home rows
@@ -2827,6 +2832,196 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
 
+  # Home and watching: hide from Continue Watching, thumbs, watchlist, missing episodes.
+  /api/v1/items/{id}/continue-hidden:
+    put:
+      summary: Hide a title from the caller's Continue Watching and Next Up, or show it again
+      description: >
+        The movie, or the show of an episode or season. Progress is kept; playing the title again
+        shows it again. The Jellyfin-compatible `/Shows/NextUp` and resume lists follow it. The item
+        page's `userData.hiddenFromContinue` shows the state. 422 for anything but a movie, show,
+        season or episode.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hidden: { type: boolean }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hidden: { type: boolean }
+                  itemId: { type: string, description: The movie or show that was hidden }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/rating:
+    put:
+      summary: Give a title a thumbs up (1) or down (-1), or take it back (0)
+      description: >
+        Per person. Thumbs up on a movie or show steers recommendations more than a favourite,
+        thumbs down counts like "not interested". The Jellyfin-compatible API maps it to
+        `UserData.Likes` and `UserData.Rating`. 422 for anything but a movie, show or episode.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rating: { type: integer, enum: [-1, 0, 1] }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rating: { type: integer }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/watchlist:
+    put:
+      summary: Put a movie or show on the caller's watchlist, or take it off
+      description: >
+        The item page's `userData.watchlist` shows the state. 422 for anything but a movie or show,
+        or when the list is full (1000 titles).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                watchlist: { type: boolean }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  watchlist: { type: boolean }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/{id}/missing-episodes:
+    get:
+      summary: Aired episodes of a show or season that the library lacks
+      description: >
+        From the TMDb data the admin missing-episodes report uses; specials are left out. Empty
+        (`enabled` false) unless the caller switched `showMissingEpisodes` on in their preferences.
+        `unavailable` is true when TMDb could not be asked (no key, or unreachable). With
+        `hideSpoilers` on, episode titles are left out.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The missing episodes by season
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  unavailable: { type: boolean }
+                  seasons:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        season: { type: integer }
+                        episodes:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              number: { type: integer }
+                              title: { type: string }
+                              airDate: { type: string }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/watchlist:
+    get:
+      summary: The caller's watchlist, newest first
+      description: >
+        Library titles come with a card. Titles added from Discover that are not in a library the
+        caller can see have `tmdbId`, `year` and `posterUrl`; open `/discover/{type}/{tmdbId}` for
+        the request flow. When such a title arrives in a library the caller can see, the entry
+        links to it (`arrived`) and the caller gets a notification.
+      responses:
+        "200":
+          description: The list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        kind: { type: string, enum: [movie, show] }
+                        title: { type: string }
+                        itemId: { type: string }
+                        card: { $ref: "#/components/schemas/Card" }
+                        tmdbId: { type: integer }
+                        year: { type: integer }
+                        posterUrl: { type: string }
+                        addedAt: { type: string, format: date-time }
+                        arrived: { type: boolean }
+
+  /api/v1/watchlist/tmdb/{type}/{id}:
+    put:
+      summary: Put a Discover title on the watchlist
+      description: >
+        `type` is movie or show, `id` the TMDb id. The title is read from TMDb with the server's
+        key. If it is already in a library the caller can see, that library title goes on the
+        list (`itemId`); otherwise the entry waits for it. Needs Discover (requests on, caller
+        allowed to request). 404 for an unknown title.
+      parameters:
+        - { name: type, in: path, required: true, schema: { type: string, enum: [movie, show] } }
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: On the list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  watchlist: { type: boolean }
+                  itemId: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Take a Discover title off the watchlist
+      parameters:
+        - { name: type, in: path, required: true, schema: { type: string, enum: [movie, show] } }
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Off the list }
+        "404": { $ref: "#/components/responses/Error" }
+
   /api/v1/items/{id}/favorite:
     post:
       summary: Mark an item as a favourite, or not
@@ -3802,6 +3997,8 @@ components:
           nullable: true
           description: "The whole watch order on anime pages; null follows the server's default. Left out of a PUT: kept as it is."
         serverWatchOrderList: { type: boolean, readOnly: true, description: "The server's default (Features.watchOrderList)" }
+        hideSpoilers: { type: boolean, default: false, description: "Unwatched episodes show only their number and a blurred still. Left out of a PUT: kept as it is." }
+        showMissingEpisodes: { type: boolean, default: false, description: "Show and season pages list aired episodes the library lacks (GET /items/{id}/missing-episodes). Left out of a PUT: kept as it is." }
 
     Notification:
       type: object
@@ -4180,6 +4377,8 @@ components:
         unplayedCount: { type: integer }
         lastPlayedAt: { type: string, format: date-time }
         newEpisodes: { type: integer }
+        nextUp: { type: boolean, description: "Home: the next episode of a show the caller is watching, not one they started" }
+        spoiler: { type: boolean, description: "An unwatched episode whose title was held back (hideSpoilers); show its still blurred" }
         posterId: { type: string, description: "Image id for /images/{id}" }
         backdropId: { type: string }
 
@@ -4239,6 +4438,9 @@ components:
         positionMs: { type: integer }
         lastPlayedAt: { type: string, format: date-time }
         notInterested: { type: boolean, description: "Movies and shows: the caller said they are not interested (absent: no)" }
+        rating: { type: integer, enum: [-1, 0, 1], description: "Movies, shows and episodes: the caller's thumbs, 0 for none" }
+        hiddenFromContinue: { type: boolean, description: "Movies, shows, seasons and episodes: the title (an episode's or season's show) is hidden from Continue Watching and Next Up" }
+        watchlist: { type: boolean, description: "Movies and shows: on the caller's watchlist" }
 
     RecommendationReason:
       type: object

@@ -253,6 +253,10 @@ func (x itemRepo) SetRuntime(ctx context.Context, id string, runtimeMs *int64) e
 }
 
 func (x itemRepo) Delete(ctx context.Context, id string) error {
+	// Watchlist entries that name a TMDb title go back to waiting for it.
+	if err := x.w.DetachWatchlistItem(ctx, nstr(id)); err != nil {
+		return mapErr(err)
+	}
 	return mapErr(x.w.DeleteItem(ctx, id))
 }
 
@@ -277,6 +281,9 @@ func (x itemRepo) RefreshAvailability(ctx context.Context, libraryID string) err
 }
 
 func (x itemRepo) DeleteUnavailable(ctx context.Context, libraryID string) (int64, error) {
+	if err := x.w.DetachWatchlistUnavailable(ctx, libraryID); err != nil {
+		return 0, mapErr(err)
+	}
 	n, err := x.w.DeleteUnavailableLeaves(ctx, libraryID)
 	if err != nil {
 		return 0, mapErr(err)
@@ -657,8 +664,19 @@ func (x userDataRepo) Upsert(ctx context.Context, d *domain.UserItemData) error 
 	}))
 }
 
+// Copy moves what people keep about one item to another (a title that moved
+// to a new item): watch state, thumbs, hidden flags and watchlist entries.
 func (x userDataRepo) Copy(ctx context.Context, fromItemID, toItemID string) error {
-	return mapErr(x.w.CopyUserItemData(ctx, gen.CopyUserItemDataParams{ToItemID: toItemID, FromItemID: fromItemID}))
+	if err := x.w.CopyUserItemData(ctx, gen.CopyUserItemDataParams{ToItemID: toItemID, FromItemID: fromItemID}); err != nil {
+		return mapErr(err)
+	}
+	if err := x.w.CopyUserRatings(ctx, gen.CopyUserRatingsParams{ToItemID: toItemID, FromItemID: fromItemID}); err != nil {
+		return mapErr(err)
+	}
+	if err := x.w.CopyHiddenWatching(ctx, gen.CopyHiddenWatchingParams{ToItemID: toItemID, FromItemID: fromItemID}); err != nil {
+		return mapErr(err)
+	}
+	return mapErr(x.w.MoveWatchlistItem(ctx, gen.MoveWatchlistItemParams{ToItemID: nstr(toItemID), FromItemID: nstr(fromItemID)}))
 }
 
 func (x mediaRepo) ExternalSubtitlePaths(ctx context.Context, libraryID string) (map[string][]string, error) {

@@ -276,6 +276,16 @@ func TestMovesKeepWatchState(t *testing.T) {
 	// Fixing a wrong name moves the file to another movie; the watch state follows.
 	arrival := e.byTitle("Arrival")
 	e.watch(arrival.ID, 2_000_000)
+	// Thumbs, a hidden flag and a watchlist entry are the person's too.
+	if err := e.store.Recommend().SetRating(bg, e.user.ID, arrival.ID, domain.RatingUp, db.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.UserData().SetHidden(bg, e.user.ID, arrival.ID, true, db.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.Watchlist().Add(bg, &domain.WatchlistEntry{UserID: e.user.ID, Kind: domain.ItemMovie, ItemID: arrival.ID, TmdbID: 329865}, 0); err != nil {
+		t.Fatal(err)
+	}
 	e.move("Arrival (2016).mkv", "Arrival Fixed (2016)/Arrival Fixed (2016).mkv")
 	r = e.scan()
 	if r.Moved != 1 {
@@ -284,6 +294,15 @@ func TestMovesKeepWatchState(t *testing.T) {
 	fixed := e.byTitle("Arrival Fixed")
 	if e.position(fixed.ID) != 2_000_000 {
 		t.Fatal("watch state did not follow the renamed file")
+	}
+	if n, err := e.store.Recommend().Rating(bg, e.user.ID, fixed.ID); err != nil || n != domain.RatingUp {
+		t.Fatalf("thumb after the rename: %d, %v", n, err)
+	}
+	if h, err := e.store.UserData().Hidden(bg, e.user.ID, fixed.ID); err != nil || !h {
+		t.Fatalf("hidden flag after the rename: %v, %v", h, err)
+	}
+	if has, err := e.store.Watchlist().Has(bg, e.user.ID, fixed.ID); err != nil || !has {
+		t.Fatalf("watchlist entry after the rename: %v, %v", has, err)
 	}
 	if len(e.top()) != 2 {
 		t.Fatalf("old empty item left behind: %v", titles(e.top()))

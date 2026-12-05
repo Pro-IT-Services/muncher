@@ -165,7 +165,11 @@ func (e *Engine) buildSocial(ctx context.Context, ix *index) (*social, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read watching: %w", err)
 	}
-	return buildSocial(ix, rows, e.now()), nil
+	ratings, err := e.store.Recommend().Ratings(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("read ratings: %w", err)
+	}
+	return buildSocialWith(ix, rows, ratings, e.now()), nil
 }
 
 // current returns the index and social data, building them if there are
@@ -207,6 +211,10 @@ func (e *Engine) state(ctx context.Context, userID string, ix *index, soc *socia
 	if err != nil {
 		return nil, err
 	}
+	rated, err := e.store.Recommend().Ratings(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	var latest, fbLatest int64
 	for _, r := range rows {
 		latest = max(latest, r.UpdatedAt.UnixMilli())
@@ -218,7 +226,11 @@ func (e *Engine) state(ctx context.Context, userID string, ix *index, soc *socia
 	if soc != nil {
 		socAt = soc.built.UnixMilli()
 	}
-	key := fmt.Sprintf("%d/%d/%d/%d/%d/%d", ix.seq, socAt, len(rows), latest, len(fb), fbLatest)
+	var ratedLatest int64
+	for _, r := range rated {
+		ratedLatest = max(ratedLatest, r.At.UnixMilli())
+	}
+	key := fmt.Sprintf("%d/%d/%d/%d/%d/%d/%d/%d", ix.seq, socAt, len(rows), latest, len(fb), fbLatest, len(rated), ratedLatest)
 
 	now := e.now()
 	e.mu.Lock()
@@ -239,7 +251,13 @@ func (e *Engine) state(ctx context.Context, userID string, ix *index, soc *socia
 			dismissed[i] = true
 		}
 	}
-	prof := buildProfile(ix, engagements(ix, rows, now), dismissed)
+	th := thumbsOf(ix, rated)
+	for i, t := range th {
+		if t.v < 0 {
+			dismissed[i] = true // a thumbs down counts like "not interested"
+		}
+	}
+	prof := buildProfile(ix, engagementsWith(ix, rows, th, now), dismissed)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	st.key, st.at, st.prof, st.rows = key, now, prof, nil
@@ -347,6 +365,24 @@ func (e *Engine) SetNotInterested(ctx context.Context, userID string, it *domain
 	delete(e.users, userID)
 	e.mu.Unlock()
 	return nil
+}
+
+// SetRating records a person's thumbs on a title: 1 up, -1 down, 0 none.
+// The ratings of movies and shows steer recommendations; other titles
+// (episodes) keep theirs for the person's own use.
+func (e *Engine) SetRating(ctx context.Context, userID, itemID string, rating int) error {
+	if err := e.store.Recommend().SetRating(ctx, userID, itemID, min(max(rating, -1), 1), db.Now()); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	delete(e.users, userID)
+	e.mu.Unlock()
+	return nil
+}
+
+// Rating returns a person's thumbs on a title, 0 when none.
+func (e *Engine) Rating(ctx context.Context, userID, itemID string) (int, error) {
+	return e.store.Recommend().Rating(ctx, userID, itemID)
 }
 
 // NotInterested reports whether a person said they are not interested in a title.

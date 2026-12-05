@@ -544,6 +544,12 @@ type User struct {
 	Language         string
 }
 
+type UserHiddenWatching struct {
+	UserID   uuid.UUID
+	ItemID   uuid.UUID
+	HiddenAt int64
+}
+
 type UserItemDatum struct {
 	UserID       uuid.UUID
 	ItemID       uuid.UUID
@@ -568,6 +574,13 @@ type UserLibrary struct {
 	LibraryID uuid.UUID
 }
 
+type UserRating struct {
+	UserID    uuid.UUID
+	ItemID    uuid.UUID
+	Rating    int16
+	UpdatedAt int64
+}
+
 type UserRequestRule struct {
 	UserID      uuid.UUID
 	CanRequest  *bool
@@ -588,4 +601,17 @@ type UserTotp struct {
 	LastStep  int64
 	Recovery  string
 	UpdatedAt int64
+}
+
+type UserWatchlist struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Kind      string
+	ItemID    *uuid.UUID
+	TmdbID    *int32
+	Title     string
+	Year      *int32
+	PosterUrl string
+	AddedAt   int64
+	LinkedAt  *int64
 }

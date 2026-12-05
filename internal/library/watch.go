@@ -109,6 +109,20 @@ func ReportProgress(ctx context.Context, store db.Store, userID, itemID string, 
 		}
 		d.LastPlayedAt, d.UpdatedAt = &now, now
 		out = d
+		// Playing a title brings it back to Continue Watching if it was hidden.
+		if it.Kind == domain.ItemMovie || it.Kind == domain.ItemEpisode {
+			top := it.ID
+			if it.ShowID != "" {
+				top = it.ShowID
+			}
+			if hidden, err := r.UserData().Hidden(ctx, userID, top); err != nil {
+				return err
+			} else if hidden {
+				if err := r.UserData().SetHidden(ctx, userID, top, false, now); err != nil {
+					return err
+				}
+			}
+		}
 		return r.UserData().Upsert(ctx, d)
 	})
 	return out, err

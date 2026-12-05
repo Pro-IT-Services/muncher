@@ -586,6 +586,11 @@ type Prefs struct {
 	// follows the server's default (ServerWatchOrderList, read only).
 	WatchOrderList       *bool `json:"watchOrderList"`
 	ServerWatchOrderList bool  `json:"serverWatchOrderList"`
+	// HideSpoilers: unwatched episodes show only their number and a
+	// blurred still. ShowMissingEpisodes: show pages list aired episodes
+	// the library lacks. Both are off unless chosen.
+	HideSpoilers        bool `json:"hideSpoilers"`
+	ShowMissingEpisodes bool `json:"showMissingEpisodes"`
 }
 
 func (s *server) prefsOf(r *http.Request, stored string) Prefs {
@@ -627,6 +632,9 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 		WatchOrderList json.RawMessage `json:"watchOrderList"`
 		// Sent back as received; ignored.
 		ServerWatchOrderList json.RawMessage `json:"serverWatchOrderList"`
+		// Left out: kept as it is.
+		HideSpoilers        *bool `json:"hideSpoilers"`
+		ShowMissingEpisodes *bool `json:"showMissingEpisodes"`
 	}
 	if !decodeJSON(w, r, &p) {
 		return
@@ -684,6 +692,12 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusUnprocessableEntity, "invalid", "watchOrderList is true, false or null")
 		return
+	}
+	if p.HideSpoilers != nil {
+		all["hideSpoilers"] = *p.HideSpoilers
+	}
+	if p.ShowMissingEpisodes != nil {
+		all["showMissingEpisodes"] = *p.ShowMissingEpisodes
 	}
 	raw, _ := json.Marshal(all)
 	if len(raw) > 16<<10 {

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -34,6 +35,10 @@ type jfUserData struct {
 	LastPlayedDate        string   `json:"LastPlayedDate,omitempty"`
 	PlayedPercentage      *float64 `json:"PlayedPercentage,omitempty"`
 	UnplayedItemCount     *int     `json:"UnplayedItemCount,omitempty"`
+	// Rating and Likes are the person's thumbs: up is 10 and true, down 0
+	// and false; left out when they have not rated the title.
+	Rating *float64 `json:"Rating,omitempty"`
+	Likes  *bool    `json:"Likes,omitempty"`
 }
 
 type jfNameID struct {
@@ -186,6 +191,9 @@ type jfCtx struct {
 	tr       *localizer
 	trLoaded map[string]bool
 	trOff    bool
+	// The viewer's thumbs, loaded once per answer.
+	thumbs       map[string]int
+	thumbsLoaded bool
 	// Genre names in the viewer's language, loaded on first use.
 	genres       *genreNames
 	genresLoaded bool
@@ -469,6 +477,23 @@ func (s *jfServer) dto(c *jfCtx, it *domain.Item, card *domain.ItemCard, full bo
 		if it.RuntimeMs != nil && *it.RuntimeMs > 0 && data.PositionMs > 0 {
 			p := 100 * float64(data.PositionMs) / float64(*it.RuntimeMs)
 			ud.PlayedPercentage = &p
+		}
+	}
+	if ratable(it.Kind) {
+		if !c.thumbsLoaded {
+			c.thumbsLoaded, c.thumbs = true, map[string]int{}
+			if rs, err := s.Store.Recommend().Ratings(c.ctx, c.user.ID); err == nil {
+				for _, r := range rs {
+					c.thumbs[r.ItemID] = r.Rating
+				}
+			}
+		}
+		if n := c.thumbs[it.ID]; n != 0 {
+			rating, likes := 0.0, n > 0
+			if likes {
+				rating = 10
+			}
+			ud.Rating, ud.Likes = &rating, &likes
 		}
 	}
 	if it.Kind == domain.ItemShow || it.Kind == domain.ItemSeason {
@@ -982,28 +1007,40 @@ func (s *jfServer) jfNextUp(w http.ResponseWriter, r *http.Request) {
 	if sid := jfQuery(r, "SeriesId"); sid != "" {
 		shows = []string{fromJFID(sid)}
 	} else {
-		// Shows the user has been watching, most recent first.
-		yes := true
-		q := domain.ItemQuery{UserID: c.user.ID, Kinds: []domain.ItemKind{domain.ItemEpisode}, Played: &yes,
-			Sort: domain.QuerySortPlayed, Desc: true, Limit: 500}
-		if parent := jfQuery(r, "ParentId"); parent != "" {
-			if l := s.libraryOf(c.ctx, c.user, fromJFID(parent)); l != nil {
-				q.LibraryIDs = []string{l.ID}
-			}
+		// The same Next Up as the web app's Home: the episode after the last
+		// one watched, for shows watched lately and not hidden.
+		since := db.Now().Add(-nextUpWithin)
+		if t, err := time.Parse(time.RFC3339, jfQuery(r, "NextUpDateCutoff")); err == nil {
+			since = t
 		}
-		ids, _, err := s.Store.Items().Query(c.ctx, q)
+		cards, err := s.Store.Items().NextUp(c.ctx, c.user.ID, since, 500)
 		if err != nil {
 			s.Log.Error("next up", "err", err)
 			jfError(w, http.StatusInternalServerError, "Error")
 			return
 		}
-		seen := map[string]bool{}
-		for _, id := range ids {
-			if it := c.item(s, id); it != nil && it.ShowID != "" && !seen[it.ShowID] {
-				seen[it.ShowID] = true
-				shows = append(shows, it.ShowID)
+		ids := make([]string, 0, len(cards))
+		for _, card := range cards {
+			ids = append(ids, card.ID)
+		}
+		if parent := jfQuery(r, "ParentId"); parent != "" {
+			// Only one library's: keep the ids that library holds, in order.
+			if l := s.libraryOf(c.ctx, c.user, fromJFID(parent)); l != nil {
+				in, _, err := s.Store.Items().Query(c.ctx, domain.ItemQuery{UserID: c.user.ID, LibraryIDs: []string{l.ID}, IDs: ids})
+				if err != nil {
+					s.Log.Error("next up", "err", err)
+					jfError(w, http.StatusInternalServerError, "Error")
+					return
+				}
+				ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(in, id) })
 			}
 		}
+		if len(ids) > limit {
+			ids = ids[:limit]
+		}
+		items := s.dtos(c, ids, false)
+		jfJSON(w, http.StatusOK, jfItemsResult{Items: items, TotalRecordCount: len(items)})
+		return
 	}
 	var next []string
 	for _, id := range shows {
@@ -1207,6 +1244,39 @@ func (s *jfServer) jfPlayed(played bool) http.HandlerFunc {
 		}
 		if err := library.SetPlayed(r.Context(), s.Store, s.user(r).ID, it.ID, played); err != nil {
 			s.Log.Error("set played", "err", err)
+			jfError(w, http.StatusInternalServerError, "Error")
+			return
+		}
+		s.userDataAnswer(w, r, it)
+	}
+}
+
+// jfRate sets or clears the thumbs of the signed-in user: Likes=true is up,
+// false down; DELETE clears.
+func (s *jfServer) jfRate(clear bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		it, ok := s.visibleItem(w, r, r.PathValue("id"))
+		if !ok {
+			return
+		}
+		rating := 0
+		if !clear {
+			likes := jfQueryBool(r, "Likes")
+			if likes == nil {
+				jfError(w, http.StatusBadRequest, "Likes is required")
+				return
+			}
+			rating = domain.RatingDown
+			if *likes {
+				rating = domain.RatingUp
+			}
+		}
+		if !ratable(it.Kind) {
+			jfError(w, http.StatusBadRequest, "Only movies, shows and episodes can be rated")
+			return
+		}
+		if err := s.Recommend.SetRating(r.Context(), s.user(r).ID, it.ID, rating); err != nil {
+			s.Log.Error("set rating", "err", err)
 			jfError(w, http.StatusInternalServerError, "Error")
 			return
 		}

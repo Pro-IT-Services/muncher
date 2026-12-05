@@ -57,12 +57,15 @@ export function Poster({
   square = false,
   imageId,
   src,
+  spoiler = false,
 }: {
   title: string;
   wide?: boolean;
   square?: boolean;
   imageId?: string;
   src?: string;
+  /** An unwatched episode's still, blurred for people who hide spoilers. */
+  spoiler?: boolean;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   const url = src || (imageId ? imageUrl(imageId) : "");
@@ -76,7 +79,7 @@ export function Poster({
     .toUpperCase();
   return (
     <div
-      className={wide ? "poster wide" : square ? "poster square" : "poster"}
+      className={(wide ? "poster wide" : square ? "poster square" : "poster") + (spoiler ? " spoiler" : "")}
       style={{
         background: `linear-gradient(145deg, hsl(${h} 45% 28%), hsl(${(h + 40) % 360} 55% 14%))`,
       }}
@@ -134,13 +137,14 @@ export function MediaCard({ card, wide = false, note }: { card: Card; wide?: boo
   return (
     <Link to={href(card)} className="card-link" title={note ? `${title}
 ${note}` : title}>
-      <div className="card-art">
+      <div className={card.spoiler ? "card-art spoiler" : "card-art"}>
         <Poster
           title={title}
           wide={wide}
           square={!wide && ["artist", "album", "track", "audiobook"].includes(card.kind)}
           imageId={wide ? card.backdropId : card.posterId}
         />
+        {card.nextUp && <span className="next-up">{t("Next up")}</span>}
         {card.played && (
           <span className="watched" title={t("Watched")}>
             <CheckIcon aria-hidden />

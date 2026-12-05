@@ -54,6 +54,12 @@ func recency(now, t time.Time) float64 {
 // Titles that are not in the index (gone, or not a movie or show) are
 // left out.
 func engagements(ix *index, rows []domain.WatchRow, now time.Time) map[int32]engagement {
+	return engagementsWith(ix, rows, nil, now)
+}
+
+// engagementsWith also counts the person's thumbs, which say outright what they
+// think of a title.
+func engagementsWith(ix *index, rows []domain.WatchRow, th thumbs, now time.Time) map[int32]engagement {
 	out := map[int32]engagement{}
 	shows := map[int32]*showAcc{}
 	for _, r := range rows {
@@ -92,7 +98,47 @@ func engagements(ix *index, rows []domain.WatchRow, now time.Time) map[int32]eng
 	for i, a := range shows {
 		out[i] = showEngagement(a, ix.items[i].episodes, now)
 	}
+	for i, t := range th {
+		e := out[i]
+		if t.at.After(e.last) {
+			e.last = t.at
+		}
+		e.touched = true // said what they think: not recommended again
+		if t.v > 0 {
+			e.w = math.Max(e.w, 0) + thumbUpW*recency(now, t.at)
+		} else {
+			e.w = -thumbDownW
+		}
+		out[i] = e
+	}
 	return out
+}
+
+// Thumbs. Explicit, so they outweigh what watching suggests: a thumbs up
+// counts for more than a favourite (which adds 1), a thumbs down like "not
+// interested".
+const (
+	thumbUpW   = 1.5
+	thumbDownW = 1.0
+)
+
+// thumb is a person's rating of a title and when they gave it.
+type thumb struct {
+	v  int // 1 or -1
+	at time.Time
+}
+
+type thumbs map[int32]thumb
+
+// thumbsOf keeps the ratings of titles in the index.
+func thumbsOf(ix *index, rs []domain.ItemRating) thumbs {
+	th := thumbs{}
+	for _, r := range rs {
+		if i, ok := ix.pos[r.ItemID]; ok && r.Rating != 0 {
+			th[i] = thumb{v: min(max(r.Rating, -1), 1), at: r.At}
+		}
+	}
+	return th
 }
 
 func acc(m map[int32]*showAcc, i int32) *showAcc {
@@ -276,11 +322,23 @@ type social struct {
 }
 
 func buildSocial(ix *index, rows []domain.WatchRow, now time.Time) *social {
+	return buildSocialWith(ix, rows, nil, now)
+}
+
+// buildSocialWith also counts everyone's thumbs.
+func buildSocialWith(ix *index, rows []domain.WatchRow, ratings []domain.ItemRating, now time.Time) *social {
 	s := &social{seq: ix.seq, built: now, users: map[string]map[int32]float32{}, norms: map[string]float64{},
 		watchers: make([][]string, ix.n()), pop: make([]float32, ix.n())}
 	byUser := map[string][]domain.WatchRow{}
 	for _, r := range rows {
 		byUser[r.UserID] = append(byUser[r.UserID], r)
+	}
+	ratedBy := map[string][]domain.ItemRating{}
+	for _, r := range ratings {
+		ratedBy[r.UserID] = append(ratedBy[r.UserID], r)
+		if _, ok := byUser[r.UserID]; !ok {
+			byUser[r.UserID] = nil
+		}
 	}
 	users := make([]string, 0, len(byUser))
 	for u := range byUser {
@@ -291,7 +349,7 @@ func buildSocial(ix *index, rows []domain.WatchRow, now time.Time) *social {
 	for _, u := range users {
 		m := map[int32]float32{}
 		var ss float64
-		for i, e := range engagements(ix, byUser[u], now) {
+		for i, e := range engagementsWith(ix, byUser[u], thumbsOf(ix, ratedBy[u]), now) {
 			if e.w <= 0 {
 				continue
 			}

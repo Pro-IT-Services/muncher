@@ -286,7 +286,7 @@ type ItemQuery struct {
 	PersonID  string
 	Favorite  *bool
 	Played    *bool
-	Resumable bool // started, not finished
+	Resumable bool // started, not finished, and not hidden from Continue Watching
 	Years     []int
 	// NameStartsWith matches the start of the sort title (folded, lower case).
 	NameStartsWith string

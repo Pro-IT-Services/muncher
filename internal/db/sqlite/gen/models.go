@@ -549,6 +549,12 @@ type User struct {
 	Language         string
 }
 
+type UserHiddenWatching struct {
+	UserID   string
+	ItemID   string
+	HiddenAt int64
+}
+
 type UserItemDatum struct {
 	UserID       string
 	ItemID       string
@@ -573,6 +579,13 @@ type UserLibrary struct {
 	LibraryID string
 }
 
+type UserRating struct {
+	UserID    string
+	ItemID    string
+	Rating    int64
+	UpdatedAt int64
+}
+
 type UserRequestRule struct {
 	UserID      string
 	CanRequest  sql.NullInt64
@@ -593,4 +606,17 @@ type UserTotp struct {
 	LastStep  int64
 	Recovery  string
 	UpdatedAt int64
+}
+
+type UserWatchlist struct {
+	ID        string
+	UserID    string
+	Kind      string
+	ItemID    sql.NullString
+	TmdbID    sql.NullInt64
+	Title     string
+	Year      sql.NullInt64
+	PosterUrl string
+	AddedAt   int64
+	LinkedAt  sql.NullInt64
 }

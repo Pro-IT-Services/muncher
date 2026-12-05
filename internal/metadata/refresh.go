@@ -1255,6 +1255,29 @@ func ParseYear(s string) int {
 // Aired lists, per season, the episodes of a TMDb show that had aired by
 // before (for the missing-episodes report).
 func (r *Refresher) Aired(ctx context.Context, tmdbID string, before time.Time) (map[int][]int, error) {
+	guide, err := r.AiredGuide(ctx, tmdbID, before)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int][]int, len(guide))
+	for s, eps := range guide {
+		for _, e := range eps {
+			out[s] = append(out[s], e.Number)
+		}
+	}
+	return out, nil
+}
+
+// AiredEpisode is an episode TMDb lists as aired.
+type AiredEpisode struct {
+	Number  int    `json:"number"`
+	Title   string `json:"title,omitempty"`
+	AirDate string `json:"airDate,omitempty"`
+}
+
+// AiredGuide lists, per season, the episodes of a TMDb show that had aired
+// by before, with their names (for missing episodes on show pages).
+func (r *Refresher) AiredGuide(ctx context.Context, tmdbID string, before time.Time) (map[int][]AiredEpisode, error) {
 	client, _, err := r.Client(ctx)
 	if err != nil {
 		return nil, err
@@ -1267,7 +1290,7 @@ func (r *Refresher) Aired(ctx context.Context, tmdbID string, before time.Time) 
 		return nil, err
 	}
 	cutoff := before.Format("2006-01-02")
-	out := map[int][]int{}
+	out := map[int][]AiredEpisode{}
 	for _, s := range show.Seasons {
 		season, err := client.Season(ctx, tmdbID, s.Number)
 		if err != nil {
@@ -1278,7 +1301,11 @@ func (r *Refresher) Aired(ctx context.Context, tmdbID string, before time.Time) 
 		}
 		for _, e := range season.Episodes {
 			if e.AirDate != "" && e.AirDate <= cutoff {
-				out[s.Number] = append(out[s.Number], e.Episode)
+				title := e.Title
+				if genericName(title, e.Episode) {
+					title = "" // "Episode 5" says nothing the number does not
+				}
+				out[s.Number] = append(out[s.Number], AiredEpisode{Number: e.Episode, Title: title, AirDate: e.AirDate})
 			}
 		}
 	}

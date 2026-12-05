@@ -17,6 +17,9 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrConflict is returned when a write violates a uniqueness rule.
 	ErrConflict = errors.New("conflict")
+	// ErrWatchlistFull is returned when adding to a watchlist that holds
+	// its limit already.
+	ErrWatchlistFull = errors.New("watchlist is full")
 )
 
 // Driver names used in configuration.
@@ -79,6 +82,38 @@ type Repos interface {
 	Playlists() PlaylistRepo
 	Photos() PhotoRepo
 	Recommend() RecommendRepo
+	Watchlist() WatchlistRepo
+}
+
+// WatchlistRepo stores what people want to watch. Every call is for one
+// person; entries are never read across people.
+type WatchlistRepo interface {
+	// List returns a person's entries, newest first.
+	List(ctx context.Context, userID string) ([]*domain.WatchlistEntry, error)
+	Count(ctx context.Context, userID string) (int64, error)
+	// Add stores an entry (its ID is set). An entry already there is left
+	// as it is; adding a library title also drops the person's waiting
+	// entry for the same TMDb title. A list that holds limit entries
+	// takes no new one (ErrWatchlistFull), but adding what is there
+	// already succeeds. Call it inside InTx so the limit holds when
+	// several adds run at once.
+	Add(ctx context.Context, e *domain.WatchlistEntry, limit int) error
+	// Has reports whether the person has the library title on their list.
+	Has(ctx context.Context, userID, itemID string) (bool, error)
+	// RemoveItem and RemoveTmdb delete the person's entry for a library
+	// title or a TMDb title (waiting or arrived), and report whether
+	// there was one.
+	RemoveItem(ctx context.Context, userID, itemID string) (bool, error)
+	RemoveTmdb(ctx context.Context, userID string, kind domain.ItemKind, tmdbID int) (bool, error)
+	// Arrivals lists waiting entries whose TMDb title is now an available
+	// title in some library: one person's when userID is given, else
+	// everyone's. Whether the person may see it is for the caller to check.
+	Arrivals(ctx context.Context, userID string) ([]domain.WatchlistArrival, error)
+	// Link ties a waiting entry to the title that arrived. It reports
+	// false when the entry is gone or no longer waiting; when the person
+	// has the title on their list already, the waiting entry is dropped
+	// (and false is reported).
+	Link(ctx context.Context, entryID, itemID string, at time.Time) (bool, error)
 }
 
 // RecommendRepo feeds personal recommendations: bulk reads of the catalogue
@@ -96,6 +131,13 @@ type RecommendRepo interface {
 	DeleteFeedback(ctx context.Context, userID, itemID string) error
 	// Feedback lists a person's feedback, newest first.
 	Feedback(ctx context.Context, userID string) ([]domain.ItemFeedback, error)
+	// SetRating stores a person's thumbs on a title (-1 or 1); 0 removes it.
+	SetRating(ctx context.Context, userID, itemID string, rating int, at time.Time) error
+	// Rating returns a person's rating of a title, 0 when none.
+	Rating(ctx context.Context, userID, itemID string) (int, error)
+	// Ratings lists one person's ratings (of every kind), or, when userID is
+	// empty, everyone's ratings of movies and shows.
+	Ratings(ctx context.Context, userID string) ([]domain.ItemRating, error)
 }
 
 // DownloadRepo stores copies made for watching offline.
@@ -353,7 +395,14 @@ type ItemRepo interface {
 	TopCardsOfKind(ctx context.Context, userID, libraryID string, kind domain.ItemKind, sort, genre string, limit, offset int) ([]*domain.ItemCard, error)
 	CountTopOfKind(ctx context.Context, userID, libraryID string, kind domain.ItemKind, genre string) (int64, error)
 	ChildCards(ctx context.Context, userID, parentID string) ([]*domain.ItemCard, error)
+	// ContinueWatching lists started movies and episodes, newest first,
+	// leaving out titles the person hid.
 	ContinueWatching(ctx context.Context, userID string, limit int) ([]*domain.ItemCard, error)
+	// NextUp lists, for shows the person watched since the given time, the
+	// first unwatched episode after the last one they watched, newest
+	// activity first (the card's LastPlayedAt is the show's). Shows that
+	// are hidden, or whose last episode is still in progress, are left out.
+	NextUp(ctx context.Context, userID string, since time.Time, limit int) ([]*domain.ItemCard, error)
 	RecentlyAdded(ctx context.Context, userID string, limit int) ([]*domain.ItemCard, error)
 	// Visible reports whether the user may see the item (library access and
 	// age limit; admins see everything).
@@ -412,6 +461,11 @@ type MediaRepo interface {
 type UserDataRepo interface {
 	Get(ctx context.Context, userID, itemID string) (*domain.UserItemData, error)
 	Upsert(ctx context.Context, d *domain.UserItemData) error
+	// SetHidden hides a movie or show from the person's Continue Watching
+	// and Next Up (their progress stays), or shows it again.
+	SetHidden(ctx context.Context, userID, itemID string, hidden bool, at time.Time) error
+	// Hidden reports whether the person hid the movie or show.
+	Hidden(ctx context.Context, userID, itemID string) (bool, error)
 	// Copy gives toItem the watch state of fromItem where it has none.
 	Copy(ctx context.Context, fromItemID, toItemID string) error
 }
