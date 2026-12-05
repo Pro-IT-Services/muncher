@@ -180,7 +180,7 @@ func (s *Service) Preview(ctx context.Context, by string, req Request) (*domain.
 // with the same settings and writes each person's records into the account
 // chosen for them (users: source person id → account id).
 func (s *Service) Apply(ctx context.Context, by, runID, key string, users map[string]string) (*domain.ImportRun, error) {
-	run, err := s.Store.Imports().GetRun(ctx, runID)
+	run, err := s.Get(ctx, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +267,7 @@ func (s *Service) takeKey(runID string) string {
 // Delete removes a run that is not running. The playlists it made stay,
 // and so does what remembers them for later runs.
 func (s *Service) Delete(ctx context.Context, id string) error {
-	run, err := s.Store.Imports().GetRun(ctx, id)
+	run, err := s.Get(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -455,4 +455,56 @@ func (s *Service) note(run *domain.ImportRun, rep *Report, err error, apply bool
 	if s.Activity != nil {
 		s.Activity.Add(ctx, by, "info", kind, msg, data)
 	}
+}
+
+// Get returns a run. A run whose job ended without it (the job was
+// cancelled before it started, say) is marked failed first.
+func (s *Service) Get(ctx context.Context, id string) (*domain.ImportRun, error) {
+	run, err := s.Store.Imports().GetRun(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.settle(ctx, run)
+}
+
+// List returns the latest runs, newest first, settled like Get.
+func (s *Service) List(ctx context.Context, limit int) ([]*domain.ImportRun, error) {
+	runs, err := s.Store.Imports().ListRuns(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	for i, run := range runs {
+		if runs[i], err = s.settle(ctx, run); err != nil {
+			return nil, err
+		}
+	}
+	return runs, nil
+}
+
+// settle marks a busy run failed when its job has ended: the job finishes
+// only after the run's result is stored, so a busy run with an ended job
+// will never finish.
+func (s *Service) settle(ctx context.Context, run *domain.ImportRun) (*domain.ImportRun, error) {
+	if (run.State != domain.ImportPreviewing && run.State != domain.ImportApplying) || run.JobID == "" {
+		return run, nil
+	}
+	job, err := s.Store.Jobs().Get(ctx, run.JobID)
+	if err != nil && !errors.Is(err, db.ErrNotFound) {
+		return nil, err
+	}
+	if job != nil && !job.State.Finished() {
+		return run, nil
+	}
+	// Read again: the job may have stored the result in between.
+	again, err := s.Store.Imports().GetRun(ctx, run.ID)
+	if err != nil || (again.State != domain.ImportPreviewing && again.State != domain.ImportApplying) {
+		return again, err
+	}
+	s.takeKey(run.ID)
+	now := s.clock()
+	again.State, again.Error, again.UpdatedAt, again.FinishedAt = domain.ImportFailed, "the job ended before the import finished", now, &now
+	if err := s.Store.Imports().UpdateRun(ctx, again); err != nil {
+		return nil, err
+	}
+	return again, nil
 }

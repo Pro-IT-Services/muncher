@@ -332,6 +332,103 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/v1/admin/import/runs:
+    get:
+      summary: Imports from Plex, Jellyfin and Emby, newest first (owner only)
+      description: >-
+        A run that is previewing or applying has its job's progress. API keys
+        are never stored or answered.
+      responses:
+        "200":
+          description: The latest 50 runs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runs: { type: array, items: { $ref: "#/components/schemas/ImportRun" } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Preview an import (owner only)
+      description: >-
+        Starts a job that reads the other server (Jellyfin or Emby over their
+        API with an admin API key, Plex from a copy of its database file on
+        this server), matches its titles to the library and reports what it
+        found, per person. Nothing is changed. The API key is kept in memory
+        only until the job starts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ImportRequest" }
+      responses:
+        "202":
+          description: The run, previewing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportRun" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/import/runs/{id}:
+    get:
+      summary: An import run with its report (owner only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportRun" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete an import run that is not running (owner only)
+      description: What the run imported stays, and so do the playlists it made.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/import/runs/{id}/apply:
+    post:
+      summary: Import a previewed run into accounts (owner only)
+      description: >-
+        Starts a job that reads the other server again with the run's settings
+        and writes each chosen person's watch state, favourites, thumbs and
+        playlists into the account chosen for them. Progress is never lowered,
+        favourites are only added and thumbs only filled in; titles the account
+        may not see are skipped. People left out are skipped.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [users]
+              properties:
+                apiKey: { type: string, description: "Jellyfin and Emby: the API key again (it is not kept)" }
+                users:
+                  type: object
+                  description: The source's person id → the id of the account to import into
+                  additionalProperties: { type: string }
+      responses:
+        "202":
+          description: The run, applying
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportRun" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
   /api/v1/libraries:
     get:
       summary: Libraries with item counts (folder paths only for admins)
@@ -4379,6 +4476,114 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    ImportRequest:
+      type: object
+      required: [source]
+      properties:
+        source: { type: string, enum: [jellyfin, emby, plex] }
+        address: { type: string, description: "Jellyfin and Emby: the server's address, http or https" }
+        apiKey: { type: string, description: "Jellyfin and Emby: an API key made by an admin there; never stored" }
+        path: { type: string, description: "Plex: the absolute path on this server of a copy of com.plexapp.plugins.library.db" }
+        rewrites:
+          type: array
+          maxItems: 20
+          description: Turn the start of a path on the other server into the start of the same path here, for matching by file
+          items:
+            type: object
+            properties:
+              from: { type: string }
+              to: { type: string }
+    ImportRun:
+      type: object
+      properties:
+        id: { type: string }
+        source: { type: string, enum: [jellyfin, emby, plex] }
+        label: { type: string, description: The other server's host, or the database file's name }
+        state: { type: string, enum: [previewing, previewed, applying, applied, failed] }
+        error: { type: string }
+        settings:
+          type: object
+          properties:
+            address: { type: string }
+            path: { type: string }
+            rewrites: { type: array, items: { type: object, properties: { from: { type: string }, to: { type: string } } } }
+            users: { type: object, additionalProperties: { type: string }, description: "Once applied: source person id → account id" }
+        report:
+          type: object
+          nullable: true
+          description: What the last preview or apply found (null until a preview ran)
+          properties:
+            source: { type: string }
+            label: { type: string }
+            types:
+              type: object
+              description: By kind (movie, show, episode, track)
+              additionalProperties:
+                type: object
+                properties:
+                  total: { type: integer }
+                  matched: { type: integer }
+            rules: { type: object, description: "Matches by rule: id, path, title", additionalProperties: { type: integer } }
+            users:
+              type: array
+              items:
+                type: object
+                properties:
+                  sourceId: { type: string }
+                  name: { type: string }
+                  disabled: { type: boolean }
+                  suggestedUserId: { type: string, description: An account with the same name }
+                  userId: { type: string, description: The account imported into }
+                  found:
+                    type: object
+                    properties:
+                      played: { type: integer }
+                      inProgress: { type: integer }
+                      favorites: { type: integer }
+                      ratings: { type: integer }
+                      playlists: { type: integer }
+                      playlistEntries: { type: integer }
+                      matched: { type: integer }
+                      unmatched: { type: integer }
+                  applied:
+                    type: object
+                    properties:
+                      played: { type: integer }
+                      playCounts: { type: integer }
+                      positions: { type: integer }
+                      favorites: { type: integer }
+                      ratings: { type: integer }
+                      unchanged: { type: integer }
+                      notVisible: { type: integer }
+                      playlistsCreated: { type: integer }
+                      playlistsUpdated: { type: integer }
+                      entriesAdded: { type: integer }
+                      entriesSkipped: { type: integer }
+                      playlistsSkipped: { type: integer }
+            unmatched:
+              type: array
+              description: Up to 500 titles that matched nothing
+              items:
+                type: object
+                properties:
+                  kind: { type: string }
+                  title: { type: string }
+                  show: { type: string }
+                  year: { type: integer }
+                  season: { type: integer }
+                  episode: { type: integer }
+                  reason: { type: string, enum: [no_match, ambiguous, unsupported, no_show] }
+            unmatchedTotal: { type: integer }
+        jobId: { type: string }
+        progress: { type: number, description: "0..1" }
+        createdBy:
+          type: object
+          properties:
+            id: { type: string }
+            username: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
     DuplicateGroup:
       type: object
       properties:

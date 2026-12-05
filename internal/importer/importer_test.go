@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -706,5 +706,33 @@ func TestMatcher(t *testing.T) {
 	}
 	if got := m.Rewrite("/data/FilmsX/a"); got != "/data/FilmsX/a" {
 		t.Errorf("rewrite only on a boundary: %q", got)
+	}
+}
+
+// A run whose job ended without it (cancelled while queued) is failed, its
+// key dropped, and it can be deleted.
+func TestEndedJob(t *testing.T) {
+	e := newEnv(t, false)
+	now := time.Now().UTC()
+	job := &domain.Job{ID: db.NewID(), Kind: "test.never", Payload: "{}", State: domain.JobQueued, RunAt: now.Add(time.Hour),
+		MaxAttempts: 1, CreatedAt: now}
+	must(t, e.store.Jobs().Insert(bg, job))
+	must(t, e.store.Jobs().Cancel(bg, job.ID, now))
+	run := &domain.ImportRun{ID: db.NewID(), SourceKind: domain.ImportJellyfin, Label: "den", Settings: "{}",
+		State: domain.ImportPreviewing, JobID: job.ID, CreatedAt: now, UpdatedAt: now}
+	must(t, e.store.Imports().InsertRun(bg, run))
+	e.svc.keys = map[string]string{run.ID: testKey}
+	if err := e.svc.Delete(bg, run.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if len(e.svc.keys) != 0 {
+		t.Fatal("key kept")
+	}
+	run.ID, run.State = db.NewID(), domain.ImportApplying
+	must(t, e.store.Imports().InsertRun(bg, run))
+	list, err := e.svc.List(bg, 10)
+	must(t, err)
+	if len(list) != 1 || list[0].State != domain.ImportFailed || list[0].Error == "" || list[0].FinishedAt == nil {
+		t.Fatalf("list: %+v", list)
 	}
 }
