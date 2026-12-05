@@ -72,6 +72,7 @@ type Repos interface {
 	Metadata() MetadataRepo
 	Playback() PlaybackRepo
 	Notifications() NotificationRepo
+	Channels() ChannelRepo
 	Manager() ManagerRepo
 	Requests() RequestRepo
 	Issues() IssueRepo
@@ -564,6 +565,24 @@ type PlaybackRepo interface {
 	RecentPlays(ctx context.Context, limit int) ([]*domain.Play, error)
 	PlaysByUser(ctx context.Context, userID string, limit int) ([]*domain.Play, error)
 	PlaysSince(ctx context.Context, since time.Time) ([]*domain.Play, error)
+}
+
+// ChannelRepo stores the outgoing notification channels and each person's
+// choices about them.
+type ChannelRepo interface {
+	List(ctx context.Context) ([]*domain.NotifyChannel, error)
+	Get(ctx context.Context, id string) (*domain.NotifyChannel, error)
+	Insert(ctx context.Context, c *domain.NotifyChannel) error
+	Update(ctx context.Context, c *domain.NotifyChannel) error
+	// SetStatus records how the last send went ("ok", or an error without secrets).
+	SetStatus(ctx context.Context, id, status string, at time.Time) error
+	Delete(ctx context.Context, id string) error
+	// Prefs returns ErrNotFound for a person who has not chosen anything.
+	Prefs(ctx context.Context, userID string) (*domain.NotifyPrefs, error)
+	SavePrefs(ctx context.Context, p *domain.NotifyPrefs) error
+	// PlayingSince lists people watching now: a progress report at or after
+	// since, and a play that has not ended (started at or after playsSince).
+	PlayingSince(ctx context.Context, since, playsSince time.Time) ([]string, error)
 }
 
 // NotificationRepo stores messages for users.

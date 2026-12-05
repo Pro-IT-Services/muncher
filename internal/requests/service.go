@@ -272,7 +272,7 @@ func (s *Service) Create(ctx context.Context, u *domain.User, in CreateInput) (*
 		return s.approve(ctx, r, u.ID, ApproveInput{}, true)
 	}
 	if s.Notify != nil {
-		s.Notify.ToAdmins(ctx, "New request: "+displayTitle(r), u.DisplayName+" asked for it.", "/requests")
+		s.Notify.ToAdminsKind(ctx, notify.KindAdminRequest, "New request: "+displayTitle(r), u.DisplayName+" asked for it.", "/requests")
 	}
 	s.publish(r)
 	return s.Store.Requests().Get(ctx, r.ID)

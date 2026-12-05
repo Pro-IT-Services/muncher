@@ -12,6 +12,7 @@ import (
 	"muncher/internal/db"
 	"muncher/internal/domain"
 	"muncher/internal/events"
+	"muncher/internal/notify"
 )
 
 func jsonRaw(s string) json.RawMessage { return json.RawMessage(s) }
@@ -102,7 +103,7 @@ func (s *Service) ReportIssue(ctx context.Context, u *domain.User, itemID, kind,
 		return nil, err
 	}
 	if s.Notify != nil {
-		s.Notify.ToAdmins(ctx, "Problem reported: "+issueName(got), fmt.Sprintf("%s (%s): %s", u.DisplayName, kind, excerpt(body)),
+		s.Notify.ToAdminsKind(ctx, notify.KindAdminIssue, "Problem reported: "+issueName(got), fmt.Sprintf("%s (%s): %s", u.DisplayName, kind, excerpt(body)),
 			"/issues/"+got.ID)
 	}
 	s.publishIssue(got)
@@ -191,7 +192,7 @@ func (s *Service) Comment(ctx context.Context, u *domain.User, id, body string) 
 	if u.ID != i.ReportedBy {
 		s.tell(ctx, i.ReportedBy, "issue.comment", title, u.DisplayName+": "+excerpt(body), "/issues/"+id)
 	} else if s.Notify != nil {
-		s.Notify.ToAdmins(ctx, title, u.DisplayName+": "+excerpt(body), "/issues/"+id)
+		s.Notify.ToAdminsKind(ctx, notify.KindAdminIssue, title, u.DisplayName+": "+excerpt(body), "/issues/"+id)
 	}
 	s.publishIssue(i)
 	return s.Issue(ctx, u, id)

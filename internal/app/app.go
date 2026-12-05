@@ -304,7 +304,8 @@ func (a *App) enterNormal(store db.Store) {
 	libs := &library.Service{Store: store, Runner: runner, Activity: act, Bus: bus, Log: a.log, Scanner: scanner}
 	libs.Register(runner, sched)
 
-	notifier := &notify.Service{Store: store, Bus: bus, Log: a.log}
+	notifier := &notify.Service{Store: store, Bus: bus, Log: a.log, Box: a.box, Runner: runner}
+	notifier.Register(runner)
 	go notifier.Run(a.ctx)
 	// Provider answers are kept in cache.db; without it everything still
 	// works, only with more calls to TMDb, OMDb and fanart.tv.
@@ -341,7 +342,7 @@ func (a *App) enterNormal(store db.Store) {
 			if n > len(titles) {
 				body += fmt.Sprintf(" and %d more", n-len(titles))
 			}
-			notifier.ToAdmins(ctx, title, body, "/admin/duplicates")
+			notifier.ToAdminsKind(ctx, notify.KindAdminLibrary, title, body, "/admin/duplicates")
 		}
 	}
 	refresher.Register(runner, sched)
@@ -466,7 +467,7 @@ func (a *App) enterNormal(store db.Store) {
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
 		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb, Manager: mgr,
-		Requests: reqs, Downloads: dls, Together: tog, Recommend: rec,
+		Requests: reqs, Notify: notifier, Downloads: dls, Together: tog, Recommend: rec,
 	}
 	if ffmpegPath != "" {
 		deps.Photos = photos.NewRenderer(ffmpegPath, filepath.Join(a.paths.CacheDir, "photos"))

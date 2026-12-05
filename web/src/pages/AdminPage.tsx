@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowUpIcon,
+  BellIcon,
   ChartBarIcon,
   ClockCounterClockwiseIcon,
   CopyIcon,
@@ -28,6 +29,7 @@ import { History, PlaybackSettings, Streams } from "./AdminPlayback";
 import { PeoplePanel, StatsPanel } from "./AdminUsers";
 import { SubtitlesPanel } from "./Subtitles";
 import { RequestsPanel } from "./AdminRequests";
+import { NotifyPanel } from "./AdminNotify";
 import { CastPanel, JellyfinPanel } from "./AdminJellyfin";
 import { DownloadSettingsPanel } from "./Downloads";
 import { Link, navigate } from "../router";
@@ -49,6 +51,7 @@ const SECTIONS: { id: string; label: string; icon: Icon; about: string }[] = [
   { id: "metadata", label: N_("Metadata"), icon: TagIcon, about: N_("Where titles, artwork, people and ratings come from.") },
   { id: "playback", label: N_("Playback"), icon: PlayCircleIcon, about: N_("Converting video for devices, downloads and subtitles.") },
   { id: "requests", label: N_("Requests"), icon: TrayArrowDownIcon, about: N_("What people may ask for, and where approved requests go.") },
+  { id: "channels", label: N_("Notifications"), icon: BellIcon, about: N_("E-mail, ntfy, Gotify, Discord and webhook channels, and messages to everyone.") },
   { id: "apps", label: N_("Apps and casting"), icon: DevicesIcon, about: N_("Jellyfin apps on phones and TVs, and Chromecast.") },
   { id: "features", label: N_("Features"), icon: ToggleRightIcon, about: N_("Parts of Muncher you can switch off for everyone.") },
   { id: "maintenance", label: N_("Maintenance"), icon: WrenchIcon, about: N_("Background tasks, backups and when things run.") },
@@ -57,8 +60,15 @@ const SECTIONS: { id: string; label: string; icon: Icon; about: string }[] = [
 
 export const serverSection = (id: string) => (id === "overview" ? "/admin" : `/admin/${id}`);
 
-export function AdminPage({ me, libraries, section }: { me: User; libraries: Library[]; section: string }) {
+/** Addresses that were renamed: old links and bookmarks still arrive at the right section. */
+const RENAMED_SECTIONS: Record<string, string> = { notifications: "channels" };
+
+export function AdminPage({ me, libraries, section: asked }: { me: User; libraries: Library[]; section: string }) {
   const isOwner = me.role === "owner";
+  const section = RENAMED_SECTIONS[asked] ?? asked;
+  useEffect(() => {
+    if (section !== asked) navigate(serverSection(section), true);
+  }, [section, asked]);
   const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   // On a phone the menu is a row of tabs: keep the open one in view.
   const menu = useRef<HTMLElement>(null);
@@ -107,6 +117,9 @@ export function AdminPage({ me, libraries, section }: { me: User; libraries: Lib
       break;
     case "requests":
       body = <RequestsPanel />;
+      break;
+    case "channels":
+      body = <NotifyPanel />;
       break;
     case "apps":
       body = (

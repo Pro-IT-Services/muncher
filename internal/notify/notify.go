@@ -5,6 +5,7 @@ package notify
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -17,13 +18,32 @@ import (
 	"muncher/internal/domain"
 	"muncher/internal/events"
 	"muncher/internal/jobs"
+	"muncher/internal/secrets"
 )
 
 // Kinds.
 const (
 	KindNewTitles = "library.new"
-	KindProblem   = "server.problem"
+	// KindProblem is a fault of the server itself (a failed task, a folder
+	// that cannot be reached). Nothing a person wrote is in it, so it may be
+	// sent to shared channels too.
+	KindProblem = "server.problem"
+	// The admin-only kinds carry what people wrote or titles of the library
+	// (new requests, reported issues, duplicates). They reach admins by app
+	// and by their own channels, never a shared channel.
+	KindAdminRequest = "admin.request"
+	KindAdminIssue   = "admin.issue"
+	KindAdminLibrary = "admin.library"
 )
+
+// isAdminKind reports whether only admins may receive a kind.
+func isAdminKind(kind string) bool {
+	switch kind {
+	case KindProblem, KindAdminRequest, KindAdminIssue, KindAdminLibrary:
+		return true
+	}
+	return false
+}
 
 // Keep is how long notifications are kept.
 const Keep = 60 * 24 * time.Hour
@@ -49,31 +69,56 @@ type Service struct {
 	Store db.Store
 	Bus   *events.Bus
 	Log   *slog.Logger
+	// Box and Runner turn on outgoing channels (e-mail, ntfy, ...): secrets
+	// are kept with Box and every send is a job of Runner.
+	Box    *secrets.Box
+	Runner *jobs.Runner
+	// TLS is the base TLS setup for outgoing connections (tests add their own CA).
+	TLS *tls.Config
+	// RatePerHour caps what one channel sends (default 300).
+	RatePerHour int
 
-	mu     sync.Mutex
-	recent map[string]time.Time // admin alerts already sent, by text
+	mu       sync.Mutex
+	verifyMu sync.Mutex             // one code check, code send or prefs save at a time
+	recent   map[string]time.Time   // admin alerts already sent, by text
+	rate     map[string][]time.Time // send slots per channel, past and reserved
+	now      func() time.Time       // the clock; tests replace it
 }
 
-// Send stores a notification for one user and pushes it to their open pages.
+// Send stores a notification for one user, pushes it to their open pages
+// and queues it for the channels they chose.
 func (s *Service) Send(ctx context.Context, userID, kind, title, body, link string) error {
+	_, err := s.send(ctx, userID, kind, title, body, link)
+	return err
+}
+
+func (s *Service) send(ctx context.Context, userID, kind, title, body, link string) (*domain.Notification, error) {
 	n := &domain.Notification{UserID: userID, Kind: kind, Title: title, Body: body, Link: link}
 	if err := s.Store.Notifications().Add(ctx, n); err != nil {
-		return err
+		return nil, err
 	}
 	if s.Bus != nil {
 		s.Bus.Publish(events.Event{Type: "notification", Data: ToView(n), UserID: userID})
 	}
-	return nil
+	s.queuePersonal(ctx, userID, kind, title, body, link)
+	return n, nil
 }
 
-// ToAdmins tells every enabled admin about a problem, at most once an hour
-// for the same text.
+// ToAdmins tells every enabled admin about a fault of the server, at most
+// once an hour for the same text. It also goes to the shared channels that
+// carry server alerts.
 func (s *Service) ToAdmins(ctx context.Context, title, body, link string) {
+	s.ToAdminsKind(ctx, KindProblem, title, body, link)
+}
+
+// ToAdminsKind is ToAdmins for one of the admin kinds. Only KindProblem
+// reaches shared channels.
+func (s *Service) ToAdminsKind(ctx context.Context, kind, title, body, link string) {
 	s.mu.Lock()
 	if s.recent == nil {
 		s.recent = map[string]time.Time{}
 	}
-	key := title + "\x00" + body
+	key := kind + "\x00" + title + "\x00" + body
 	if t, ok := s.recent[key]; ok && time.Since(t) < time.Hour {
 		s.mu.Unlock()
 		return
@@ -87,10 +132,13 @@ func (s *Service) ToAdmins(ctx context.Context, title, body, link string) {
 	}
 	for _, u := range users {
 		if u.Role.IsAdmin() && !u.Disabled {
-			if err := s.Send(ctx, u.ID, KindProblem, title, body, link); err != nil {
+			if err := s.Send(ctx, u.ID, kind, title, body, link); err != nil {
 				s.warn("notify admin", err)
 			}
 		}
+	}
+	if kind == KindProblem {
+		s.queueShared(ctx, KindProblem, title, body)
 	}
 }
 
@@ -232,8 +280,13 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			switch v := e.Data.(type) {
 			case jobs.JobView:
-				// Only when it has given up (no retries left).
-				if v.State == "failed" && v.Attempts >= v.MaxAttempts {
+				switch {
+				case v.State == "failed" && (v.Kind == KindDeliver || v.Kind == KindAnnounce):
+					// A send that cannot work (or ran out of tries). Not sent over
+					// the channels that just failed: the admin sees it in the app.
+					s.ToAdmins(inAppOnly(ctx), "A notification could not be sent", v.LastError, "/admin/channels")
+				case v.State == "failed" && v.Attempts >= v.MaxAttempts:
+					// Only when it has given up (no retries left).
 					s.ToAdmins(ctx, "A background task failed: "+v.Kind, v.LastError, "/admin/maintenance")
 				}
 			case activity.ActivityView:

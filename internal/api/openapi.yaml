@@ -2648,6 +2648,184 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Features" }
 
+  # -- Outgoing notifications and announcements ---------------------------
+  /api/v1/admin/notify/channels:
+    get:
+      summary: The outgoing notification channels (admins)
+      description: Secrets are never returned; hasSecret says whether one is stored.
+      responses:
+        "200":
+          description: Channels
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NotifyChannel" }
+    post:
+      summary: Add an outgoing channel (admins)
+      description: >
+        Kinds: smtp (e-mail), ntfy, gotify, discord, webhook. Addresses must be http or https and, unless
+        allowLocal is set, must not be on a private, loopback or link-local network (checked when the
+        connection is made; link-local addresses, where cloud metadata lives, are always refused). ntfy and
+        smtp are personal channels (each person has an address or topic); gotify, discord and webhook have
+        one destination and carry only events the admin chose, limited to admin alerts and announcements.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotifyChannelInput" }
+      responses:
+        "201":
+          description: The channel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotifyChannel" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/notify/channels/{id}:
+    put:
+      summary: Change a channel (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      description: >
+        secret left out keeps the stored one; "" removes it. Changing the address (the SMTP host, port or
+        security, or a ntfy, Gotify or webhook URL) without sending the secret again is refused: a stored
+        secret is only sent to the address it was entered for.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotifyChannelInput" }
+      responses:
+        "200":
+          description: The channel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotifyChannel" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove a channel (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/notify/channels/{id}/test:
+    post:
+      summary: Send a test message over a channel now (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      description: >
+        On e-mail and ntfy the test goes to the calling admin's own address or topic (set under
+        /me/notify). A failure answers 502 send_failed with a message that holds no secret.
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/announcements:
+    post:
+      summary: Send a message to people (admins)
+      description: >
+        Queues a job. Each person (enabled accounts only) gets an in-app notification of kind
+        announcement, people with a play open now also get an announcement event on the event stream
+        (the web player shows it as a banner), and the channels people chose for announcements send it
+        on. The title is up to 100 characters, the message up to 1000. Watching means the person
+        reported playback progress in the last 5 minutes and has a play that was never closed (started
+        within the last 12 hours).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, audience]
+              properties:
+                title: { type: string, maxLength: 100 }
+                body: { type: string, maxLength: 1000 }
+                audience: { type: string, enum: [all, users, watching] }
+                userIds: { type: array, items: { type: string }, description: Required for audience users }
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recipients: { type: integer }
+                  watching: { type: integer, description: Of the recipients, how many are playing now }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/notify:
+    get:
+      summary: Where and what the signed-in person gets by e-mail or ntfy
+      responses:
+        "200":
+          description: Their choices, the channels they can use and the events they can choose
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotifyPrefs" }
+    put:
+      summary: Save the person's e-mail address, ntfy topic and which events go to which channels
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotifyPrefsInput" }
+      responses:
+        "200":
+          description: The saved choices
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotifyPrefs" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/notify/verify/send:
+    post:
+      summary: E-mail a verification code to the saved address
+      description: >
+        Nothing is mailed to an address until it is verified; this is the one exception. The code is
+        six digits and valid for 24 hours. At most three codes are sent per person in 24 hours
+        (changing the address does not reset that); further requests answer 422.
+      responses:
+        "200":
+          description: The code was sent; the choices now show verificationPending
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotifyPrefs" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/notify/verify:
+    post:
+      summary: Confirm the saved e-mail address with the code that was mailed
+      description: >
+        A code allows five wrong tries and is then used up. Changing the address clears the
+        verification and any code in flight.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: The six digits }
+      responses:
+        "200":
+          description: Verified
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotifyPrefs" }
+        "422": { $ref: "#/components/responses/Error" }
+
   /api/v1/admin/settings/cast:
     get:
       summary: Whether casting to Chromecast is on, and the address Chromecasts use (admins)
@@ -3300,6 +3478,80 @@ components:
           description: >
             Administrators must turn on two-factor sign-in before they may use the admin pages
             (until then those answer 403 2fa_required). Only the owner may change it.
+
+    NotifyChannel:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [smtp, ntfy, gotify, discord, webhook] }
+        name: { type: string }
+        enabled: { type: boolean }
+        shared: { type: boolean, description: One destination for everyone (Gotify, Discord, webhook) }
+        config: { $ref: "#/components/schemas/NotifyChannelConfig" }
+        hasSecret: { type: boolean }
+        allowLocal: { type: boolean, description: The address may be on the local network }
+        events: { type: array, items: { type: string }, description: The events it may carry }
+        lastStatus: { type: string, description: ok, or the last error (no secrets) }
+        lastAt: { type: string, format: date-time }
+
+    NotifyChannelConfig:
+      type: object
+      properties:
+        url: { type: string, description: ntfy server, Gotify server or webhook address }
+        host: { type: string }
+        port: { type: integer }
+        security: { type: string, enum: [starttls, tls, none] }
+        user: { type: string }
+        from: { type: string, description: The sender's address }
+        fromName: { type: string }
+
+    NotifyChannelInput:
+      type: object
+      required: [kind, name]
+      properties:
+        kind: { type: string, enum: [smtp, ntfy, gotify, discord, webhook] }
+        name: { type: string }
+        config: { $ref: "#/components/schemas/NotifyChannelConfig" }
+        secret:
+          type: string
+          description: >
+            SMTP password, ntfy token (optional), Gotify application token, Discord webhook address or
+            the webhook's signing key (the body is signed in X-Muncher-Signature: sha256= and the hex
+            HMAC-SHA256). Write-only.
+        allowLocal: { type: boolean }
+        enabled: { type: boolean }
+        events: { type: array, items: { type: string } }
+
+    NotifyPrefs:
+      type: object
+      properties:
+        email: { type: string }
+        ntfyTopic: { type: string }
+        routes:
+          type: object
+          additionalProperties: { type: array, items: { type: string } }
+          description: Event (a notification kind, or announcement) to the ids of the channels it goes to
+        channels:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              kind: { type: string, enum: [smtp, ntfy] }
+              name: { type: string }
+              events: { type: array, items: { type: string } }
+        events: { type: array, items: { type: string }, description: The events this person may choose }
+        emailVerified: { type: boolean, description: The address was confirmed with a code; mail goes only to verified addresses }
+        verificationPending: { type: boolean, description: A code was sent and can still be used }
+
+    NotifyPrefsInput:
+      type: object
+      properties:
+        email: { type: string }
+        ntfyTopic: { type: string }
+        routes:
+          type: object
+          additionalProperties: { type: array, items: { type: string } }
 
     TwoFactor:
       type: object

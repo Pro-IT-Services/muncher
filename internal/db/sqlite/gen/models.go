@@ -360,6 +360,34 @@ type Notification struct {
 	ReadAt    sql.NullInt64
 }
 
+type NotifyChannel struct {
+	ID         string
+	Kind       string
+	Name       string
+	Enabled    int64
+	Config     string
+	SecretEnc  string
+	AllowLocal int64
+	Events     string
+	LastStatus string
+	LastAt     sql.NullInt64
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+type NotifyPref struct {
+	UserID         string
+	Email          string
+	NtfyTopic      string
+	Routes         string
+	EmailVerified  int64
+	VerifyHash     string
+	VerifyExpires  int64
+	VerifyAttempts int64
+	VerifySent     string
+	UpdatedAt      int64
+}
+
 type OperationBatch struct {
 	ID         string
 	LibraryID  string

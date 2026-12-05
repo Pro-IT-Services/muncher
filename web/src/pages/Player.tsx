@@ -12,6 +12,7 @@ import { navigate, useLocation } from "../router";
 import { TogetherBar, useTogether } from "./Together";
 import { DEFAULT_SUBTITLE_STYLE, textCSS, type SubtitleStyle } from "../subtitleStyle";
 import { hasNativeFullscreen, setNativeFullscreen } from "../nativeApp";
+import { AnnouncementBanner } from "./NotifyPrefs";
 
 const REPORT_EVERY_MS = 10_000;
 
@@ -810,6 +811,7 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
 
   return (
     <div className={idle && !paused && !menu ? "player idle" : "player"} onPointerMove={wake} onClick={wake}>
+      <AnnouncementBanner />
       <video
         ref={videoRef}
         playsInline
