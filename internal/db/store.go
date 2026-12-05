@@ -84,6 +84,7 @@ type Repos interface {
 	Photos() PhotoRepo
 	Recommend() RecommendRepo
 	Watchlist() WatchlistRepo
+	Invites() InviteRepo
 }
 
 // WatchlistRepo stores what people want to watch. Every call is for one
@@ -115,6 +116,33 @@ type WatchlistRepo interface {
 	// has the title on their list already, the waiting entry is dropped
 	// (and false is reported).
 	Link(ctx context.Context, entryID, itemID string, at time.Time) (bool, error)
+}
+
+// InviteRepo stores invite links and the accounts made with them.
+type InviteRepo interface {
+	// Insert stores an invite with its libraries (call in a transaction).
+	Insert(ctx context.Context, i *domain.Invite) error
+	Get(ctx context.Context, id string) (*domain.Invite, error)
+	GetByHash(ctx context.Context, codeHash string) (*domain.Invite, error)
+	// List returns every invite with its libraries, newest first.
+	List(ctx context.Context) ([]*domain.Invite, error)
+	// Use counts one use of the invite with that code hash if it is usable
+	// at now and returns it (with the use counted); ErrNotFound otherwise.
+	// Concurrent uses never exceed the limit.
+	Use(ctx context.Context, codeHash string, now time.Time) (*domain.Invite, error)
+	// Revoke withdraws an invite; ErrNotFound if it does not exist or was
+	// withdrawn already.
+	Revoke(ctx context.Context, id string, at time.Time) error
+	// DeleteFinishedBefore removes invites that expired, were withdrawn or
+	// were used up before the time, with their uses; it returns how many.
+	DeleteFinishedBefore(ctx context.Context, before time.Time) (int64, error)
+	AddUse(ctx context.Context, u domain.InviteUse) error
+	// Uses lists the accounts made with invites (that still exist), oldest first.
+	Uses(ctx context.Context) ([]domain.InviteUse, error)
+	// HoldMaker reports whether a user may still grant an invite for role:
+	// enabled, and the owner, or an admin for roles other than admin. In a
+	// transaction it keeps the user's role from changing until the end.
+	HoldMaker(ctx context.Context, userID string, role domain.Role) (bool, error)
 }
 
 // RecommendRepo feeds personal recommendations: bulk reads of the catalogue
@@ -536,6 +564,11 @@ type UserRepo interface {
 	UseTOTPRecovery(ctx context.Context, userID, old, updated string) (bool, error)
 	DeleteTOTP(ctx context.Context, userID string) error
 	ListTOTPUsers(ctx context.Context) ([]string, error)
+	// Rights returns what was decided for a person beyond their role;
+	// ErrNotFound when nothing was.
+	Rights(ctx context.Context, userID string) (*domain.UserRights, error)
+	// SetRights stores them; rights that change nothing are removed.
+	SetRights(ctx context.Context, r *domain.UserRights) error
 	// Update stores display name, role, disabled flag and viewing limits.
 	Update(ctx context.Context, u *domain.User) error
 	SetPrefs(ctx context.Context, id, prefs string) error

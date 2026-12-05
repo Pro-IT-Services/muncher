@@ -115,6 +115,18 @@ func (s *Service) Allowed(ctx context.Context, u *domain.User) (files, copies bo
 	if err != nil {
 		return false, false, err
 	}
+	// An admin (or the invite the account came from) may have decided for
+	// this person instead of the rule for their role.
+	var own *bool
+	if !u.Role.IsAdmin() {
+		rt, err := s.Store.Users().Rights(ctx, u.ID)
+		switch {
+		case err == nil:
+			own = rt.CanDownload
+		case !errors.Is(err, db.ErrNotFound):
+			return false, false, err
+		}
+	}
 	switch {
 	case u.Disabled:
 		files = false
@@ -122,6 +134,8 @@ func (s *Service) Allowed(ctx context.Context, u *domain.User) (files, copies bo
 		files = true
 	case !st.Enabled:
 		files = false
+	case own != nil:
+		files = *own
 	case u.Role == domain.RoleChild:
 		files = st.ChildrenCan
 	default:

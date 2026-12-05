@@ -11,7 +11,7 @@ import (
 // paths (/Items, /Library/…), which stay with the Jellyfin API.
 var webPages = map[string]bool{
 	"about": true, "account": true, "admin": true, "collection": true, "discover": true, "issues": true,
-	"item": true, "library": true, "link": true, "person": true, "play": true, "playlist": true,
+	"invite": true, "item": true, "library": true, "link": true, "person": true, "play": true, "playlist": true,
 	"playlists": true, "read": true, "requests": true, "search": true,
 }
 

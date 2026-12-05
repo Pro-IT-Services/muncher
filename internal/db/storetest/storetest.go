@@ -66,6 +66,9 @@ func Run(t *testing.T, open Opener) {
 		{"WatchlistLimitAndArrivals", testWatchlistLimit},
 		{"WatchingFollowsItems", testWatchingFollowsItems},
 		{"Channels", testChannels},
+		{"Invites", testInvites},
+		{"InviteConcurrentUse", testInviteConcurrentUse},
+		{"UserRights", testUserRights},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -231,4 +231,16 @@ func TestBooks(t *testing.T) {
 	bob.do("POST", "/api/v1/files/"+fileID+"/read", map[string]any{}, 404)
 	bob.do("GET", "/api/v1/items/"+phm+"/audiobook", nil, 404)
 	bob.do("PUT", "/api/v1/items/"+ws+"/reading", map[string]any{"locator": 1}, 404)
+
+	// Nor once two-factor sign-in is required of the reader.
+	carolID := owner.do("POST", "/api/v1/admin/users", map[string]any{"username": "carol", "password": "carols long passphrase"}, 201)["id"].(string)
+	carol := signIn(t, owner, "carol", "carols long passphrase")
+	crd := carol.do("POST", "/api/v1/files/"+fileID+"/read", map[string]any{}, 200)
+	if resp, _ = getBody(t, anon, crd["base"].(string)+spine[0].(string)); resp.StatusCode != 200 {
+		t.Fatalf("carol's page: %d", resp.StatusCode)
+	}
+	owner.do("PUT", "/api/v1/admin/users/"+carolID+"/rights", map[string]any{"requireTwoFactor": true}, 200)
+	if resp, _ = getBody(t, anon, crd["base"].(string)+spine[0].(string)); resp.StatusCode != 404 {
+		t.Fatalf("carol's page once two-factor sign-in is required: %d", resp.StatusCode)
+	}
 }

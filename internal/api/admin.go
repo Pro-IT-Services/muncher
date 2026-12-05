@@ -247,6 +247,12 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 				_ = send("resync", map[string]any{})
 				return
 			}
+			// Two-factor sign-in became required: the app reloads (on
+			// signed_out) and shows the setup page instead.
+			if must, err := s.mustSetUpTwoFactor(r.Context(), np.User); err != nil || must {
+				_ = send("signed_out", map[string]any{})
+				return
+			}
 			clear(visible)
 			if _, err := w.Write([]byte(": ping\n\n")); err != nil || rc.Flush() != nil {
 				return

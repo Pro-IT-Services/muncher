@@ -214,7 +214,8 @@ func TestWriteManifest(t *testing.T) {
 		"fulfil_targets": 0, "requests": 0, "request_seasons": 0, "request_fulfilments": 0, "user_request_rules": 0, "user_totp": 0,
 		"issues": 0, "issue_comments": 0, "item_ratings": 0,
 		"user_item_feedback": 0, "user_hidden_watching": 0, "user_ratings": 0, "user_watchlist": 0,
-		"segment_analysis": 0}
+		"segment_analysis": 0,
+		"invites":          0, "invite_libraries": 0, "invite_uses": 0, "user_rights": 0}
 	if !reflect.DeepEqual(counts, want) {
 		t.Fatalf("row counts %v, want %v", counts, want)
 	}

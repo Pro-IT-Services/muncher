@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"muncher/internal/activity"
+	"muncher/internal/api"
 	"muncher/internal/backup"
 	"muncher/internal/buildinfo"
 	"muncher/internal/db"
@@ -17,15 +18,18 @@ import (
 
 // Job kinds and scheduled task keys.
 const (
-	KindBackup      = "backup"
-	KindJobsCleanup = "jobs.cleanup"
+	KindBackup         = "backup"
+	KindJobsCleanup    = "jobs.cleanup"
+	KindInvitesCleanup = "invites.cleanup"
 
-	TaskBackup      = "backup.daily"
-	TaskJobsCleanup = "jobs.cleanup"
+	TaskBackup         = "backup.daily"
+	TaskJobsCleanup    = "jobs.cleanup"
+	TaskInvitesCleanup = "invites.cleanup"
 
 	keepScheduledBackups  = 7
 	keepPreMigrateBackups = 5
 	keepFinishedJobs      = 30 * 24 * time.Hour
+	keepFinishedInvites   = 90 * 24 * time.Hour
 )
 
 // BackupPayload is the payload of a backup job.
@@ -70,6 +74,15 @@ func registerJobs(r *jobs.Runner, s *jobs.Scheduler, store db.Store, act *activi
 			return err
 		},
 	})
+	// Invites that stopped working long ago; the activity log keeps who
+	// joined with them.
+	r.Register(KindInvitesCleanup, jobs.KindConfig{
+		Handler: func(ctx context.Context, _ *domain.Job, _ *jobs.Progress) error {
+			api.ForgetRefusedInvites()
+			_, err := store.Invites().DeleteFinishedBefore(ctx, db.Now().Add(-keepFinishedInvites))
+			return err
+		},
+	})
 
 	s.Register(jobs.TaskDef{
 		Key: TaskBackup, Kind: KindBackup, Payload: BackupPayload{Kind: backup.KindScheduled},
@@ -79,5 +92,9 @@ func registerJobs(r *jobs.Runner, s *jobs.Scheduler, store db.Store, act *activi
 	s.Register(jobs.TaskDef{
 		Key: TaskJobsCleanup, Kind: KindJobsCleanup, Interval: 24 * time.Hour, Enabled: true,
 		Description: "Remove finished background tasks older than 30 days",
+	})
+	s.Register(jobs.TaskDef{
+		Key: TaskInvitesCleanup, Kind: KindInvitesCleanup, Interval: 24 * time.Hour, Enabled: true,
+		Description: "Remove invite links that stopped working more than 90 days ago",
 	})
 }

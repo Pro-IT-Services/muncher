@@ -133,6 +133,36 @@ type Image struct {
 	CreatedAt    int64
 }
 
+type Invite struct {
+	ID           string
+	CodeHash     string
+	CreatedBy    sql.NullString
+	CreatedAt    int64
+	ExpiresAt    int64
+	MaxUses      int64
+	Uses         int64
+	RevokedAt    sql.NullInt64
+	Note         string
+	Role         string
+	AllLibraries int64
+	MaxAge       sql.NullInt64
+	BlockUnrated int64
+	CanDownload  sql.NullInt64
+	CanRequest   sql.NullInt64
+	Require2fa   int64
+}
+
+type InviteLibrary struct {
+	InviteID  string
+	LibraryID string
+}
+
+type InviteUse struct {
+	InviteID string
+	UserID   string
+	UsedAt   int64
+}
+
 type Issue struct {
 	ID         string
 	ItemID     string
@@ -625,6 +655,13 @@ type UserRequestRule struct {
 	MovieDays   sql.NullInt64
 	ShowQuota   sql.NullInt64
 	ShowDays    sql.NullInt64
+	UpdatedAt   int64
+}
+
+type UserRight struct {
+	UserID      string
+	CanDownload sql.NullInt64
+	Require2fa  int64
 	UpdatedAt   int64
 }
 

@@ -36,7 +36,7 @@ func (s *jfServer) jfRoutes() []jfRoute {
 		{"GET", "/QuickConnect/Initiate", pub(s.jfQCInitiate)},
 		{"GET", "/QuickConnect/Connect", pub(s.jfQCConnect)},
 		{"POST", "/QuickConnect/Authorize", a(s.jfQCAuthorize)},
-		{"POST", "/Sessions/Logout", a(s.jfLogout)},
+		{"POST", "/Sessions/Logout", s.jfSignOut(s.jfLogout)},
 		{"GET", "/Users/Me", a(s.jfMe)},
 		{"GET", "/Users", admin(s.jfUsers)},
 		{"GET", "/Users/{uid}", a(s.jfUserByID)},

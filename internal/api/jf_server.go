@@ -46,7 +46,7 @@ func NewJellyfinHandler(d Deps) (http.Handler, error) {
 	if d.Recommend == nil {
 		d.Recommend = recommend.New(d.Store, d.Log)
 	}
-	s := &jfServer{server: &server{d}, plays: map[string]*jfPlay{}}
+	s := &jfServer{server: &server{Deps: d}, plays: map[string]*jfPlay{}}
 	id, err := jellyfinServerID(context.Background(), d.Store)
 	if err != nil {
 		return nil, err
@@ -301,7 +301,13 @@ func jfError(w http.ResponseWriter, status int, msg string) {
 
 // jfAuthed checks the token (header, X-Emby-Token or api_key) and puts the
 // principal in the context, as the native API does.
-func (s *jfServer) jfAuthed(h http.HandlerFunc) http.Handler {
+func (s *jfServer) jfAuthed(h http.HandlerFunc) http.Handler { return s.jfAuth(h, true) }
+
+// jfSignOut is jfAuthed without the two-factor rule: someone who must turn on
+// two-factor sign-in first may still give up the token.
+func (s *jfServer) jfSignOut(h http.HandlerFunc) http.Handler { return s.jfAuth(h, false) }
+
+func (s *jfServer) jfAuth(h http.HandlerFunc, twoFactorFirst bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := parseJFAuth(r)
 		p, err := s.Auth.Authenticate(r.Context(), a.Token)
@@ -313,6 +319,17 @@ func (s *jfServer) jfAuthed(h http.HandlerFunc) http.Handler {
 			}
 			jfError(w, http.StatusUnauthorized, "Unauthorized")
 			return
+		}
+		// The same rule as Muncher's own API: two-factor sign-in first.
+		if twoFactorFirst {
+			if must, err := s.mustSetUpTwoFactor(r.Context(), p.User); err != nil {
+				s.Log.Error("two-factor requirement", "err", err)
+				jfError(w, http.StatusInternalServerError, "Error")
+				return
+			} else if must {
+				jfError(w, http.StatusForbidden, "Turn on two-factor sign-in in your Muncher account first")
+				return
+			}
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, p)))
 	})
