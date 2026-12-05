@@ -7,6 +7,7 @@ import (
 	"muncher/internal/db"
 	"muncher/internal/db/sqlite/gen"
 	"muncher/internal/domain"
+	"muncher/internal/smartpl"
 )
 
 func (x repos) Playlists() db.PlaylistRepo  { return playlistRepo(x) }
@@ -14,9 +15,9 @@ func (s *Store) Playlists() db.PlaylistRepo { return s.rp().Playlists() }
 
 type playlistRepo repos
 
-func toPlaylist(id, user, name string, created, updated, count, dur int64) *domain.Playlist {
+func toPlaylist(id, user, name, rules string, created, updated, count, dur int64) *domain.Playlist {
 	return &domain.Playlist{ID: id, UserID: user, Name: name, CreatedAt: db.FromMillis(created), UpdatedAt: db.FromMillis(updated),
-		Count: count, DurationMs: dur}
+		Count: count, DurationMs: dur, Rules: smartpl.DecodeLoose(rules)}
 }
 
 func (x playlistRepo) Insert(ctx context.Context, p *domain.Playlist) error {
@@ -27,8 +28,27 @@ func (x playlistRepo) Insert(ctx context.Context, p *domain.Playlist) error {
 		p.CreatedAt = db.Now()
 	}
 	p.UpdatedAt = p.CreatedAt
-	return mapErr(x.w.InsertPlaylist(ctx, gen.InsertPlaylistParams{ID: p.ID, UserID: p.UserID, Name: p.Name,
+	rules, err := smartpl.Encode(p.Rules)
+	if err != nil {
+		return err
+	}
+	return mapErr(x.w.InsertPlaylist(ctx, gen.InsertPlaylistParams{ID: p.ID, UserID: p.UserID, Name: p.Name, Rules: rules,
 		CreatedAt: db.Millis(p.CreatedAt), UpdatedAt: db.Millis(p.UpdatedAt)}))
+}
+
+func (x playlistRepo) SetRules(ctx context.Context, id string, rules domain.SmartRules, now time.Time) error {
+	enc, err := smartpl.Encode(&rules)
+	if err != nil {
+		return err
+	}
+	n, err := x.w.SetPlaylistRules(ctx, gen.SetPlaylistRulesParams{Rules: enc, UpdatedAt: db.Millis(now), ID: id})
+	if err != nil {
+		return mapErr(err)
+	}
+	if n == 0 {
+		return db.ErrNotFound
+	}
+	return nil
 }
 
 func (x playlistRepo) Get(ctx context.Context, id string) (*domain.Playlist, error) {
@@ -36,7 +56,7 @@ func (x playlistRepo) Get(ctx context.Context, id string) (*domain.Playlist, err
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return toPlaylist(r.ID, r.UserID, r.Name, r.CreatedAt, r.UpdatedAt, r.EntryCount, r.DurationMs), nil
+	return toPlaylist(r.ID, r.UserID, r.Name, r.Rules, r.CreatedAt, r.UpdatedAt, r.EntryCount, r.DurationMs), nil
 }
 
 func (x playlistRepo) ListByUser(ctx context.Context, userID string) ([]*domain.Playlist, error) {
@@ -46,7 +66,7 @@ func (x playlistRepo) ListByUser(ctx context.Context, userID string) ([]*domain.
 	}
 	out := make([]*domain.Playlist, len(rows))
 	for i, r := range rows {
-		out[i] = toPlaylist(r.ID, r.UserID, r.Name, r.CreatedAt, r.UpdatedAt, r.EntryCount, r.DurationMs)
+		out[i] = toPlaylist(r.ID, r.UserID, r.Name, r.Rules, r.CreatedAt, r.UpdatedAt, r.EntryCount, r.DurationMs)
 	}
 	return out, nil
 }

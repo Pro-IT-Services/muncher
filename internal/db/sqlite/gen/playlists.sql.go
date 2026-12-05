@@ -50,7 +50,7 @@ func (q *Queries) DeletePlaylistEntry(ctx context.Context, arg DeletePlaylistEnt
 }
 
 const getPlaylist = `-- name: GetPlaylist :one
-SELECT p.id, p.user_id, p.name, p.created_at, p.updated_at,
+SELECT p.id, p.user_id, p.name, p.rules, p.created_at, p.updated_at,
        (SELECT COUNT(*) FROM playlist_entries e JOIN items i ON i.id = e.item_id
         WHERE e.playlist_id = p.id AND i.available = TRUE) AS entry_count,
        CAST(COALESCE((SELECT SUM(i.runtime_ms) FROM playlist_entries e JOIN items i ON i.id = e.item_id
@@ -62,6 +62,7 @@ type GetPlaylistRow struct {
 	ID         string
 	UserID     string
 	Name       string
+	Rules      string
 	CreatedAt  int64
 	UpdatedAt  int64
 	EntryCount int64
@@ -76,6 +77,7 @@ func (q *Queries) GetPlaylist(ctx context.Context, id string) (GetPlaylistRow, e
 		&i.ID,
 		&i.UserID,
 		&i.Name,
+		&i.Rules,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EntryCount,
@@ -86,14 +88,15 @@ func (q *Queries) GetPlaylist(ctx context.Context, id string) (GetPlaylistRow, e
 
 const insertPlaylist = `-- name: InsertPlaylist :exec
 
-INSERT INTO playlists (id, user_id, name, created_at, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5)
+INSERT INTO playlists (id, user_id, name, rules, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 `
 
 type InsertPlaylistParams struct {
 	ID        string
 	UserID    string
 	Name      string
+	Rules     string
 	CreatedAt int64
 	UpdatedAt int64
 }
@@ -104,6 +107,7 @@ func (q *Queries) InsertPlaylist(ctx context.Context, arg InsertPlaylistParams) 
 		arg.ID,
 		arg.UserID,
 		arg.Name,
+		arg.Rules,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -179,7 +183,7 @@ func (q *Queries) ListPlaylistEntries(ctx context.Context, playlistID string) ([
 }
 
 const listUserPlaylists = `-- name: ListUserPlaylists :many
-SELECT p.id, p.user_id, p.name, p.created_at, p.updated_at,
+SELECT p.id, p.user_id, p.name, p.rules, p.created_at, p.updated_at,
        (SELECT COUNT(*) FROM playlist_entries e JOIN items i ON i.id = e.item_id
         WHERE e.playlist_id = p.id AND i.available = TRUE) AS entry_count,
        CAST(COALESCE((SELECT SUM(i.runtime_ms) FROM playlist_entries e JOIN items i ON i.id = e.item_id
@@ -192,6 +196,7 @@ type ListUserPlaylistsRow struct {
 	ID         string
 	UserID     string
 	Name       string
+	Rules      string
 	CreatedAt  int64
 	UpdatedAt  int64
 	EntryCount int64
@@ -211,6 +216,7 @@ func (q *Queries) ListUserPlaylists(ctx context.Context, userID string) ([]ListU
 			&i.ID,
 			&i.UserID,
 			&i.Name,
+			&i.Rules,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.EntryCount,
@@ -260,6 +266,24 @@ type SetPlaylistEntryPositionParams struct {
 func (q *Queries) SetPlaylistEntryPosition(ctx context.Context, arg SetPlaylistEntryPositionParams) error {
 	_, err := q.db.ExecContext(ctx, setPlaylistEntryPosition, arg.Position, arg.ID, arg.PlaylistID)
 	return err
+}
+
+const setPlaylistRules = `-- name: SetPlaylistRules :execrows
+UPDATE playlists SET rules = ?1, updated_at = ?2 WHERE id = ?3
+`
+
+type SetPlaylistRulesParams struct {
+	Rules     string
+	UpdatedAt int64
+	ID        string
+}
+
+func (q *Queries) SetPlaylistRules(ctx context.Context, arg SetPlaylistRulesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setPlaylistRules, arg.Rules, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const touchPlaylist = `-- name: TouchPlaylist :exec

@@ -11,6 +11,17 @@ type Playlist struct {
 	UpdatedAt  time.Time
 	Count      int64 // available entries
 	DurationMs int64 // of the available entries
+	// Rules is set for a smart playlist: its songs come from the rules, not
+	// from entries. Count and DurationMs are then worked out by the caller.
+	Rules *SmartRules
+	// Picked is what a smart playlist's rules picked, set by the API layer
+	// when it ran them, so one request sees one answer (random orders differ
+	// from run to run).
+	Picked []SmartHit
+	// InvalidRules is set when stored rules no longer pass the checks (a newer
+	// field after a downgrade, a damaged backup): the playlist has no songs
+	// until its rules are fixed.
+	InvalidRules bool
 }
 
 // PlaylistEntry is one place in a playlist; a track may be in it twice.

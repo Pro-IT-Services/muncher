@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { CircleNotchIcon, ClockIcon, DotsThreeIcon, HeartIcon, MicrophoneStageIcon, PauseIcon, PlayIcon, QueueIcon, RepeatIcon, RepeatOnceIcon, ShuffleIcon, SkipBackIcon, SkipForwardIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
-import { api, imageUrl, type Card, type ItemDetail, type Library, type Playlist, type Track } from "../api";
+import { api, imageUrl, type Card, type ItemDetail, type Library, type Playlist, type SmartRules, type Track } from "../api";
 import { Alert, Backdrop, ask } from "../components";
 import { useLiveEvent } from "../events";
 import { clock, duration, Poster } from "../media";
@@ -28,6 +28,7 @@ import {
 import { Link, navigate } from "../router";
 import { ArtworkDialog, EditDialog } from "./MetadataDialogs";
 import { LyricsPanel, SoundPanel } from "./MusicExtras";
+import { rulesSummary, SmartPlaylistEditor } from "./SmartPlaylist";
 
 // Music: a music library's albums, artists and songs; album, artist and
 // playlist pages; and the player bar with its queue.
@@ -272,7 +273,7 @@ export function AddToPlaylistDialog({ itemIds, onClose }: { itemIds: string[]; o
           <p className="muted">{t("Loading…")}</p>
         ) : (
           <ul className="list compact">
-            {lists.map((p) => (
+            {lists.filter((p) => !p.smart).map((p) => (
               <li key={p.id}>
                 <button className="link" onClick={() => void add(p)}>
                   {p.name}
@@ -575,6 +576,7 @@ export function MusicItem({ item, isAdmin, reload }: { item: ItemDetail; isAdmin
 
 export function PlaylistsPage() {
   const [lists, setLists] = useState<Playlist[] | null>(null);
+  const [smartOpen, setSmartOpen] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const load = useCallback(() => {
@@ -603,8 +605,20 @@ export function PlaylistsPage() {
             {t("Make playlist")}
           </button>
         </form>
+        <button onClick={() => setSmartOpen(true)}>{t("New smart playlist")}</button>
       </div>
       <Alert>{error}</Alert>
+      {smartOpen && (
+        <SmartPlaylistEditor
+          askName
+          saveLabel={t("Make playlist")}
+          onClose={() => setSmartOpen(false)}
+          onSave={async (name, smart) => {
+            const p = await api.post<Playlist>("/api/v1/playlists", { name, smart });
+            navigate(`/playlist/${p.id}`);
+          }}
+        />
+      )}
       {lists === null ? (
         <p className="muted">{t("Loading…")}</p>
       ) : lists.length === 0 ? (
@@ -617,7 +631,7 @@ export function PlaylistsPage() {
                 <PlaylistCover ids={p.posterIds} name={p.name} />
               </div>
               <div className="card-title">{p.name}</div>
-              <div className="card-sub muted">{songsLine(p.count, p.durationMs)}</div>
+              <div className="card-sub muted">{p.smart ? t("Smart") + " · " : ""}{songsLine(p.count, p.durationMs)}</div>
             </Link>
           ))}
         </div>
@@ -628,6 +642,7 @@ export function PlaylistsPage() {
 
 export function PlaylistPage({ id }: { id: string }) {
   const [p, setP] = useState<Playlist | null>(null);
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
@@ -675,7 +690,7 @@ export function PlaylistPage({ id }: { id: string }) {
       <div className="detail music">
         <PlaylistCover ids={p.posterIds} name={p.name} />
         <div className="detail-body">
-          <div className="muted small upper">{t("Playlist")}</div>
+          <div className="muted small upper">{p.smart ? t("Smart playlist") : t("Playlist")}</div>
           {renaming ? (
             <form
               className="inline-form"
@@ -696,6 +711,7 @@ export function PlaylistPage({ id }: { id: string }) {
             <h1>{p.name}</h1>
           )}
           <div className="muted">{songsLine(p.count, p.durationMs)}</div>
+          {p.invalidRules ? <Alert>{t("The rules of this playlist can no longer be used. Edit them to fix it.")}</Alert> : p.smart && <div className="muted small">{t("Picks: {rules}", { rules: rulesSummary(p.smart) })}</div>}
           <div className="actions">
             <button className="primary" disabled={!tracks.length} onClick={() => playTracks(tracks)}>
               <PlayIcon weight="fill" aria-hidden /> {t("Play")}
@@ -703,6 +719,10 @@ export function PlaylistPage({ id }: { id: string }) {
             <button disabled={!tracks.length} onClick={() => playTracks(tracks, 0, true)}>
               {t("Shuffle")}
             </button>
+            <button disabled={!tracks.length} onClick={() => addToQueue(tracks)}>
+              {t("Add to queue")}
+            </button>
+            {p.smart && <button onClick={() => setEditing(true)}>{t("Edit rules")}</button>}
             <button
               onClick={() => {
                 setName(p.name);
@@ -718,14 +738,26 @@ export function PlaylistPage({ id }: { id: string }) {
         </div>
       </div>
       <Alert>{error}</Alert>
+      {editing && p.smart && (
+        <SmartPlaylistEditor
+          askName={false}
+          initial={p.smart}
+          saveLabel={t("Save")}
+          onClose={() => setEditing(false)}
+          onSave={async (_name, smart: SmartRules) => {
+            setP(await api.patch<Playlist>(`/api/v1/playlists/${id}`, { smart }));
+            setEditing(false);
+          }}
+        />
+      )}
       {tracks.length === 0 ? (
-        <p className="muted">{t("This playlist is empty. Add songs from an album or the Songs list.")}</p>
+        <p className="muted">{p.smart ? t("No songs match these rules right now.") : t("This playlist is empty. Add songs from an album or the Songs list.")}</p>
       ) : (
         <TrackTable
           tracks={tracks}
           onChange={(ts) => setP({ ...p, tracks: ts })}
-          onMove={move}
-          onRemove={(t) => void act(() => api.del(`/api/v1/playlists/${id}/entries/${t.entryId}`))}
+          onMove={p.smart ? undefined : move}
+          onRemove={p.smart ? undefined : (t) => void act(() => api.del(`/api/v1/playlists/${id}/entries/${t.entryId}`))}
         />
       )}
     </>

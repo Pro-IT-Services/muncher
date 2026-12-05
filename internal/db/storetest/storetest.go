@@ -71,6 +71,8 @@ func Run(t *testing.T, open Opener) {
 		{"InviteConcurrentUse", testInviteConcurrentUse},
 		{"UserRights", testUserRights},
 		{"OIDC", testOIDC},
+		{"SmartPlaylists", testSmartPlaylists},
+		{"SmartUnicode", testSmartUnicode},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

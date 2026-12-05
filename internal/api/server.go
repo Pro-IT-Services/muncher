@@ -303,6 +303,7 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/files/{id}/audio", s.authed(s.fileScoped(s.audioStream))},
 		{"GET", "/api/v1/playlists", s.authed(s.feature(playlistsOn, s.listPlaylists))},
 		{"POST", "/api/v1/playlists", s.authed(s.feature(playlistsOn, s.createPlaylist))},
+		{"POST", "/api/v1/playlists/preview", s.authed(s.feature(playlistsOn, s.previewSmart))},
 		{"GET", "/api/v1/playlists/{id}", s.authed(s.feature(playlistsOn, s.getPlaylist))},
 		{"PATCH", "/api/v1/playlists/{id}", s.authed(s.feature(playlistsOn, s.renamePlaylist))},
 		{"DELETE", "/api/v1/playlists/{id}", s.authed(s.feature(playlistsOn, s.deletePlaylist))},

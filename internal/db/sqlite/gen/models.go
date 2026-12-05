@@ -524,6 +524,7 @@ type Playlist struct {
 	Name      string
 	CreatedAt int64
 	UpdatedAt int64
+	Rules     string
 }
 
 type PlaylistEntry struct {

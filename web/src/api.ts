@@ -445,6 +445,26 @@ export type Playlist = {
   updatedAt: string;
   posterIds: string[];
   tracks?: Track[];
+  /** Set for a smart playlist: its songs come from these rules; it has no entries. */
+  smart?: SmartRules;
+  /** The stored rules no longer pass the server's checks: no songs until they are fixed. */
+  invalidRules?: boolean;
+};
+
+export type SmartRule = {
+  field: string;
+  op: string;
+  value: string | number | boolean;
+  value2?: number;
+};
+
+export type SmartRules = {
+  kind: "song";
+  match: "all" | "any";
+  rules: SmartRule[];
+  sort: string;
+  desc: boolean;
+  limit: { count?: number; minutes?: number };
 };
 
 /** An audiobook as one timeline over its files. */

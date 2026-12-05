@@ -9,6 +9,7 @@ import (
 	"muncher/internal/db"
 	"muncher/internal/db/postgres/gen"
 	"muncher/internal/domain"
+	"muncher/internal/smartpl"
 )
 
 func (x repos) Playlists() db.PlaylistRepo  { return playlistRepo(x) }
@@ -16,9 +17,9 @@ func (s *Store) Playlists() db.PlaylistRepo { return s.rp().Playlists() }
 
 type playlistRepo repos
 
-func toPlaylist(id, user uuid.UUID, name string, created, updated, count, dur int64) *domain.Playlist {
+func toPlaylist(id, user uuid.UUID, name, rules string, created, updated, count, dur int64) *domain.Playlist {
 	return &domain.Playlist{ID: id.String(), UserID: user.String(), Name: name, CreatedAt: db.FromMillis(created),
-		UpdatedAt: db.FromMillis(updated), Count: count, DurationMs: dur}
+		UpdatedAt: db.FromMillis(updated), Count: count, DurationMs: dur, Rules: smartpl.DecodeLoose(rules)}
 }
 
 func (x playlistRepo) Insert(ctx context.Context, p *domain.Playlist) error {
@@ -33,7 +34,11 @@ func (x playlistRepo) Insert(ctx context.Context, p *domain.Playlist) error {
 	if err != nil {
 		return err
 	}
-	return mapErr(x.q.InsertPlaylist(ctx, gen.InsertPlaylistParams{ID: u[0], UserID: u[1], Name: p.Name,
+	rules, err := smartpl.Encode(p.Rules)
+	if err != nil {
+		return err
+	}
+	return mapErr(x.q.InsertPlaylist(ctx, gen.InsertPlaylistParams{ID: u[0], UserID: u[1], Name: p.Name, Rules: rules,
 		CreatedAt: db.Millis(p.CreatedAt), UpdatedAt: db.Millis(p.UpdatedAt)}))
 }
 
@@ -46,7 +51,7 @@ func (x playlistRepo) Get(ctx context.Context, id string) (*domain.Playlist, err
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return toPlaylist(r.ID, r.UserID, r.Name, r.CreatedAt, r.UpdatedAt, r.EntryCount, r.DurationMs), nil
+	return toPlaylist(r.ID, r.UserID, r.Name, r.Rules, r.CreatedAt, r.UpdatedAt, r.EntryCount, r.DurationMs), nil
 }
 
 func (x playlistRepo) ListByUser(ctx context.Context, userID string) ([]*domain.Playlist, error) {
@@ -60,7 +65,7 @@ func (x playlistRepo) ListByUser(ctx context.Context, userID string) ([]*domain.
 	}
 	out := make([]*domain.Playlist, len(rows))
 	for i, r := range rows {
-		out[i] = toPlaylist(r.ID, r.UserID, r.Name, r.CreatedAt, r.UpdatedAt, r.EntryCount, r.DurationMs)
+		out[i] = toPlaylist(r.ID, r.UserID, r.Name, r.Rules, r.CreatedAt, r.UpdatedAt, r.EntryCount, r.DurationMs)
 	}
 	return out, nil
 }
@@ -180,4 +185,23 @@ func (x playlistRepo) SetOrder(ctx context.Context, playlistID string, entryIDs 
 		}
 	}
 	return mapErr(x.q.TouchPlaylist(ctx, gen.TouchPlaylistParams{UpdatedAt: db.Millis(now), ID: pid}))
+}
+
+func (x playlistRepo) SetRules(ctx context.Context, id string, rules domain.SmartRules, now time.Time) error {
+	enc, err := smartpl.Encode(&rules)
+	if err != nil {
+		return err
+	}
+	u, err := mustID(id)
+	if err != nil {
+		return err
+	}
+	n, err := x.q.SetPlaylistRules(ctx, gen.SetPlaylistRulesParams{Rules: enc, UpdatedAt: db.Millis(now), ID: u})
+	if err != nil {
+		return mapErr(err)
+	}
+	if n == 0 {
+		return db.ErrNotFound
+	}
+	return nil
 }

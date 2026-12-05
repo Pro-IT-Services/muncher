@@ -18,6 +18,7 @@ import (
 	"muncher/internal/library"
 	"muncher/internal/library/naming"
 	"muncher/internal/probe"
+	"muncher/internal/smartpl"
 )
 
 // Music for the web app: browsing a music library, track lists, playing
@@ -135,7 +136,7 @@ func (s *server) tracksUnder(ctx context.Context, userID, id string) ([]string, 
 		if pl.UserID != userID {
 			return nil, db.ErrNotFound
 		}
-		entries, err := s.Store.Playlists().Entries(ctx, id)
+		entries, err := s.entriesOf(ctx, pl)
 		if err != nil {
 			return nil, err
 		}
@@ -514,16 +515,21 @@ type playlistJSON struct {
 	DurationMs int64     `json:"durationMs"`
 	UpdatedAt  time.Time `json:"updatedAt"`
 	PosterIDs  []string  `json:"posterIds"` // up to four album covers
+	// Smart is set for a smart playlist: its rules. Its tracks have no entryId.
+	Smart *domain.SmartRules `json:"smart,omitempty"`
+	// InvalidRules: the stored rules fail the checks; the playlist has no songs until they are fixed.
+	InvalidRules bool `json:"invalidRules,omitempty"`
 	// Tracks is nil in lists and always set (maybe empty) for one playlist.
 	Tracks *[]trackJSON `json:"tracks,omitempty"`
 }
 
 func (s *server) playlistOut(ctx context.Context, userID string, p *domain.Playlist, withTracks bool) (playlistJSON, error) {
 	out := playlistJSON{ID: p.ID, Name: p.Name, Count: p.Count, DurationMs: p.DurationMs, UpdatedAt: p.UpdatedAt, PosterIDs: []string{}}
-	entries, err := s.Store.Playlists().Entries(ctx, p.ID)
+	entries, err := s.entriesOf(ctx, p)
 	if err != nil {
 		return out, err
 	}
+	out.Count, out.DurationMs, out.Smart, out.InvalidRules = p.Count, p.DurationMs, p.Rules, p.InvalidRules
 	ids := make([]string, len(entries))
 	for i, e := range entries {
 		ids[i] = e.ItemID
@@ -561,7 +567,9 @@ func (s *server) playlistOut(ctx context.Context, userID string, p *domain.Playl
 	out.Tracks = &list
 	for _, e := range entries {
 		if t, ok := byID[e.ItemID]; ok {
-			t.EntryID = e.ID
+			if p.Rules == nil {
+				t.EntryID = e.ID
+			}
 			list = append(list, t)
 			if t.PosterID != "" && len(out.PosterIDs) < 4 && !containsStr(out.PosterIDs, t.PosterID) {
 				out.PosterIDs = append(out.PosterIDs, t.PosterID)
@@ -622,10 +630,21 @@ func (s *server) listPlaylists(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// expandTracks turns albums, artists and playlists into their tracks.
+// expandTracks turns albums, artists and playlists into their tracks. A smart
+// playlist runs a query, so one request takes each at most once and at most
+// maxSmartPerRequest of them (errTooManySmart).
 func (s *server) expandTracks(ctx context.Context, userID string, ids []string) ([]string, error) {
 	var out []string
+	smart := map[string]bool{}
 	for _, id := range ids {
+		if pl, err := s.Store.Playlists().Get(ctx, id); err == nil && pl.Rules != nil && pl.UserID == userID {
+			if smart[id] {
+				continue
+			}
+			if smart[id] = true; len(smart) > maxSmartPerRequest {
+				return nil, errTooManySmart
+			}
+		}
 		tracks, err := s.tracksUnder(ctx, userID, id)
 		if errors.Is(err, db.ErrNotFound) {
 			continue
@@ -654,6 +673,10 @@ func (s *server) addToPlaylist(ctx context.Context, w http.ResponseWriter, userI
 	}
 	tracks, err := s.expandTracks(ctx, userID, itemIDs)
 	if err != nil {
+		if errors.Is(err, errTooManySmart) {
+			writeError(w, http.StatusUnprocessableEntity, "too_many_smart", err.Error())
+			return false
+		}
 		s.internalError(w, "playlist tracks", err)
 		return false
 	}
@@ -678,8 +701,9 @@ func (s *server) addToPlaylist(ctx context.Context, w http.ResponseWriter, userI
 
 func (s *server) createPlaylist(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name    string   `json:"name"`
-		ItemIDs []string `json:"itemIds"`
+		Name    string             `json:"name"`
+		ItemIDs []string           `json:"itemIds"`
+		Smart   *domain.SmartRules `json:"smart"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -690,6 +714,20 @@ func (s *server) createPlaylist(w http.ResponseWriter, r *http.Request) {
 	}
 	user := principal(r).User.ID
 	p := &domain.Playlist{UserID: user, Name: name}
+	if !s.roomForPlaylist(w, r.Context(), user, req.Smart != nil) {
+		return
+	}
+	if req.Smart != nil {
+		if len(req.ItemIDs) > 0 {
+			writeError(w, http.StatusUnprocessableEntity, "invalid", "a smart playlist is made of rules, not songs")
+			return
+		}
+		canon, _, err := smartpl.Compile(*req.Smart)
+		if s.smartError(w, "create playlist", err) {
+			return
+		}
+		p.Rules = &canon
+	}
 	if err := s.Store.Playlists().Insert(r.Context(), p); err != nil {
 		s.internalError(w, "create playlist", err)
 		return
@@ -729,18 +767,45 @@ func (s *server) renamePlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name  *string            `json:"name"`
+		Smart *domain.SmartRules `json:"smart"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	name, ok := playlistName(w, req.Name)
-	if !ok {
+	if req.Name == nil && req.Smart == nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", "send a name, rules or both")
 		return
 	}
-	if err := s.Store.Playlists().Rename(r.Context(), p.ID, name, db.Now()); err != nil {
-		s.internalError(w, "rename playlist", err)
-		return
+	var name string
+	if req.Name != nil {
+		if name, ok = playlistName(w, *req.Name); !ok {
+			return
+		}
+	}
+	var rules domain.SmartRules
+	if req.Smart != nil {
+		if p.Rules == nil {
+			writeError(w, http.StatusConflict, "not_smart", "only a smart playlist has rules")
+			return
+		}
+		var err error
+		if rules, _, err = smartpl.Compile(*req.Smart); s.smartError(w, "edit playlist", err) {
+			return
+		}
+	}
+	now := db.Now()
+	if req.Name != nil {
+		if err := s.Store.Playlists().Rename(r.Context(), p.ID, name, now); err != nil {
+			s.internalError(w, "rename playlist", err)
+			return
+		}
+	}
+	if req.Smart != nil {
+		if err := s.Store.Playlists().SetRules(r.Context(), p.ID, rules, now); err != nil {
+			s.internalError(w, "edit playlist", err)
+			return
+		}
 	}
 	s.getPlaylist(w, r)
 }
@@ -759,7 +824,7 @@ func (s *server) deletePlaylist(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) addPlaylistEntries(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.ownPlaylist(w, r)
-	if !ok {
+	if !ok || !manualOnly(w, p) {
 		return
 	}
 	var req struct {
@@ -776,7 +841,7 @@ func (s *server) addPlaylistEntries(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) removePlaylistEntry(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.ownPlaylist(w, r)
-	if !ok {
+	if !ok || !manualOnly(w, p) {
 		return
 	}
 	err := s.Store.Playlists().RemoveEntry(r.Context(), p.ID, r.PathValue("entry"), db.Now())
@@ -793,7 +858,7 @@ func (s *server) removePlaylistEntry(w http.ResponseWriter, r *http.Request) {
 // orderPlaylist sets the order of a playlist: every entry id, once.
 func (s *server) orderPlaylist(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.ownPlaylist(w, r)
-	if !ok {
+	if !ok || !manualOnly(w, p) {
 		return
 	}
 	var req struct {

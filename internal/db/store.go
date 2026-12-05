@@ -229,6 +229,12 @@ type PlaylistRepo interface {
 	RemoveEntry(ctx context.Context, playlistID, entryID string, now time.Time) error
 	// SetOrder numbers the entries in the order given (every entry, once).
 	SetOrder(ctx context.Context, playlistID string, entryIDs []string, now time.Time) error
+	// SetRules replaces a smart playlist's rules (checked first).
+	SetRules(ctx context.Context, id string, rules domain.SmartRules, now time.Time) error
+	// Smart runs rules for a person: the songs they pick among those the
+	// person may see, in the rules' order, at most domain.MaxSmartResults.
+	// Played, favourite and play count are the person's own.
+	Smart(ctx context.Context, userID string, rules domain.SmartRules, now time.Time) ([]domain.SmartHit, error)
 }
 
 // RequestRepo stores requests, the servers they are sent to, per-user rules
