@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	"muncher/internal/domain"
 	"muncher/internal/forwarded"
@@ -18,7 +19,14 @@ const (
 	defaultSkipSeconds   = 10
 	minSkipSeconds       = 5
 	maxSkipSeconds       = 60
+
+	defaultReplayGain = "auto" // off, track, album or auto
+	defaultUntaggedDb = -6     // level for songs without ReplayGain tags
+	minUntaggedDb     = -20
+	maxUntaggedDb     = 0
 )
+
+var replayGainModes = []string{"off", "track", "album", "auto"}
 
 // audioFormatOf is the badge of an audio stream ("" for other kinds).
 func audioFormatOf(st *domain.Stream) string {
@@ -34,20 +42,38 @@ type playPrefs struct {
 	SkipBack, SkipFwd  int
 	QualityHome        string
 	QualityAway        string
+	ReplayGain         string
+	UntaggedDb         int
+	Gapless            bool
+	MusicSaved         bool // the person has saved music settings before
 }
 
 // playPrefsOf reads the stored preferences; anything missing or out of range
 // is the default (a hand-edited or older value never breaks the player).
 func playPrefsOf(stored string) playPrefs {
 	var raw struct {
-		StillWatchingAfter *int   `json:"stillWatchingAfter"`
-		SkipBackSeconds    *int   `json:"skipBackSeconds"`
-		SkipForwardSeconds *int   `json:"skipForwardSeconds"`
-		DefaultQualityHome string `json:"defaultQualityHome"`
-		DefaultQualityAway string `json:"defaultQualityAway"`
+		StillWatchingAfter *int    `json:"stillWatchingAfter"`
+		SkipBackSeconds    *int    `json:"skipBackSeconds"`
+		SkipForwardSeconds *int    `json:"skipForwardSeconds"`
+		DefaultQualityHome string  `json:"defaultQualityHome"`
+		DefaultQualityAway string  `json:"defaultQualityAway"`
+		ReplayGainMode     *string `json:"replayGainMode"`
+		UntaggedGainDb     *int    `json:"untaggedGainDb"`
+		Gapless            *bool   `json:"gapless"`
 	}
 	_ = json.Unmarshal([]byte(stored), &raw)
-	p := playPrefs{StillWatchingAfter: defaultStillWatching, SkipBack: defaultSkipSeconds, SkipFwd: defaultSkipSeconds}
+	p := playPrefs{StillWatchingAfter: defaultStillWatching, SkipBack: defaultSkipSeconds, SkipFwd: defaultSkipSeconds,
+		ReplayGain: defaultReplayGain, UntaggedDb: defaultUntaggedDb, Gapless: true}
+	p.MusicSaved = raw.ReplayGainMode != nil || raw.UntaggedGainDb != nil || raw.Gapless != nil
+	if v := raw.ReplayGainMode; v != nil && slices.Contains(replayGainModes, *v) {
+		p.ReplayGain = *v
+	}
+	if v := raw.UntaggedGainDb; v != nil && *v >= minUntaggedDb && *v <= maxUntaggedDb {
+		p.UntaggedDb = *v
+	}
+	if v := raw.Gapless; v != nil {
+		p.Gapless = *v
+	}
 	if v := raw.StillWatchingAfter; v != nil && *v >= 0 && *v <= maxStillWatching {
 		p.StillWatchingAfter = *v
 	}
@@ -73,6 +99,9 @@ type playPrefsIn struct {
 	SkipForwardSeconds *int    `json:"skipForwardSeconds"`
 	DefaultQualityHome *string `json:"defaultQualityHome"`
 	DefaultQualityAway *string `json:"defaultQualityAway"`
+	ReplayGainMode     *string `json:"replayGainMode"`
+	UntaggedGainDb     *int    `json:"untaggedGainDb"`
+	Gapless            *bool   `json:"gapless"`
 }
 
 // apply checks the changes and writes them into the stored preferences. A
@@ -93,6 +122,21 @@ func (in playPrefsIn) apply(all map[string]any, u *domain.User) error {
 			return errors.New(key + " is 5 to 60 seconds")
 		}
 		all[key] = *v
+	}
+	if v := in.ReplayGainMode; v != nil {
+		if !slices.Contains(replayGainModes, *v) {
+			return errors.New("replayGainMode is off, track, album or auto")
+		}
+		all["replayGainMode"] = *v
+	}
+	if v := in.UntaggedGainDb; v != nil {
+		if *v < minUntaggedDb || *v > maxUntaggedDb {
+			return errors.New("untaggedGainDb is -20 to 0 dB")
+		}
+		all["untaggedGainDb"] = *v
+	}
+	if v := in.Gapless; v != nil {
+		all["gapless"] = *v
 	}
 	for _, q := range []struct {
 		key     string

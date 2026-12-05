@@ -674,6 +674,14 @@ type Prefs struct {
 	// above the ceilings.
 	DefaultQualityHome string `json:"defaultQualityHome"`
 	DefaultQualityAway string `json:"defaultQualityAway"`
+	// ReplayGainMode (off, track, album, auto), UntaggedGainDb (-20 to 0)
+	// and Gapless are the music player's loudness and gapless settings.
+	// MusicSettingsSaved is read only: whether any of them was saved yet
+	// (a browser then moves its old local values up once).
+	ReplayGainMode     string `json:"replayGainMode"`
+	UntaggedGainDb     int    `json:"untaggedGainDb"`
+	Gapless            bool   `json:"gapless"`
+	MusicSettingsSaved bool   `json:"musicSettingsSaved"`
 	// MaxQualityHome and MaxQualityAway are the ceilings an admin set (read
 	// only; "" for none), and HomeNetwork whether this connection counts as
 	// home (also read only).
@@ -695,6 +703,7 @@ func (s *server) prefsOf(r *http.Request, stored string) Prefs {
 	pp := playPrefsOf(stored)
 	p.StillWatchingAfter, p.SkipBackSeconds, p.SkipForwardSeconds = pp.StillWatchingAfter, pp.SkipBack, pp.SkipFwd
 	p.DefaultQualityHome, p.DefaultQualityAway = pp.QualityHome, pp.QualityAway
+	p.ReplayGainMode, p.UntaggedGainDb, p.Gapless, p.MusicSettingsSaved = pp.ReplayGain, pp.UntaggedDb, pp.Gapless, pp.MusicSaved
 	u := principal(r).User
 	p.HomeNetwork = forwarded.Local(r)
 	p.MaxQualityHome, p.MaxQualityAway = ceilingFor(u, true), ceilingFor(u, false)
@@ -740,6 +749,7 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 		playPrefsIn
 		// Sent back as received; ignored.
 		MaxQualityHome, MaxQualityAway, HomeNetwork json.RawMessage
+		MusicSettingsSaved                          json.RawMessage `json:"musicSettingsSaved"`
 	}
 	if !decodeJSON(w, r, &p) {
 		return
