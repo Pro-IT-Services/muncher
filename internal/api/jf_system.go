@@ -99,6 +99,10 @@ func (s *jfServer) jfRoutes() []jfRoute {
 		{"DELETE", "/UserPlayedItems/{id}", a(s.jfPlayed(false))},
 		{"POST", "/Users/{uid}/FavoriteItems/{id}", a(s.jfFavorite(true))},
 		{"DELETE", "/Users/{uid}/FavoriteItems/{id}", a(s.jfFavorite(false))},
+		{"POST", "/Users/{uid}/Items/{id}/Rating", a(s.jfRate(false))},
+		{"DELETE", "/Users/{uid}/Items/{id}/Rating", a(s.jfRate(true))},
+		{"POST", "/UserItems/{id}/Rating", a(s.jfRate(false))},
+		{"DELETE", "/UserItems/{id}/Rating", a(s.jfRate(true))},
 		{"POST", "/UserFavoriteItems/{id}", a(s.jfFavorite(true))},
 		{"DELETE", "/UserFavoriteItems/{id}", a(s.jfFavorite(false))},
 

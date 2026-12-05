@@ -460,6 +460,9 @@ JOIN items i ON i.id = u.item_id
 LEFT JOIN items s ON s.id = i.show_id
 WHERE u.user_id = $1 AND u.position_ms > 0 AND u.played = FALSE
   AND i.available = TRUE AND i.kind IN ('movie', 'episode')
+  -- Titles the person hid (the movie, or the episode's show) stay out until they play it again.
+  AND NOT EXISTS (SELECT 1 FROM user_hidden_watching h
+                  WHERE h.user_id = $1 AND h.item_id = COALESCE(i.show_id, i.id))
   -- Viewer access: admins see everything; others their libraries, within their age limit.
   AND EXISTS (SELECT 1 FROM users v WHERE v.id = $1
         AND (v.role IN ('owner', 'admin') OR (

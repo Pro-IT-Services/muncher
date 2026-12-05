@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { Row } from "../media";
 import { RecommendationRows } from "../recommend";
 import { Link } from "../router";
+import { ContinueRow, loadWatchlist, WatchlistRow, type WatchlistEntry } from "../watching";
 
 export function Home({ libraries, isAdmin }: { libraries: Library[]; isAdmin: boolean }) {
   const [rows, setRows] = useState<{ continueWatching: Card[]; recentlyAdded: Card[] } | null>(null);
@@ -20,7 +21,11 @@ export function Home({ libraries, isAdmin }: { libraries: Library[]; isAdmin: bo
       .then((r) => setRecs(r.rows))
       .catch(() => setRecs([])); // the rest of Home still works
   }, []);
+  const [watchlist, setWatchlist] = useState<WatchlistEntry[]>([]);
   const load = useCallback(() => {
+    loadWatchlist()
+      .then(setWatchlist)
+      .catch(() => setWatchlist([])); // the rest of Home still works
     api
       .get<{ continueWatching: Card[]; recentlyAdded: Card[] }>("/api/v1/home")
       .then(setRows)
@@ -56,7 +61,8 @@ export function Home({ libraries, isAdmin }: { libraries: Library[]; isAdmin: bo
       <Alert>{error}</Alert>
       {rows && (
         <>
-          <Row title={t("Continue watching")} cards={rows.continueWatching} wide />
+          <ContinueRow cards={rows.continueWatching} onChanged={load} />
+          <WatchlistRow entries={watchlist} />
           <RecommendationRows rows={recs.slice(0, 1)} onChanged={loadRecs} />
           <Row title={t("Recently added")} cards={rows.recentlyAdded} />
           <RecommendationRows rows={recs.slice(1)} onChanged={loadRecs} />

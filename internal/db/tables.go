@@ -234,6 +234,17 @@ var BackupTables = []Table{
 	{Name: "user_item_feedback", OrderBy: "user_id, item_id", Columns: []Column{
 		{"user_id", ColID}, {"item_id", ColID}, {"feedback", ColText}, {"created_at", ColInt},
 	}},
+	// Home and watching.
+	{Name: "user_hidden_watching", OrderBy: "user_id, item_id", Columns: []Column{
+		{"user_id", ColID}, {"item_id", ColID}, {"hidden_at", ColInt},
+	}},
+	{Name: "user_ratings", OrderBy: "user_id, item_id", Columns: []Column{
+		{"user_id", ColID}, {"item_id", ColID}, {"rating", ColInt}, {"updated_at", ColInt},
+	}},
+	{Name: "user_watchlist", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"user_id", ColID}, {"kind", ColText}, {"item_id", ColID}, {"tmdb_id", ColInt},
+		{"title", ColText}, {"year", ColInt}, {"poster_url", ColText}, {"added_at", ColInt}, {"linked_at", ColInt},
+	}},
 }
 
 // NotBackedUp lists tables deliberately left out of backups.

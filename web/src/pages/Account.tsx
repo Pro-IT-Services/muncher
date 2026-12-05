@@ -24,6 +24,10 @@ export type Prefs = {
   /** The whole watch order on anime pages; null: the server's default. */
   watchOrderList?: boolean | null;
   serverWatchOrderList?: boolean;
+  /** Unwatched episodes show only their number, with a blurred still. */
+  hideSpoilers?: boolean;
+  /** Show pages list the episodes that aired and are not in the library. */
+  showMissingEpisodes?: boolean;
 };
 
 const SEGMENT_CHOICES: { kind: "intro" | "recap" | "credits" | "preview"; label: string }[] = [
@@ -468,6 +472,23 @@ function Preferences() {
             </Field>
           ))}
         </div>
+        <h3 className="subhead">{t("Shows")}</h3>
+        <label className="check">
+          <input type="checkbox" checked={!!prefs.hideSpoilers} onChange={(e) => setPrefs({ ...prefs, hideSpoilers: e.target.checked })} />{" "}
+          {t("Hide spoilers")}
+        </label>
+        <p className="muted small">
+          {t("Episodes you have not watched show only their number, and their picture is blurred.")}
+        </p>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={!!prefs.showMissingEpisodes}
+            onChange={(e) => setPrefs({ ...prefs, showMissingEpisodes: e.target.checked })}
+          />{" "}
+          {t("Show missing episodes")}
+        </label>
+        <p className="muted small">{t("Show pages list the episodes that have aired but are not in the library.")}</p>
         <h3 className="subhead">{t("Anime")}</h3>
         <Field label={t("Full watch order on anime pages")}>
           <select

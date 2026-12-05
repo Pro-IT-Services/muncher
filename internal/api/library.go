@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -61,8 +62,12 @@ type cardJSON struct {
 	UnplayedCount     int64      `json:"unplayedCount,omitempty"`
 	LastPlayedAt      *time.Time `json:"lastPlayedAt,omitempty"`
 	NewEpisodes       int        `json:"newEpisodes,omitempty"` // recently added, grouped by show
-	PosterID          string     `json:"posterId,omitempty"`
-	BackdropID        string     `json:"backdropId,omitempty"`
+	// NextUp: the next episode of a show the person is watching, not one they started.
+	NextUp bool `json:"nextUp,omitempty"`
+	// Spoiler: an unwatched episode whose title was held back; show its still blurred.
+	Spoiler    bool   `json:"spoiler,omitempty"`
+	PosterID   string `json:"posterId,omitempty"`
+	BackdropID string `json:"backdropId,omitempty"`
 }
 
 func toCard(c *domain.ItemCard) cardJSON {
@@ -381,7 +386,7 @@ func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	user := principal(r).User.ID
-	cw, err := s.Store.Items().ContinueWatching(r.Context(), user, 20)
+	cw, err := s.continueRow(r.Context(), principal(r).User)
 	if err != nil {
 		s.internalError(w, "continue watching", err)
 		return
@@ -402,6 +407,9 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 			}
 			card := cardJSON{ID: c.ShowID, Kind: string(domain.ItemShow), Title: c.ShowTitle, AddedAt: c.AddedAt, NewEpisodes: 1,
 				PosterID: c.PosterID, BackdropID: c.BackdropID}
+			if !c.Played && watchPrefsOf(principal(r).User).HideSpoilers {
+				card.BackdropID = "" // the first new episode's still would give it away
+			}
 			byShow[c.ShowID] = len(out)
 			out = append(out, card)
 			continue
@@ -420,7 +428,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 			out[i].Title = l.title(out[i].ID, out[i].Title)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"continueWatching": s.cards(r.Context(), principal(r).User, cw), "recentlyAdded": out})
+	writeJSON(w, http.StatusOK, map[string]any{"continueWatching": cw, "recentlyAdded": out})
 }
 
 func (s *server) itemChildren(w http.ResponseWriter, r *http.Request) {
@@ -571,6 +579,18 @@ func (s *server) itemDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.notInterested(ctx, p.User.ID, it) {
 		out["userData"].(map[string]any)["notInterested"] = true
+	}
+	s.watchingState(ctx, p.User.ID, it, out["userData"].(map[string]any))
+	// Hide spoilers: an unwatched episode shows only its number, and the
+	// page blurs its still.
+	if played, _ := out["userData"].(map[string]any)["played"].(bool); hideSpoiler(watchPrefsOf(p.User), it.Kind, played) {
+		out["spoiler"] = true
+		delete(out, "stillId") // the pictures are not sent at all
+		delete(out, "backdropId")
+		out["title"], out["overview"], out["tagline"], out["originalTitle"] = "", "", "", ""
+		if it.IndexNumber != nil {
+			out["title"] = fmt.Sprintf("Episode %d", *it.IndexNumber)
+		}
 	}
 
 	if it.Kind.HasFiles() {

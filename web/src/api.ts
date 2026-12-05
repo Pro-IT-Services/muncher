@@ -171,6 +171,10 @@ export type Card = {
   unplayedCount?: number;
   lastPlayedAt?: string;
   newEpisodes?: number;
+  /** On Home: the next episode of a show the viewer is following. */
+  nextUp?: boolean;
+  /** An unwatched episode whose title and still are held back for this viewer. */
+  spoiler?: boolean;
   posterId?: string;
   backdropId?: string;
 };
@@ -346,7 +350,14 @@ export type ItemDetail = {
     locator?: Record<string, number> | null;
     /** Movies and shows: the viewer said they are not interested. */
     notInterested?: boolean;
+    /** The viewer's thumb: 1 up, -1 down, 0 none. */
+    rating?: number;
+    /** Hidden from the viewer's Continue Watching and Next Up. */
+    hiddenFromContinue?: boolean;
+    watchlist?: boolean;
   };
+  /** An unwatched episode: its title and text are held back for this viewer. */
+  spoiler?: boolean;
   versions?: Version[];
   children?: Card[];
   nextUp?: Card;

@@ -60,6 +60,11 @@ func Run(t *testing.T, open Opener) {
 		{"Photos", testPhotos},
 		{"Languages", testLanguages},
 		{"Recommend", testRecommend},
+		{"NextUpAndHidden", testNextUp},
+		{"Ratings", testRatings},
+		{"Watchlist", testWatchlist},
+		{"WatchlistLimitAndArrivals", testWatchlistLimit},
+		{"WatchingFollowsItems", testWatchingFollowsItems},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -17,6 +17,7 @@ import { LanguagePrompt } from "./LanguagePrompt";
 import { ManagePage } from "./Manage";
 import { DiscoverHome, DiscoverTitlePage, useRequestLimits } from "./Discover";
 import { RequestsPage } from "./Requests";
+import { WatchlistPage } from "./Watchlist";
 import { IssuePage, IssuesPage } from "./Issues";
 import { MusicBar, PlaylistPage, PlaylistsPage } from "./Music";
 import { initMusic, resetMusic, useMusic } from "../music";
@@ -87,6 +88,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
     ...libraries.map((l) => ({ id: `library:${l.id}`, to: `/library/${l.id}`, label: l.name, active: path === `/library/${l.id}` })),
   ];
   if (hasMusic && f.playlists) places.push({ id: "playlists", to: "/playlists", label: t("Playlists"), active: path.startsWith("/playlist") });
+  places.push({ id: "watchlist", to: "/watchlist", label: t("Watchlist"), active: path === "/watchlist" });
   if (discover) places.push({ id: "discover", to: "/discover", label: t("Discover"), active: path.startsWith("/discover") });
   if (requests) places.push({ id: "requests", to: "/requests", label: t("Requests"), active: path === "/requests" });
   if (isAdmin && f.issues) places.push({ id: "issues", to: "/issues", label: t("Problems"), active: path.startsWith("/issues") });
@@ -111,6 +113,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   else if ((m = match("/item/:id", path))) page = <ItemPage key={m.id} id={m.id} isAdmin={isAdmin} />;
   else if ((m = match("/person/:id", path))) page = <PersonPage key={m.id} id={m.id} />;
   else if ((m = match("/collection/:id", path))) page = <CollectionPage key={m.id} id={m.id} />;
+  else if (match("/watchlist", path)) page = <WatchlistPage />;
   else if (match("/search", path)) page = <SearchPage query={params.get("q") ?? ""} />;
   else if (match("/account", path)) page = <AccountPage user={user} places={places} onChanged={props.onUserChanged} />;
   else if (match("/link", path)) page = <LinkPage />;

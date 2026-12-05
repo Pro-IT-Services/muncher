@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"muncher/internal/activity"
 	"muncher/internal/db"
 	"muncher/internal/domain"
@@ -22,6 +24,7 @@ import (
 // Kinds.
 const (
 	KindNewTitles = "library.new"
+	KindWatchlist = "watchlist.arrived"
 	KindProblem   = "server.problem"
 )
 
@@ -52,6 +55,8 @@ type Service struct {
 
 	mu     sync.Mutex
 	recent map[string]time.Time // admin alerts already sent, by text
+
+	arrivals singleflight.Group // watchlist passes, by person ("" for everyone)
 }
 
 // Send stores a notification for one user and pushes it to their open pages.
@@ -98,6 +103,67 @@ func (s *Service) warn(msg string, err error) {
 	if s.Log != nil {
 		s.Log.Warn(msg, "err", err)
 	}
+}
+
+// WatchlistArrivals links watchlist entries whose TMDb title is now in a
+// library the person may see, and tells the person. Titles in libraries
+// they cannot open, or above their age limit, stay waiting and are not
+// announced.
+//
+// With a userID only that person's entries are looked at (what a page load
+// does); with "" everyone's are (after a scan). Passes for the same person
+// that overlap run once.
+func (s *Service) WatchlistArrivals(ctx context.Context, userID string) error {
+	// The pass belongs to every caller waiting on it: one caller going away
+	// must not stop it.
+	pass := context.WithoutCancel(ctx)
+	_, err, _ := s.arrivals.Do(userID, func() (any, error) {
+		pass, cancel := context.WithTimeout(pass, time.Minute)
+		defer cancel()
+		return nil, s.linkArrivals(pass, userID)
+	})
+	return err
+}
+
+func (s *Service) linkArrivals(ctx context.Context, userID string) error {
+	arrivals, err := s.Store.Watchlist().Arrivals(ctx, userID)
+	if err != nil || len(arrivals) == 0 {
+		return err
+	}
+	done := map[string]bool{}    // entries handled
+	enabled := map[string]bool{} // people, by whether they may be told
+	for _, a := range arrivals {
+		if done[a.EntryID] {
+			continue
+		}
+		ok, known := enabled[a.UserID]
+		if !known {
+			u, err := s.Store.Users().Get(ctx, a.UserID)
+			ok = err == nil && !u.Disabled
+			enabled[a.UserID] = ok
+		}
+		if !ok {
+			continue
+		}
+		vis, err := s.Store.Items().Visible(ctx, a.UserID, a.ItemID)
+		if err != nil {
+			return err
+		}
+		if !vis {
+			continue
+		}
+		done[a.EntryID] = true
+		linked, err := s.Store.Watchlist().Link(ctx, a.EntryID, a.ItemID, db.Now())
+		if err != nil {
+			return err
+		}
+		if linked {
+			if err := s.Send(ctx, a.UserID, KindWatchlist, "On your watchlist: "+a.Title, "It is on the server now.", "/item/"+a.ItemID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // NewTitles tells each user about the movies and episodes a scan added that

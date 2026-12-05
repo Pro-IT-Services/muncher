@@ -96,6 +96,9 @@ func (b *itemQuery) build(q domain.ItemQuery) (where, order string) {
 	}
 	if q.Resumable {
 		w = append(w, "COALESCE(u.position_ms, 0) > 0 AND COALESCE(u.played, FALSE) = FALSE")
+		// Continue Watching: titles the person hid stay out.
+		w = append(w, "NOT EXISTS (SELECT 1 FROM user_hidden_watching h WHERE CAST(h.user_id AS TEXT) = "+b.arg(user)+
+			" AND h.item_id = COALESCE(i.show_id, i.id))")
 	}
 	if len(q.Years) > 0 {
 		ys := make([]string, len(q.Years))
