@@ -360,6 +360,27 @@ type Notification struct {
 	ReadAt    sql.NullInt64
 }
 
+type OidcProvider struct {
+	ID          string
+	Name        string
+	Issuer      string
+	ClientID    string
+	SecretEnc   string
+	Scopes      string
+	AuthUrl     string
+	TokenUrl    string
+	JwksUrl     string
+	Algorithms  string
+	Enabled     int64
+	AllowCreate int64
+	AllowAdmin  int64
+	Enforces2fa int64
+	MfaAcr      string
+	Mapping     string
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
 type OperationBatch struct {
 	ID         string
 	LibraryID  string
@@ -571,6 +592,17 @@ type UserItemFeedback struct {
 type UserLibrary struct {
 	UserID    string
 	LibraryID string
+}
+
+type UserOidcIdentity struct {
+	ID          string
+	UserID      string
+	ProviderID  string
+	Issuer      string
+	Subject     string
+	Label       string
+	CreatedAt   int64
+	LastLoginAt sql.NullInt64
 }
 
 type UserRequestRule struct {

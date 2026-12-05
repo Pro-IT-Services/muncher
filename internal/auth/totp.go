@@ -292,6 +292,29 @@ func (s *Service) CheckTOTP(ctx context.Context, u *domain.User, code string) er
 	return ErrTOTPInvalid
 }
 
+// CheckSecondFactor checks only the second factor of someone who proved
+// who they are another way (a single sign-on provider that does not ask
+// for one itself), with the sign-in lockout. Accounts without two-factor
+// sign-in pass.
+func (s *Service) CheckSecondFactor(ctx context.Context, u *domain.User, code, ip string) error {
+	acct := domain.NormalizeUsername(u.Username)
+	ok, wait, release := s.limiter.Begin(ip, acct)
+	defer release()
+	if !ok {
+		return &RateLimitedError{RetryAfter: wait}
+	}
+	switch err := s.CheckTOTP(ctx, u, code); {
+	case errors.Is(err, ErrTOTPInvalid):
+		s.limiter.Fail(ip, acct)
+		s.audit(ctx, u.ID, "warn", "auth.login_failed", "Wrong two-factor code for "+u.Username, ip)
+		return err
+	case err != nil:
+		return err
+	}
+	s.limiter.Succeed(ip, acct)
+	return nil
+}
+
 // Reauthenticate checks a signed-in person's password and, when they have
 // one, their second factor, before a change to their two-factor sign-in.
 // Wrong answers count against the same lockout as signing in, so a stolen
@@ -303,7 +326,7 @@ func (s *Service) Reauthenticate(ctx context.Context, u *domain.User, password, 
 	if !ok {
 		return &RateLimitedError{RetryAfter: wait}
 	}
-	ok, err := VerifyPasswordCtx(ctx, password, u.PasswordHash)
+	ok, err := checkPassword(ctx, password, u)
 	if errors.Is(err, ErrBusy) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return ErrBusy
 	}

@@ -355,6 +355,27 @@ type Notification struct {
 	ReadAt    *int64
 }
 
+type OidcProvider struct {
+	ID          uuid.UUID
+	Name        string
+	Issuer      string
+	ClientID    string
+	SecretEnc   string
+	Scopes      string
+	AuthUrl     string
+	TokenUrl    string
+	JwksUrl     string
+	Algorithms  string
+	Enabled     bool
+	AllowCreate bool
+	AllowAdmin  bool
+	Enforces2fa bool
+	MfaAcr      string
+	Mapping     string
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
 type OperationBatch struct {
 	ID         uuid.UUID
 	LibraryID  uuid.UUID
@@ -566,6 +587,17 @@ type UserItemFeedback struct {
 type UserLibrary struct {
 	UserID    uuid.UUID
 	LibraryID uuid.UUID
+}
+
+type UserOidcIdentity struct {
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	ProviderID  uuid.UUID
+	Issuer      string
+	Subject     string
+	Label       string
+	CreatedAt   int64
+	LastLoginAt *int64
 }
 
 type UserRequestRule struct {

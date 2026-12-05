@@ -10,6 +10,7 @@ import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react";
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from "../subtitleStyle";
 import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
 import { qrMatrix, qrSVGPath } from "../qr";
+import { SSOAccountPanel, SSOConfirm, useSSOStatus } from "./SSO";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -43,6 +44,7 @@ export function AccountPage({ user, places, onChanged }: { user: User; places: P
           <TopBarPanel user={user} places={places} onChanged={onChanged} />
           <Password />
           <TwoFactorPanel />
+          <SSOAccountPanel />
         </div>
         <div className="stack">
           <Preferences />
@@ -189,15 +191,19 @@ function Password() {
   const [next, setNext] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  // An account single sign-on made has no password until one is set here.
+  const sso = useSSOStatus();
+  const first = sso.status?.hasPassword === false;
   async function save(e: FormEvent) {
     e.preventDefault();
     setError("");
     setNote("");
     try {
-      await api.post("/api/v1/me/password", { currentPassword: current, newPassword: next });
+      await api.post("/api/v1/me/password", { currentPassword: first ? "" : current, newPassword: next });
       setCurrent("");
       setNext("");
-      setNote(t("Password changed. Your other devices were signed out."));
+      setNote(first ? t("Password set. Your other devices were signed out.") : t("Password changed. Your other devices were signed out, and any single sign-on links removed."));
+      sso.reload();
     } catch (err) {
       setError(message(err));
     }
@@ -206,16 +212,23 @@ function Password() {
     <section className="panel">
       <h2>{t("Password")}</h2>
       <form onSubmit={save}>
-        <Field label={t("Current password")}>
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-        </Field>
-        <Field label={t("New password")} hint={t("At least 10 characters. Your other devices will be signed out.")}>
+        {first && sso.status ? (
+          <SSOConfirm status={sso.status} />
+        ) : (
+          <Field label={t("Current password")}>
+            <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+          </Field>
+        )}
+        <Field
+          label={t("New password")}
+          hint={first ? t("At least 10 characters. Your other devices will be signed out.") : t("At least 10 characters. Your other devices will be signed out, and single sign-on links removed.")}
+        >
           <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required minLength={10} />
         </Field>
         <Alert>{error}</Alert>
         <Alert kind="ok">{note}</Alert>
         <button type="submit" className="primary">
-          {t("Change password")}
+          {first ? t("Set a password") : t("Change password")}
         </button>
       </form>
     </section>
@@ -238,6 +251,18 @@ export function TwoFactorPanel({ onChanged }: { onChanged?: () => void }) {
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [codes, setCodes] = useState<string[]>([]);
   const [error, setError] = useState("");
+  // Without a password (an account single sign-on made), a confirmation at
+  // the provider stands in for it.
+  const sso = useSSOStatus();
+  const noPassword = sso.status?.hasPassword === false;
+  const passwordField = (required: boolean) =>
+    noPassword && sso.status ? (
+      <SSOConfirm status={sso.status} />
+    ) : (
+      <Field label={t("Password")}>
+        <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required={required} />
+      </Field>
+    );
   const load = useCallback(() => {
     api
       .get<TwoFactorStatus>("/api/v1/me/2fa")
@@ -307,9 +332,7 @@ export function TwoFactorPanel({ onChanged }: { onChanged?: () => void }) {
       )}
       {st.available && !st.enabled && !setup && (
         <form onSubmit={begin}>
-          <Field label={t("Password")}>
-            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          </Field>
+          {passwordField(true)}
           <Alert>{error}</Alert>
           <button type="submit" className="primary">
             {t("Set up")}
@@ -349,18 +372,16 @@ export function TwoFactorPanel({ onChanged }: { onChanged?: () => void }) {
           <p>
             {t("Two-factor sign-in is on.")} {t("Recovery codes left: {n}", { n: st.recoveryCodesLeft })}
           </p>
-          <Field label={t("Password")}>
-            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          </Field>
+          {passwordField(false)}
           <Field label={t("Code from the app, or a recovery code")}>
             <input autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
           </Field>
           <Alert>{error}</Alert>
           <div className="actions">
-            <button type="button" onClick={() => void renew()} disabled={!password || !code}>
+            <button type="button" onClick={() => void renew()} disabled={(!password && !noPassword) || !code}>
               {t("New recovery codes")}
             </button>
-            <button type="button" className="danger" onClick={() => void turnOff()} disabled={!password || !code}>
+            <button type="button" className="danger" onClick={() => void turnOff()} disabled={(!password && !noPassword) || !code}>
               {t("Turn off")}
             </button>
           </div>

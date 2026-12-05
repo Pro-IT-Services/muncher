@@ -178,7 +178,7 @@ function UserDialog(props: {
 
   const [twoFactor, setTwoFactor] = useState(!!u?.twoFactor);
   async function resetTwoFactor() {
-    if (!u || !(await ask(t("Turn off {name}'s two-factor sign-in? They sign in with just their password until they set it up again.", { name: u.username })))) return;
+    if (!u || !(await ask(t("Turn off {name}'s two-factor sign-in? They sign in with just their password until they set it up again, and their single sign-on links are removed.", { name: u.username })))) return;
     try {
       await api.del(`/api/v1/admin/users/${u.id}/2fa`);
       setTwoFactor(false);
@@ -205,7 +205,7 @@ function UserDialog(props: {
           <Field label={t("Display name")}>
             <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={100} />
           </Field>
-          <Field label={u ? t("New password") : t("Password")} hint={u ? t("Leave empty to keep it. Setting one signs them out everywhere.") : t("At least 10 characters")}>
+          <Field label={u ? t("New password") : t("Password")} hint={u ? t("Leave empty to keep it. Setting one signs them out everywhere and removes their single sign-on links.") : t("At least 10 characters")}>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required={!u} minLength={10} />
           </Field>
           <Field

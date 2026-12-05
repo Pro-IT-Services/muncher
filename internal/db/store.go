@@ -79,6 +79,7 @@ type Repos interface {
 	Playlists() PlaylistRepo
 	Photos() PhotoRepo
 	Recommend() RecommendRepo
+	OIDC() OIDCRepo
 }
 
 // RecommendRepo feeds personal recommendations: bulk reads of the catalogue

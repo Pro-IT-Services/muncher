@@ -1306,7 +1306,7 @@ paths:
   /api/v1/admin/users/{id}/2fa:
     delete:
       summary: Turn off another account's two-factor sign-in (a lost phone)
-      description: Admins may do it for users; the owner for admins too.
+      description: Admins may do it for users; the owner for admins too. The account's single sign-on links are removed too, unless it has no password.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
@@ -1351,7 +1351,8 @@ paths:
 
   /api/v1/me/password:
     post:
-      summary: Change your password; your other devices are signed out
+      summary: Change your password; your other devices are signed out and your single sign-on links removed
+      description: An account without a password (made by single sign-on) sets its first one with an empty currentPassword, after confirming at its provider (POST /api/v1/me/oidc/confirm); it keeps its links.
       requestBody:
         required: true
         content:
@@ -1362,6 +1363,7 @@ paths:
               properties: { currentPassword: { type: string }, newPassword: { type: string } }
       responses:
         "204": { description: Changed }
+        "403": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
 
   /api/v1/me/2fa:
@@ -3227,6 +3229,444 @@ paths:
         "200": { description: "A JPEG (thumb, view), or the file itself where browsers show it (original)" }
         "404": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+
+  # ── Single sign-on (OpenID Connect) ─────────────────────────────────────
+  # The browser signs in at a provider an admin added, with the authorization
+  # code flow, PKCE (S256), state and nonce. It comes back to exactly
+  # <public address>/api/v1/auth/oidc/callback, the redirect address to
+  # register at the provider. Accounts are found by the provider's issuer and
+  # subject, never by e-mail.
+
+  /api/v1/auth/oidc/providers:
+    get:
+      summary: The single sign-on providers people may sign in with (no sign-in needed)
+      description: Empty until an admin sets the server's public address and adds a provider.
+      responses:
+        "200":
+          description: Sign-in buttons
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      properties: { id: { type: string }, name: { type: string } }
+                  publicUrl: { type: string, description: "Single sign-on works only at this address" }
+
+  /api/v1/auth/oidc/start:
+    post:
+      summary: Start signing in with a provider
+      description: >
+        Answers with the provider's address to send the browser to, and sets a short-lived cookie
+        (HttpOnly, SameSite=Lax) holding the sign-in's state. The browser must be at the server's
+        public address (409 wrong_address otherwise). return is a path on this server to go back to;
+        anything else (another host, a scheme, //, backslashes) becomes "/".
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider: { type: string }
+                return: { type: string, description: "A path on this server, as /link?code=BDFG-HJKL" }
+                device: { type: object, description: "As for /auth/login" }
+      responses:
+        "200":
+          description: Where to send the browser
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { url: { type: string } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/oidc/callback:
+    get:
+      summary: Where the provider sends the browser back (the redirect address)
+      description: >
+        Checks that the state matches this browser's cookie and a sign-in started here, exchanges the
+        code (with the PKCE verifier) at the provider's token endpoint, and checks the ID token: its
+        signature with the provider's keys (RS256, ES256 or EdDSA; never "none" or HS*), issuer,
+        audience and authorized party, expiry and issue time, and nonce. Then it redirects to the
+        return path: signed in; with sso=continue when the person must link or make an account or
+        give their second factor (see /auth/oidc/choice); with sso=linked after linking from Account;
+        or with sso_error=<code> (state, denied, issuer, token, disabled, unavailable, session, taken,
+        already, busy).
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: iss, in: query, schema: { type: string }, description: "RFC 9207: must be the provider's issuer when given" }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "302": { description: Back to the return path }
+
+  /api/v1/auth/oidc/choice:
+    get:
+      summary: What waits after the provider answered
+      description: >
+        account: someone new to this server; they link an existing account with its password, or make
+        one (allowCreate). totp: the account has two-factor sign-in and the provider is not trusted to
+        have asked for a second factor.
+      responses:
+        "200":
+          description: The choice
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  provider: { type: string }
+                  kind: { type: string, enum: [account, totp] }
+                  label: { type: string, description: "Who they are at the provider" }
+                  name: { type: string }
+                  username: { type: string, description: "Suggested for a new account" }
+                  allowCreate: { type: boolean }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Give up the waiting choice
+      responses:
+        "204": { description: Gone }
+
+  /api/v1/auth/oidc/choice/link:
+    post:
+      summary: Link the provider's identity to an existing account, and sign in
+      description: >
+        The account's password, and its second factor when it has one, prove the person owns it. Wrong
+        answers count against the sign-in lockout; after five the choice is dropped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+                code: { type: string }
+      responses:
+        "200":
+          description: Signed in (the session cookie is set); go to return
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  return: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/oidc/choice/create:
+    post:
+      summary: Make a new account for the provider's identity, and sign in (when the provider allows it)
+      description: >
+        Role and libraries come from the provider's group mapping. No group makes an owner; admin only
+        when the owner allowed it for the provider.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username: { type: string }
+      responses:
+        "200":
+          description: Signed in (the session cookie is set); go to return
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  return: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/oidc/choice/totp:
+    post:
+      summary: Finish signing in with the account's second factor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "200":
+          description: Signed in (the session cookie is set); go to return
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  return: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/oidc:
+    get:
+      summary: Your linked single sign-on identities, and the providers you can link
+      responses:
+        "200":
+          description: Identities and providers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  identities:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        providerId: { type: string }
+                        providerName: { type: string }
+                        label: { type: string }
+                        createdAt: { type: string, format: date-time }
+                        lastLoginAt: { type: string, format: date-time }
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      properties: { id: { type: string }, name: { type: string } }
+                  publicUrl: { type: string }
+                  hasPassword: { type: boolean, description: "False for an account single sign-on made, until a password is set" }
+                  confirmedUntil: { type: string, format: date-time, description: "This session confirmed at a provider; until then it may change sign-in settings" }
+
+  /api/v1/me/oidc/confirm:
+    post:
+      summary: Confirm it is you at a linked provider (accounts without a password)
+      description: >
+        The provider is asked to sign the person in again (prompt=login, max_age=0), and must
+        say they did within five minutes. For five minutes after, this session may set up
+        two-factor sign-in, set a first password and link providers without a password.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider: { type: string }
+                return: { type: string }
+                device: { type: object }
+      responses:
+        "200":
+          description: Where to send the browser
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { url: { type: string } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/oidc/link:
+    post:
+      summary: Start linking a provider to your account
+      description: Needs your password (and second factor, if you have one); then as /auth/oidc/start.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, password]
+              properties:
+                provider: { type: string }
+                password: { type: string }
+                code: { type: string }
+                return: { type: string }
+                device: { type: object }
+      responses:
+        "200":
+          description: Where to send the browser
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { url: { type: string } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/oidc/{id}:
+    delete:
+      summary: Unlink one of your single sign-on identities
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Unlinked }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/settings/public-url:
+    get:
+      summary: The address people reach this server at, and the redirect address for providers (admins)
+      responses:
+        "200":
+          description: The public address, and the redirect address to register at providers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { publicUrl: { type: string }, redirectUri: { type: string } }
+    put:
+      summary: Set the server's public address (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [publicUrl]
+              properties:
+                publicUrl: { type: string, description: "Scheme and host only, as https://media.example.com; empty for none" }
+      responses:
+        "200":
+          description: The public address, and the redirect address to register at providers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { publicUrl: { type: string }, redirectUri: { type: string } }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/oidc/providers:
+    get:
+      summary: Single sign-on providers (admins); client secrets are never returned
+      responses:
+        "200":
+          description: Providers, the public address and the redirect address
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string, description: "The sign-in button's label" }
+                        issuer: { type: string }
+                        clientId: { type: string }
+                        hasSecret: { type: boolean, description: "The secret itself is never returned" }
+                        scopes: { type: string }
+                        authUrl: { type: string }
+                        tokenUrl: { type: string }
+                        jwksUrl: { type: string }
+                        algorithms: { type: array, items: { type: string } }
+                        enabled: { type: boolean }
+                        allowCreate: { type: boolean }
+                        allowAdmin: { type: boolean }
+                        enforces2fa: { type: boolean }
+                        mfaAcr: { type: string }
+                        mapping: { type: object, description: "As in the request body of POST" }
+                        ownerOnly: { type: boolean, description: "Only the owner may change it" }
+                  publicUrl: { type: string }
+                  redirectUri: { type: string }
+                  algorithms: { type: array, items: { type: string } }
+    post:
+      summary: Add a provider (admins)
+      description: >
+        Reads the issuer's discovery document (https only; http only to this computer), which must name
+        the issuer exactly, and fixes its endpoints. Groups that make admins and trusting the provider's
+        second factor are the owner's to set.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, issuer, clientId]
+              properties:
+                name: { type: string }
+                issuer: { type: string, description: "Exactly as the provider names itself" }
+                clientId: { type: string }
+                clientSecret: { type: string, description: "Empty or absent keeps the stored one" }
+                clearSecret: { type: boolean, description: "A public client, without a secret" }
+                scopes: { type: string, description: "Space-separated, openid among them" }
+                enabled: { type: boolean }
+                allowCreate: { type: boolean }
+                allowAdmin: { type: boolean, description: "The owner only" }
+                enforces2fa: { type: boolean, description: "Its tokens stand for the second factor when they show one: amr mfa, otp, hwk, swk, sc, fpt, face, iris or retina, or an acr in mfaAcr (the owner only)" }
+                mfaAcr: { type: string, description: "Space-separated acr values that show a second factor (the owner only)" }
+                rediscover: { type: boolean, description: "Read the discovery document again" }
+                mapping:
+                  type: object
+                  description: Role and libraries for accounts made at first sign-in
+                  properties:
+                    claim: { type: string, description: "The ID token claim with the groups (groups)" }
+                    requireGroup: { type: boolean, description: "Only members of the rules' groups get an account" }
+                    defaultRole: { type: string, enum: [user, child] }
+                    defaultAllLibraries: { type: boolean }
+                    defaultLibraries: { type: array, items: { type: string } }
+                    rules:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          group: { type: string }
+                          role: { type: string, enum: [admin, user, child] }
+                          allLibraries: { type: boolean }
+                          libraries: { type: array, items: { type: string } }
+      responses:
+        "201":
+          description: Added, as in the list
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/oidc/providers/{id}:
+    put:
+      summary: Change a provider (admins; the owner for one that may make admins or skips the second factor)
+      description: >
+        Absent fields keep their value. A new issuer is discovered again and unlinks everyone linked
+        through the old one; when the token endpoint changes, a stored client secret must be entered again.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "As for POST; every field optional" }
+      responses:
+        "200": { description: "Saved, as in the list" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove a provider, and everyone's link to it (admins; the owner as above)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 
 components:
   securitySchemes:
