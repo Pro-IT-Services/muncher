@@ -30,8 +30,8 @@ var ErrNotRegular = errors.New("not a regular file")
 
 // OpenRegularIn is OpenIn for files that are only read as data and may be
 // named by anyone with write access to a library folder (lyrics beside a
-// song): the open does not block on a named pipe, and what was opened is
-// checked, on the handle, to be an ordinary file.
+// song, a book file): the open does not block on a named pipe, and what was
+// opened is checked, on the handle, to be an ordinary file.
 func OpenRegularIn(roots []string, p string) (*os.File, string, error) {
 	fh, real, err := openIn(roots, p, os.O_RDONLY|nonBlock)
 	if err != nil {

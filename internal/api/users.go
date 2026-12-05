@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
@@ -302,7 +303,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var unlinked int64
+	var unlinked, revoked int64
 	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
 		// The caller must still hold the role this request was authorized with.
 		caller, err := tx.Users().Get(r.Context(), me.ID)
@@ -324,8 +325,12 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			if err := tx.Users().SetPasswordHash(r.Context(), u.ID, hash); err != nil {
 				return err
 			}
-			// A reset takes the account back: its single sign-on links go too.
+			// A reset takes the account back: its single sign-on links go too,
+			// and app passwords handed out under the old password with them.
 			if unlinked, err = tx.OIDC().DeleteUserIdentities(r.Context(), u.ID); err != nil {
+				return err
+			}
+			if revoked, err = tx.AppPasswords().DeleteByUser(r.Context(), u.ID); err != nil {
 				return err
 			}
 		}
@@ -345,6 +350,10 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Activity.Add(r.Context(), me.ID, "info", "user.updated", me.Username+" changed the account "+u.Username, map[string]any{"user": u.ID})
 	s.noteUnlinked(r.Context(), u, me, unlinked, "an admin set a new password")
+	if revoked > 0 {
+		s.Activity.Add(r.Context(), me.ID, "info", "auth.app_password_revoked",
+			fmt.Sprintf("%s's app passwords (%d) revoked: %s reset the password", u.Username, revoked, me.Username), map[string]any{"user": u.ID})
+	}
 	j, err := s.adminUser(r, u)
 	if err != nil {
 		s.internalError(w, "user details", err)
@@ -587,18 +596,22 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "hash password", err)
 		return
 	}
-	// Every other device is signed out (this one stays), and single sign-on
-	// links are removed: a password change is how an account is taken back.
-	var unlinked int64
+	// Every other device is signed out (this one stays), single sign-on
+	// links are removed (a password change is how an account is taken
+	// back) and app passwords go.
+	var unlinked, revoked int64
 	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
 		if err := tx.Users().SetPasswordHash(r.Context(), p.User.ID, hash); err != nil {
 			return err
 		}
+		var err error
 		if !first {
-			var err error
 			if unlinked, err = tx.OIDC().DeleteUserIdentities(r.Context(), p.User.ID); err != nil {
 				return err
 			}
+		}
+		if revoked, err = tx.AppPasswords().DeleteByUser(r.Context(), p.User.ID); err != nil {
+			return err
 		}
 		toks, err := tx.Tokens().ListByUser(r.Context(), p.User.ID)
 		if err != nil {
@@ -619,6 +632,10 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Activity.Add(r.Context(), p.User.ID, "info", "auth.password_changed", p.User.Username+" changed their password", nil)
 	s.noteUnlinked(r.Context(), p.User, p.User, unlinked, "the password was changed")
+	if revoked > 0 {
+		s.Activity.Add(r.Context(), p.User.ID, "info", "auth.app_password_revoked",
+			fmt.Sprintf("%s's app passwords (%d) revoked with the password change", p.User.Username, revoked), nil)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

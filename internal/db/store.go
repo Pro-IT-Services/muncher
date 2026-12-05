@@ -87,6 +87,8 @@ type Repos interface {
 	Invites() InviteRepo
 	OIDC() OIDCRepo
 	Audio() AudioRepo
+	AppPasswords() AppPasswordRepo
+	BookSync() BookSyncRepo
 }
 
 // WatchlistRepo stores what people want to watch. Every call is for one
@@ -163,6 +165,37 @@ type AudioRepo interface {
 	Sidecars(ctx context.Context, libraryID string) (map[string]bool, error)
 	// WithoutRow lists up to max probed song files that have no row.
 	WithoutRow(ctx context.Context, max int) ([]*domain.MediaFile, error)
+}
+
+// AppPasswordRepo stores app passwords: per-person passwords for e-readers
+// and apps, good only for the OPDS catalogue and KOReader sync.
+type AppPasswordRepo interface {
+	Insert(ctx context.Context, p *domain.AppPassword) error
+	// ListByUser lists a person's app passwords, newest first.
+	ListByUser(ctx context.Context, userID string) ([]*domain.AppPassword, error)
+	CountByUser(ctx context.Context, userID string) (int64, error)
+	// Touch records when and from where a password was last used.
+	Touch(ctx context.Context, id string, at time.Time, ip string) error
+	// Delete removes a password owned by userID.
+	Delete(ctx context.Context, id, userID string) error
+	// DeleteByUser removes all of a person's app passwords and says how many.
+	DeleteByUser(ctx context.Context, userID string) (int64, error)
+}
+
+// BookSyncRepo stores KOReader's document ids of book files and the places
+// KOReader reports.
+type BookSyncRepo interface {
+	// LibraryDigests lists the document ids recorded for a library's files.
+	LibraryDigests(ctx context.Context, libraryID string) ([]domain.BookDigest, error)
+	SetDigest(ctx context.Context, d domain.BookDigest) error
+	// FilesByDigest lists the present files with a document id, oldest first.
+	FilesByDigest(ctx context.Context, digest string) ([]string, error)
+	GetProgress(ctx context.Context, userID, document string) (*domain.KOSyncProgress, error)
+	SetProgress(ctx context.Context, p *domain.KOSyncProgress) error
+	CountProgress(ctx context.Context, userID string) (int64, error)
+	// LockProgress holds back other changes to a person's places until the
+	// transaction it is called in ends (InTx; outside one it does nothing).
+	LockProgress(ctx context.Context, userID string) error
 }
 
 // RecommendRepo feeds personal recommendations: bulk reads of the catalogue

@@ -4254,6 +4254,115 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  # Books for e-readers. The OPDS catalogue (/opds/) and the KOReader sync
+  # server (/kosync/) are outside /api/v1 and not described here: they sign
+  # in only with app passwords (HTTP Basic for OPDS; KOReader's x-auth-user
+  # and x-auth-key, the MD5 of the app password, for KOSync), and refuse
+  # plain HTTP except from the local network unless an admin allows it.
+  /api/v1/me/app-passwords:
+    get:
+      summary: The current user's app passwords (for e-readers), newest first
+      description: >
+        App passwords sign e-readers and reading apps in to the OPDS catalogue (/opds/) and KOReader sync
+        (/kosync/), and nothing else: not this API, the Jellyfin-compatible API or the web app. The
+        passwords themselves are never shown again after they are made.
+      responses:
+        "200":
+          description: App passwords
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AppPassword" }
+    post:
+      summary: Make an app password; the answer is the only time it is shown
+      description: >
+        Needs a sign-in session (not an API key or a device's token), the account password and, when
+        two-factor sign-in is on, a code. Changing or resetting the account password revokes every app
+        password.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, password]
+              properties:
+                name: { type: string, maxLength: 100, description: "What it is for, e.g. Kobo or KOReader" }
+                password: { type: string, description: The account password }
+                code: { type: string, description: "Two-factor or recovery code, when two-factor sign-in is on" }
+      responses:
+        "201":
+          description: Made
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  appPassword: { $ref: "#/components/schemas/AppPassword" }
+                  password: { type: string, description: "24 letters and digits in groups of four; KOReader needs it as shown" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/me/app-passwords/{id}:
+    delete:
+      summary: Revoke one of the current user's app passwords
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/users/{id}/app-passwords:
+    get:
+      summary: A person's app passwords (admins; only the owner manages other admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: App passwords
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AppPassword" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/users/{id}/app-passwords/{appPassword}:
+    delete:
+      summary: Revoke one of a person's app passwords (admins; only the owner manages other admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: appPassword, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Revoked }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/settings/books:
+    get:
+      summary: Whether e-readers may use OPDS and KOReader sync over plain HTTP from anywhere (admins)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookAppSettings" }
+    put:
+      summary: Allow or refuse OPDS and KOReader sync over plain HTTP from outside the local network (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BookAppSettings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookAppSettings" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -4425,6 +4534,25 @@ components:
       properties:
         enabled: { type: boolean, description: "Loads Google's Cast script in browsers; off by default" }
         address: { type: string, description: "Where a Chromecast reaches the server; empty uses the browser's" }
+
+    AppPassword:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        scope: { type: string, enum: [books], description: "What it opens: the OPDS catalogue and KOReader sync" }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time }
+        lastIp: { type: string }
+
+    BookAppSettings:
+      type: object
+      properties:
+        allowHttp:
+          type: boolean
+          description: >
+            OPDS and KOReader sync over plain HTTP from anywhere, not only over HTTPS or from the local
+            network. Off by default: app passwords would cross the internet readable.
 
     TogetherState:
       type: object

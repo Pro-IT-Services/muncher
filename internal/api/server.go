@@ -166,6 +166,8 @@ func (s *server) routes() []route {
 		{"DELETE", "/api/v1/admin/users/{id}", s.admin(s.deleteUser)},
 		{"GET", "/api/v1/admin/users/{id}/devices", s.admin(s.userDevices)},
 		{"DELETE", "/api/v1/admin/users/{id}/devices/{device}", s.admin(s.deleteUserDevice)},
+		{"GET", "/api/v1/admin/users/{id}/app-passwords", s.admin(s.userAppPasswords)},
+		{"DELETE", "/api/v1/admin/users/{id}/app-passwords/{appPassword}", s.admin(s.revokeUserAppPassword)},
 		{"DELETE", "/api/v1/admin/users/{id}/2fa", s.admin(s.resetTwoFactor)},
 		{"GET", "/api/v1/admin/stats", s.admin(s.stats)},
 		{"GET", "/api/v1/admin/libraries/{id}/manager", s.admin(s.getManagerSettings)},
@@ -350,6 +352,39 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/admin/oidc/providers", s.admin(s.saveOIDCProvider(true))},
 		{"PUT", "/api/v1/admin/oidc/providers/{id}", s.admin(s.saveOIDCProvider(false))},
 		{"DELETE", "/api/v1/admin/oidc/providers/{id}", s.admin(s.deleteOIDCProvider)},
+		{"GET", "/api/v1/me/app-passwords", s.authed(s.listAppPasswords)},
+		{"POST", "/api/v1/me/app-passwords", s.authed(s.createAppPassword)},
+		{"DELETE", "/api/v1/me/app-passwords/{id}", s.authed(s.revokeAppPassword)},
+		{"GET", "/api/v1/admin/settings/books", s.admin(s.getBookAppSettings)},
+		{"PUT", "/api/v1/admin/settings/books", s.admin(s.putBookAppSettings)},
+	}
+}
+
+// bookRoutes are the OPDS catalogue and the KOReader sync server, outside
+// /api/v1 (their clients expect them at fixed paths) and outside the
+// OpenAPI document: they sign in with app passwords only (bookapps.go).
+func (s *server) bookRoutes() []route {
+	opds := func(h http.HandlerFunc) http.Handler { return s.opdsAuthed(h) }
+	kosync := func(h http.HandlerFunc) http.Handler { return s.kosyncAuthed(h) }
+	return []route{
+		{"GET", "/opds", opds(s.opdsRoot)},
+		{"GET", "/opds/{$}", opds(s.opdsRoot)},
+		{"GET", "/opds/opensearch.xml", opds(s.opdsOpenSearch)},
+		{"GET", "/opds/search", opds(s.opdsSearch)},
+		{"GET", "/opds/recent", opds(s.opdsRecent)},
+		{"GET", "/opds/libraries/{id}", opds(s.opdsLibraryNav)},
+		{"GET", "/opds/libraries/{id}/books", opds(s.opdsLibraryBooks)},
+		{"GET", "/opds/libraries/{id}/authors", opds(s.opdsAuthors)},
+		{"GET", "/opds/libraries/{id}/authors/{person}", opds(s.opdsAuthor)},
+		{"GET", "/opds/libraries/{id}/series", opds(s.opdsSeriesList)},
+		{"GET", "/opds/series/{id}", opds(s.opdsSeries)},
+		{"GET", "/opds/files/{id}/{name}", opds(s.opdsFile)},
+		{"GET", "/opds/images/{id}", opds(s.opdsImage)},
+		{"POST", "/kosync/users/create", http.HandlerFunc(s.kosyncCreateUser)},
+		{"GET", "/kosync/users/auth", kosync(s.kosyncAuth)},
+		{"PUT", "/kosync/syncs/progress", kosync(s.kosyncPut)},
+		{"GET", "/kosync/syncs/progress/{document}", kosync(s.kosyncGet)},
+		{"GET", "/kosync/healthcheck", http.HandlerFunc(s.kosyncHealth)},
 	}
 }
 
@@ -370,6 +405,11 @@ func NewHandler(d Deps) http.Handler {
 	for _, rt := range s.routes() {
 		mux.Handle(rt.method+" "+rt.path, s.watched(rt.path, rt.h))
 	}
+	for _, rt := range s.bookRoutes() {
+		mux.Handle(rt.method+" "+rt.path, rt.h)
+	}
+	mux.HandleFunc("/opds/", func(w http.ResponseWriter, r *http.Request) { plainError(w, http.StatusNotFound, "not found") })
+	mux.HandleFunc("/kosync/", func(w http.ResponseWriter, r *http.Request) { kosyncError(w, http.StatusNotFound, 2000, "not found") })
 	mux.HandleFunc("/api/v1/setup/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "setup_complete", "setup is already complete")
 	})

@@ -6,6 +6,7 @@ import { LANGUAGES as UI_LANGUAGES, setLanguage, t, N_ } from "../i18n";
 import { Link } from "../router";
 import { DownloadsPanel } from "./Downloads";
 import { NotifyPrefsPanel } from "./NotifyPrefs";
+import { AppPasswordsPanel } from "./AppPasswords";
 import { arrange, type Place } from "../nav";
 import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react";
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from "../subtitleStyle";
@@ -91,6 +92,7 @@ export function AccountPage({ user, places, onChanged }: { user: User; places: P
           <Preferences />
           <NotifyPrefsPanel />
           <Devices />
+          <AppPasswordsPanel />
         </div>
       </div>
       <DownloadsPanel />

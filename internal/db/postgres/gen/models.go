@@ -18,6 +18,18 @@ type ActivityLog struct {
 	Data     string
 }
 
+type AppPassword struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	Name         string
+	Scope        string
+	PasswordHash string
+	KosyncHash   string
+	CreatedAt    int64
+	LastUsedAt   *int64
+	LastIp       string
+}
+
 type AuthToken struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
@@ -30,6 +42,13 @@ type AuthToken struct {
 	LastUsedAt *int64
 	ExpiresAt  *int64
 	RevokedAt  *int64
+}
+
+type BookDigest struct {
+	FileID uuid.UUID
+	Digest string
+	Size   int64
+	Mtime  int64
 }
 
 type Chapter struct {
@@ -286,6 +305,17 @@ type Job struct {
 	CreatedAt   int64
 	StartedAt   *int64
 	FinishedAt  *int64
+}
+
+type KosyncProgress struct {
+	UserID     uuid.UUID
+	Document   string
+	Progress   string
+	Percentage float64
+	Device     string
+	DeviceID   string
+	Locator    string
+	UpdatedAt  int64
 }
 
 type Library struct {

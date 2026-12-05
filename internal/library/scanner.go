@@ -334,6 +334,11 @@ func (s *Scanner) Scan(ctx context.Context, libraryID string, progress func(floa
 		}
 	}
 
+	if lib.Kind == domain.LibraryBooks {
+		if err := s.digestBooks(ctx, lib); err != nil {
+			return res, err
+		}
+	}
 	if err := s.Store.Items().RefreshAvailability(ctx, lib.ID); err != nil {
 		return res, err
 	}

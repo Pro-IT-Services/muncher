@@ -5,6 +5,7 @@ import { count, relative, reasonName } from "../format";
 import { N_, t } from "../i18n";
 import { Link } from "../router";
 import { QUALITIES } from "../quality";
+import { UserAppPasswords } from "./AppPasswords";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -340,6 +341,7 @@ function UserDialog(props: {
           </>
         )}
 
+        {u && !self && <UserAppPasswords userId={u.id} />}
         {u && !self && twoFactor && (
           <p>
             {t("Two-factor sign-in is on.")}{" "}

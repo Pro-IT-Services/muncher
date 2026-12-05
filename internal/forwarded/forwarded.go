@@ -249,3 +249,10 @@ func Local(r *http.Request) bool {
 	}
 	return true
 }
+
+// Trusted reports whether a request came through a trusted proxy, whether
+// or not the proxy named the visitor.
+func Trusted(r *http.Request) bool {
+	i, _ := r.Context().Value(ctxKey{}).(info)
+	return i.trusted
+}

@@ -468,6 +468,10 @@ func (a *App) enterNormal(store db.Store) {
 	if err := sched.Start(a.ctx); err != nil {
 		a.log.Error("could not start the scheduler", "err", err)
 	}
+	// KOReader's ids for books catalogued before there was KOReader sync.
+	if err := libs.QueueBookDigests(a.ctx); err != nil {
+		a.log.Warn("could not queue KOReader ids for books", "err", err)
+	}
 
 	a.mu.Lock()
 	a.store, a.runner = store, runner

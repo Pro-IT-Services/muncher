@@ -35,6 +35,7 @@ import { SubtitlesPanel } from "./Subtitles";
 import { RequestsPanel } from "./AdminRequests";
 import { NotifyPanel } from "./AdminNotify";
 import { CastPanel, JellyfinPanel } from "./AdminJellyfin";
+import { BookAppsPanel } from "./AppPasswords";
 import { DownloadSettingsPanel } from "./Downloads";
 import { Link, navigate } from "../router";
 
@@ -135,6 +136,7 @@ export function AdminPage({ me, libraries, section: asked }: { me: User; librari
         <>
           <JellyfinPanel />
           <CastPanel />
+          <BookAppsPanel />
         </>
       );
       break;
