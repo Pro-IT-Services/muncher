@@ -5,11 +5,83 @@ release notes and stops if the tag has no section here, so add one before taggin
 
 ## Unreleased
 
+### Project
+
 - Muncher is now free software under the **GNU AGPL v3 or later**. The licence is in every
   download and installer, and the About page links to the source code.
 - New website with installation, privacy policy, terms of use and credits:
   https://pro-it-services.github.io/muncher/
 - Security policy, and private vulnerability reporting on GitHub.
+
+### Home and watching
+
+- *Next Up* joins *Continue Watching* on Home, and any title can be hidden from the row
+  (its progress is kept; playing it again brings it back).
+- A watchlist, including Discover titles that are not in the library yet; you are told when
+  one arrives.
+- Thumbs up and down on titles; they steer recommendations and show in Jellyfin apps.
+- Options to hide spoilers (unwatched episodes show only their number and a blurred still)
+  and to list a show's missing episodes.
+
+### Player and quality
+
+- *Are you still watching?* after a chosen number of episodes in a row, and your own skip
+  lengths and starting quality, at home and away, under *Your account*.
+- Admins can cap streaming quality per person, separately at home and away; the server
+  enforces it for every player. Downloads that are allowed are not affected.
+- Audio format badges (Dolby Atmos, DTS:X, DTS-HD MA, DTS, TrueHD, E-AC-3) on title pages,
+  in the player and in the API.
+
+### Accounts and sign-in
+
+- Invite links: send a link that lets someone make their own account, with the role,
+  libraries, age limit and rights you chose. Links expire, have a number of uses and can be
+  withdrawn; the code sits after `#`, so it stays out of server logs. Old finished links are
+  removed after 90 days.
+- An invite, or an admin, can require two-factor sign-in before an account can be used.
+  Per-person download rights.
+- Sign in with an OpenID Connect provider (Authelia, Authentik, Keycloak and others): PKCE,
+  group-to-role and library mapping, linking from *Your account*. New *public address*
+  setting under *Admin → Sign-in*.
+- Accounts made by single sign-on have no password: they confirm at their provider before
+  changing sign-in settings. A new password or a password reset removes single sign-on links.
+
+### Notifications
+
+- Notification channels: e-mail, ntfy, Gotify, Discord and a signed webhook, set up by
+  admins under *Admin → Channels*; each person chooses which events reach them and where.
+- Announcements: admins write to everyone, chosen people or people watching now, with a
+  banner over the player.
+- New requests, reported issues and duplicates go only to admins' own e-mail or ntfy, never
+  to shared channels. E-mail addresses are confirmed with a code before anything is sent.
+- Outgoing connections refuse private and cloud metadata addresses unless the admin allows
+  the local network for that channel, need https otherwise, and spread a flood of messages
+  over later hours.
+
+### Music
+
+- ReplayGain (track, album or automatic, with clipping protection and a level for untagged
+  songs) and gapless playback in the web player.
+- Lyrics from `.lrc` and `.txt` files and tags, with the current line highlighted and click
+  to seek; Jellyfin apps get lyrics and loudness too.
+- Smart playlists: rules over genre, artist, album, year, added, played, play count,
+  favourite and length, with sort and limit, always up to date. Made in the web app, shown
+  read-only in Jellyfin apps.
+
+### Books
+
+- E-readers: browse and download your books from reading apps over OPDS, with app passwords
+  made under *Your account*.
+- KOReader sync: point KOReader's progress sync at Muncher and keep your place between
+  KOReader and the web reader.
+- App passwords need your account password (and two-factor code) to create; changing or
+  resetting the account password revokes them all. Admins can list and revoke them.
+
+### Upgrading
+
+- Database migrations 00019 to 00026 run at start (with the usual automatic backup first).
+- Single sign-on client secrets and channel secrets are encrypted with `secret.key`: keep a
+  copy of it with your backups.
 
 ## v0.4.0 (2026-12-03)
 
