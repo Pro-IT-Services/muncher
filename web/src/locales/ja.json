@@ -1635,5 +1635,8 @@
   "Allowed": "許可",
   "Not allowed": "許可しない",
   "Require two-factor sign-in": "2段階認証を必須にする",
-  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "オンになるまで、本人は2段階認証の設定しかできません。すぐに有効になり、開いているセッションは次のリクエスト時に切断されます。"
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "オンになるまで、本人は2段階認証の設定しかできません。すぐに有効になり、開いているセッションは次のリクエスト時に切断されます。",
+  "Thumbs up": "好き",
+  "Thumbs down": "好きではない",
+  "Not rated": "未評価"
 }

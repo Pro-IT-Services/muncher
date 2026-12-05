@@ -125,6 +125,39 @@ func TestSmartPlaylists(t *testing.T) {
 		t.Fatalf("favourites: %v", titles(fav))
 	}
 
+	// Thumbs on songs: the API takes them, and the "rating" rule follows the owner's.
+	lucky := ""
+	for _, tr := range owner.do("GET", "/api/v1/playlists/"+id, nil, 200)["tracks"].([]any) {
+		if tr.(map[string]any)["title"] == "Lucky" {
+			lucky = tr.(map[string]any)["id"].(string)
+		}
+	}
+	owner.do("PUT", "/api/v1/items/"+airbag+"/rating", map[string]any{"rating": 1}, 200)
+	owner.do("PUT", "/api/v1/items/"+lucky+"/rating", map[string]any{"rating": -1}, 200)
+	owner.do("PUT", "/api/v1/items/"+airbag+"/rating", map[string]any{"rating": 2}, 422)
+	if ud := owner.do("GET", "/api/v1/items/"+airbag, nil, 200)["userData"].(map[string]any); ud["rating"] != 1.0 {
+		t.Fatalf("song userData rating: %v", ud)
+	}
+	ratingList := func(op, v string) string {
+		pl := owner.do("POST", "/api/v1/playlists", map[string]any{"name": "R " + op + v,
+			"smart": smart("title", rule("rating", op, v))}, 201)
+		defer owner.do("DELETE", "/api/v1/playlists/"+pl["id"].(string), nil, 204)
+		return titles(pl)
+	}
+	if got := ratingList("is", "up"); got != "Airbag" {
+		t.Fatalf("thumbs up: %v", got)
+	}
+	if got := ratingList("is", "down"); got != "Lucky" {
+		t.Fatalf("thumbs down: %v", got)
+	}
+	if got := ratingList("is", "none"); got != "Hunter" {
+		t.Fatalf("not rated: %v", got)
+	}
+	if got := ratingList("is_not", "down"); got != "Airbag,Hunter" {
+		t.Fatalf("not thumbs down: %v", got)
+	}
+	owner.do("PUT", "/api/v1/items/"+airbag+"/rating", map[string]any{"rating": 0}, 200)
+
 	// Listed, played like other playlists, a source for other playlists.
 	list := decodeList(t, owner, "/api/v1/playlists")
 	counts := map[string]any{}

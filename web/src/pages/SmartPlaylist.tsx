@@ -12,7 +12,7 @@ import { t } from "../i18n";
 
 const MAX_RULES = 20;
 
-type Kind = "text" | "num" | "days" | "bool";
+type Kind = "text" | "num" | "days" | "bool" | "rate";
 
 type FieldDef = { id: string; label: string; kind: Kind; hint?: string };
 
@@ -27,6 +27,7 @@ function fieldDefs(): FieldDef[] {
     { id: "played", label: t("Played"), kind: "days" },
     { id: "play_count", label: t("Play count"), kind: "num" },
     { id: "favorite", label: t("Favourite"), kind: "bool" },
+    { id: "rating", label: t("Rating"), kind: "rate" },
     { id: "length", label: t("Length (seconds)"), kind: "num" },
   ];
 }
@@ -57,7 +58,21 @@ function opsFor(kind: Kind): { id: string; label: string }[] {
       ];
     case "bool":
       return [{ id: "is", label: t("is") }];
+    case "rate":
+      return [
+        { id: "is", label: t("is") },
+        { id: "is_not", label: t("is not") },
+      ];
   }
+}
+
+/** The values of a rating rule: the playlist owner's own thumbs. */
+function ratingValues(): { id: string; label: string }[] {
+  return [
+    { id: "up", label: t("Thumbs up") },
+    { id: "down", label: t("Thumbs down") },
+    { id: "none", label: t("Not rated") },
+  ];
 }
 
 function sortNames(): [string, string][] {
@@ -76,7 +91,8 @@ function sortNames(): [string, string][] {
 type Row = { key: number; field: string; op: string; value: string; value2: string };
 
 let rowKey = 0;
-const newRow = (field = "genre"): Row => ({ key: ++rowKey, field, op: opsFor(kindOf(field))[0].id, value: field === "favorite" ? "true" : "", value2: "" });
+const startValue = (field: string) => (field === "favorite" ? "true" : field === "rating" ? "up" : "");
+const newRow = (field = "genre"): Row => ({ key: ++rowKey, field, op: opsFor(kindOf(field))[0].id, value: startValue(field), value2: "" });
 const kindOf = (field: string): Kind => fieldDefs().find((f) => f.id === field)?.kind ?? "text";
 
 function rowsOf(rules: SmartRule[]): Row[] {
@@ -92,6 +108,8 @@ function build(rows: Row[], match: "all" | "any", sort: string, desc: boolean, l
     if (kind === "text") {
       if (!r.value.trim()) return where + t("enter a value.");
       rules.push({ field: r.field, op: r.op, value: r.value.trim() });
+    } else if (kind === "rate") {
+      rules.push({ field: r.field, op: r.op, value: r.value });
     } else if (kind === "bool") {
       rules.push({ field: r.field, op: r.op, value: r.value === "true" });
     } else {
@@ -220,7 +238,7 @@ export function SmartPlaylistEditor({
                 aria-label={t("Field")}
                 onChange={(e) => {
                   const k = kindOf(e.target.value);
-                  change(r.key, { field: e.target.value, op: opsFor(k)[0].id, value: k === "bool" ? "true" : "", value2: "" });
+                  change(r.key, { field: e.target.value, op: opsFor(k)[0].id, value: startValue(e.target.value), value2: "" });
                 }}
               >
                 {fields.map((f) => (
@@ -236,7 +254,15 @@ export function SmartPlaylistEditor({
                   </option>
                 ))}
               </select>
-              {kind === "bool" ? (
+              {kind === "rate" ? (
+                <select value={r.value} aria-label={t("Value")} onChange={(e) => change(r.key, { value: e.target.value })}>
+                  {ratingValues().map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              ) : kind === "bool" ? (
                 <select value={r.value} aria-label={t("Value")} onChange={(e) => change(r.key, { value: e.target.value })}>
                   <option value="true">{t("yes")}</option>
                   <option value="false">{t("no")}</option>
@@ -332,7 +358,7 @@ export function rulesSummary(r: SmartRules): string {
   const parts = (r.rules ?? []).map((x) => {
     const f = fields.find((d) => d.id === x.field);
     const op = opsFor(f?.kind ?? "text").find((o) => o.id === x.op)?.label ?? x.op;
-    const v = f?.kind === "bool" ? (x.value ? t("yes") : t("no")) : String(x.value) + (x.value2 !== undefined ? ` – ${x.value2}` : "") + (f?.kind === "days" ? ` ${t("days")}` : "");
+    const v = f?.kind === "rate" ? (ratingValues().find((o) => o.id === x.value)?.label ?? String(x.value)) : f?.kind === "bool" ? (x.value ? t("yes") : t("no")) : String(x.value) + (x.value2 !== undefined ? ` – ${x.value2}` : "") + (f?.kind === "days" ? ` ${t("days")}` : "");
     return `${f?.label ?? x.field} ${op} ${v}`;
   });
   const joined = parts.length === 0 ? t("every song") : parts.join(r.match === "all" ? ` ${t("and")} ` : ` ${t("or")} `);

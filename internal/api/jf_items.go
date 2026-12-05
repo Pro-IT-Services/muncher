@@ -1274,7 +1274,7 @@ func (s *jfServer) jfRate(clear bool) http.HandlerFunc {
 			}
 		}
 		if !ratable(it.Kind) {
-			jfError(w, http.StatusBadRequest, "Only movies, shows and episodes can be rated")
+			jfError(w, http.StatusBadRequest, "Only movies, shows, episodes and songs can be rated")
 			return
 		}
 		if err := s.Recommend.SetRating(r.Context(), s.user(r).ID, it.ID, rating); err != nil {

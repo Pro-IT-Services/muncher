@@ -1713,5 +1713,8 @@
   "Allowed": "Разрешено",
   "Not allowed": "Запрещено",
   "Require two-factor sign-in": "Требовать двухфакторный вход",
-  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Пока он не включён, человек может только настроить двухфакторный вход. Действует сразу: открытые сеансы прерываются при следующем запросе."
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Пока он не включён, человек может только настроить двухфакторный вход. Действует сразу: открытые сеансы прерываются при следующем запросе.",
+  "Thumbs up": "Нравится",
+  "Thumbs down": "Не нравится",
+  "Not rated": "Без оценки"
 }

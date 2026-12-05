@@ -1635,5 +1635,8 @@
   "Allowed": "允许",
   "Not allowed": "不允许",
   "Require two-factor sign-in": "要求两步验证登录",
-  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "在开启之前，对方只能设置两步验证登录。立即生效：已打开的会话会在下一次请求时被切断。"
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "在开启之前，对方只能设置两步验证登录。立即生效：已打开的会话会在下一次请求时被切断。",
+  "Thumbs up": "喜欢",
+  "Thumbs down": "不喜欢",
+  "Not rated": "未评分"
 }

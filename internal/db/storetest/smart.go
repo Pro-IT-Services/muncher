@@ -114,6 +114,17 @@ func testSmartPlaylists(t *testing.T, s db.Store) {
 	play(other, t3, 9, &d1, true)
 	play(other, t8, 4, &d1, true)
 
+	// Thumbs: the listener likes Noon and dislikes Dusk; the other person
+	// likes Sunrise and Zed and dislikes Noon. Only the owner's count.
+	thumb := func(u *domain.User, tr *track, v int) {
+		must(t, s.Recommend().SetRating(c, u.ID, tr.it.ID, v, now))
+	}
+	thumb(listener, t2, 1)
+	thumb(listener, t3, -1)
+	thumb(other, t1, 1)
+	thumb(other, t8, 1)
+	thumb(other, t2, -1)
+
 	run := func(u *domain.User, r domain.SmartRules) []string {
 		t.Helper()
 		hits, err := s.Playlists().Smart(c, u.ID, r, now)
@@ -211,6 +222,16 @@ func testSmartPlaylists(t *testing.T, s db.Store) {
 	same("played within 60", one(rule("played", "within", 60)), "Sunrise", "Noon")
 	same("favourite", one(rule("favorite", "is", true)), "Sunrise")
 	same("not favourite", one(rule("favorite", "is", false)), "Noon", "Dusk", "Night 50%", "Buzz", "Zed")
+
+	// Rating: the owner's thumbs only.
+	same("rating up", one(rule("rating", "is", "up")), "Noon")
+	same("rating down", one(rule("rating", "is", "down")), "Dusk")
+	same("not rated", one(rule("rating", "is", "none")), "Sunrise", "Night 50%", "Buzz", "Zed")
+	same("not thumbs down", one(rule("rating", "is_not", "down")), "Sunrise", "Noon", "Night 50%", "Buzz", "Zed")
+	same("not thumbs up", one(rule("rating", "is_not", "up")), "Sunrise", "Dusk", "Night 50%", "Buzz", "Zed")
+	same("rating and genre", run(listener, rules("all", rule("rating", "is_not", "down"), rule("genre", "is", "rock"))), "Sunrise", "Noon")
+	same("other person's rating up", run(other, rules("all", rule("rating", "is", "up"))), "Sunrise", "Zed")
+	same("other person's rating down", run(other, rules("all", rule("rating", "is", "down"))), "Noon")
 
 	// Match any and all.
 	same("any", run(listener, rules("any", rule("genre", "is", "jazz"), rule("favorite", "is", true))), "Sunrise", "Dusk")

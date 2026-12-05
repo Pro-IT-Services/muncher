@@ -25,7 +25,7 @@ import (
 var numSQL = map[string]string{"eq": "=", "ne": "<>", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}
 
 // smartCond is the SQL for one condition (true or false, never NULL).
-func (b *itemQuery) smartCond(c smartpl.Cond, now time.Time) (string, error) {
+func (b *itemQuery) smartCond(c smartpl.Cond, userID string, now time.Time) (string, error) {
 	var sql string
 	neg := false
 	like := func(col string) string { return `ulower(` + col + `) LIKE ` + b.arg(c.Like) + ` ESCAPE '\'` }
@@ -71,6 +71,9 @@ func (b *itemQuery) smartCond(c smartpl.Cond, now time.Time) (string, error) {
 		} else {
 			sql = "COALESCE(u.last_played_at, 0) < " + b.arg(db.Millis(cut))
 		}
+	case "rating":
+		// The playlist owner's own thumbs, never anyone else's.
+		sql = "COALESCE((SELECT ur.rating FROM user_ratings ur WHERE ur.item_id = i.id AND ur.user_id = " + b.arg(userID) + "), 0) = " + b.arg(int64(c.Rating))
 	case "favorite":
 		sql = "COALESCE(u.is_favorite, FALSE) = " + boolSQL(c.Bool)
 	default:
@@ -130,7 +133,7 @@ func (x playlistRepo) Smart(ctx context.Context, userID string, rules domain.Sma
 	where, _ := b.build(domain.ItemQuery{UserID: userID, Kinds: []domain.ItemKind{domain.ItemTrack}})
 	var conds []string
 	for _, c := range plan.Conds {
-		s, err := b.smartCond(c, now)
+		s, err := b.smartCond(c, userID, now)
 		if err != nil {
 			return nil, err
 		}

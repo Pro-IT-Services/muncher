@@ -1713,5 +1713,8 @@
   "Allowed": "Povolené",
   "Not allowed": "Nepovolené",
   "Require two-factor sign-in": "Vyžadovať dvojfaktorové prihlásenie",
-  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Kým ho nezapne, môže si dvojfaktorové prihlásenie iba nastaviť. Platí hneď: otvorené prihlásenia sa pri ďalšej požiadavke ukončia."
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Kým ho nezapne, môže si dvojfaktorové prihlásenie iba nastaviť. Platí hneď: otvorené prihlásenia sa pri ďalšej požiadavke ukončia.",
+  "Thumbs up": "Palec hore",
+  "Thumbs down": "Palec dole",
+  "Not rated": "Nehodnotené"
 }

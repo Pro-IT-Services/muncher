@@ -1661,5 +1661,8 @@
   "Allowed": "İzinli",
   "Not allowed": "İzinsiz",
   "Require two-factor sign-in": "İki adımlı oturum açmayı zorunlu kıl",
-  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Açılana kadar kişi yalnızca iki adımlı oturum açmayı kurabilir. Hemen geçerli olur: açık oturumlar bir sonraki istekte kesilir."
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Açılana kadar kişi yalnızca iki adımlı oturum açmayı kurabilir. Hemen geçerli olur: açık oturumlar bir sonraki istekte kesilir.",
+  "Thumbs up": "Beğendim",
+  "Thumbs down": "Beğenmedim",
+  "Not rated": "Puanlanmadı"
 }

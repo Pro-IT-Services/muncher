@@ -1713,5 +1713,8 @@
   "Allowed": "Дозволено",
   "Not allowed": "Заборонено",
   "Require two-factor sign-in": "Вимагати двофакторний вхід",
-  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Доки його не ввімкнено, людина може лише налаштувати двофакторний вхід. Діє одразу: відкриті сеанси перериваються при наступному запиті."
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Доки його не ввімкнено, людина може лише налаштувати двофакторний вхід. Діє одразу: відкриті сеанси перериваються при наступному запиті.",
+  "Thumbs up": "Подобається",
+  "Thumbs down": "Не подобається",
+  "Not rated": "Без оцінки"
 }

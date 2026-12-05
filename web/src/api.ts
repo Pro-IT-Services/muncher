@@ -409,6 +409,8 @@ export type Track = {
   runtimeMs?: number;
   posterId?: string;
   favorite: boolean;
+  /** the signed-in person's thumbs on the song: 1 up, -1 down, 0 none */
+  rating?: number;
   playCount: number;
   fileId?: string;
   container?: string;

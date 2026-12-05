@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { PlayIcon, ThumbsDownIcon, ThumbsUpIcon } from "@phosphor-icons/react";
+import { PlayIcon } from "@phosphor-icons/react";
 import { api, imageUrl, type Credit, type ItemDetail, type MediaStream, type RecCard, type Version } from "../api";
 import { Alert } from "../components";
 import { useLiveEvent } from "../events";
@@ -18,7 +18,7 @@ import { PhotoItem } from "./Photos";
 import { RecommendationRow, setNotInterested } from "../recommend";
 import { seasonsInWatchOrder, useWatchOrder, WatchOrder } from "../watchOrder";
 import { TitleCopies } from "./AdminDuplicates";
-import { hideFromContinue, rateTitle, watchlistItem, type MissingEpisodes } from "../watching";
+import { hideFromContinue, rateTitle, Thumbs, watchlistItem, type MissingEpisodes } from "../watching";
 import { AudioBadge } from "../audioFormat";
 
 const RATING_NAMES = { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic" } as const;
@@ -125,7 +125,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
 
   async function thumb(v: -1 | 0 | 1) {
     if (!item) return;
-    await rateTitle(item.id, (item.userData.rating ?? 0) === v ? 0 : v).catch((e) => setError(String(e.message)));
+    await rateTitle(item.id, v).catch((e) => setError(String(e.message)));
     load();
   }
 
@@ -167,14 +167,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
   const watchingButtons = (
     <>
       {["movie", "show", "episode"].includes(item.kind) && (
-        <span className="thumbs">
-          <button aria-pressed={rated === 1} title={t("I like this")} aria-label={t("I like this")} onClick={() => void thumb(1)}>
-            <ThumbsUpIcon weight={rated === 1 ? "fill" : "regular"} aria-hidden />
-          </button>
-          <button aria-pressed={rated === -1} title={t("I don't like this")} aria-label={t("I don't like this")} onClick={() => void thumb(-1)}>
-            <ThumbsDownIcon weight={rated === -1 ? "fill" : "regular"} aria-hidden />
-          </button>
-        </span>
+        <Thumbs rating={rated} onRate={(v) => void thumb(v)} />
       )}
       {(item.kind === "movie" || item.kind === "show") && (
         <button onClick={() => void toggleWatchlist()}>{item.userData.watchlist ? t("On your watchlist") : t("Add to watchlist")}</button>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { EyeSlashIcon, XIcon } from "@phosphor-icons/react";
+import { EyeSlashIcon, ThumbsDownIcon, ThumbsUpIcon, XIcon } from "@phosphor-icons/react";
 import { api, type Card } from "./api";
 import { count } from "./format";
 import { t } from "./i18n";
@@ -33,6 +33,21 @@ export type MissingEpisodes = {
 
 export const hideFromContinue = (id: string, hidden: boolean) => api.put(`/api/v1/items/${id}/continue-hidden`, { hidden });
 export const rateTitle = (id: string, rating: -1 | 0 | 1) => api.put<{ rating: number }>(`/api/v1/items/${id}/rating`, { rating });
+/** Thumbs up and down for a title or a song: pressing the one that is on takes it back. */
+export function Thumbs({ rating, onRate, compact = false }: { rating: number; onRate: (v: -1 | 0 | 1) => void; compact?: boolean }) {
+  const cls = compact ? "icon-btn" : undefined;
+  return (
+    <span className="thumbs">
+      <button className={cls} aria-pressed={rating === 1} title={t("I like this")} aria-label={t("I like this")} onClick={() => onRate(rating === 1 ? 0 : 1)}>
+        <ThumbsUpIcon weight={rating === 1 ? "fill" : "regular"} aria-hidden />
+      </button>
+      <button className={cls} aria-pressed={rating === -1} title={t("I don't like this")} aria-label={t("I don't like this")} onClick={() => onRate(rating === -1 ? 0 : -1)}>
+        <ThumbsDownIcon weight={rating === -1 ? "fill" : "regular"} aria-hidden />
+      </button>
+    </span>
+  );
+}
+
 export const watchlistItem = (id: string, on: boolean) => api.put(`/api/v1/items/${id}/watchlist`, { watchlist: on });
 export const watchlistTmdb = (kind: "movie" | "show", tmdbId: number, on: boolean) =>
   on ? api.put(`/api/v1/watchlist/tmdb/${kind}/${tmdbId}`, {}) : api.del(`/api/v1/watchlist/tmdb/${kind}/${tmdbId}`);

@@ -1661,5 +1661,8 @@
   "Allowed": "Engedélyezett",
   "Not allowed": "Nem engedélyezett",
   "Require two-factor sign-in": "Kétlépcsős bejelentkezés megkövetelése",
-  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Amíg nincs bekapcsolva, a személy csak beállítani tudja a kétlépcsős bejelentkezést. Azonnal érvénybe lép: a nyitott munkamenetek a következő kérésnél megszakadnak."
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Amíg nincs bekapcsolva, a személy csak beállítani tudja a kétlépcsős bejelentkezést. Azonnal érvénybe lép: a nyitott munkamenetek a következő kérésnél megszakadnak.",
+  "Thumbs up": "Tetszik",
+  "Thumbs down": "Nem tetszik",
+  "Not rated": "Nincs értékelve"
 }
