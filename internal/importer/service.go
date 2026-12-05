@@ -308,8 +308,9 @@ func (s *Service) handler(apply bool) jobs.Handler {
 			return jobs.Permanent(err)
 		}
 		rep, err := s.run(ctx, run, key, apply, p.Set)
-		s.finish(run, rep, err)
+		// The activity entry first: once the run shows as ended, its entry is there.
 		s.note(run, rep, err, apply, pl.UserID)
+		s.finish(run, rep, err)
 		if err != nil {
 			return jobs.Permanent(err)
 		}
