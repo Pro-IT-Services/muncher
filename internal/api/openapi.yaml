@@ -3072,7 +3072,9 @@ paths:
       description: >
         Per person. Thumbs up on a movie or show steers recommendations more than a favourite,
         thumbs down counts like "not interested". The Jellyfin-compatible API maps it to
-        `UserData.Likes` and `UserData.Rating`. 422 for anything but a movie, show or episode.
+        `UserData.Likes` and `UserData.Rating`. Thumbs on a song are the person's own and do not change
+        recommendations; the smart playlist field `rating` follows them. 422 for anything but a movie,
+        show, episode or song.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -4596,6 +4598,7 @@ components:
         runtimeMs: { type: integer }
         posterId: { type: string }
         favorite: { type: boolean }
+        rating: { type: integer, enum: [-1, 0, 1], description: "The caller's thumbs on the song" }
         playCount: { type: integer }
         fileId: { type: string }
         container: { type: string }
@@ -4679,11 +4682,12 @@ components:
         genre, artist, album_artist, album (text): is, is_not, contains, not_contains. year (1 to 3000),
         play_count, length (seconds): eq, ne, lt, lte, gt, gte, between (value2 is the upper end).
         added, played (days, 1 to 36500): within, not_within; "not played within" includes never
-        played. favorite (true or false): is. play_count, played and favorite are the owner's own.
+        played. favorite (true or false): is. rating (`up`, `down` or `none` for not rated): is, is_not;
+        "not thumbs down" is is_not `down`. play_count, played, favorite and rating are the owner's own.
       properties:
-        field: { type: string, enum: [genre, artist, album_artist, album, year, added, played, play_count, favorite, length] }
+        field: { type: string, enum: [genre, artist, album_artist, album, year, added, played, play_count, favorite, rating, length] }
         op: { type: string }
-        value: { description: "Text, a whole number or a boolean, by field" }
+        value: { description: "Text, a whole number, a boolean or a rating word, by field" }
         value2: { type: integer }
 
     PhotoCard:

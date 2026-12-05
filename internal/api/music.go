@@ -39,6 +39,7 @@ type trackJSON struct {
 	RuntimeMs  *int64   `json:"runtimeMs,omitempty"`
 	PosterID   string   `json:"posterId,omitempty"`
 	Favorite   bool     `json:"favorite"`
+	Rating     int      `json:"rating"` // the signed-in person's thumbs: 1, -1 or 0
 	PlayCount  int      `json:"playCount"`
 	FileID     string   `json:"fileId,omitempty"`
 	Container  string   `json:"container,omitempty"`
@@ -94,6 +95,9 @@ func (s *server) trackList(ctx context.Context, userID string, ids []string) ([]
 			t.Favorite, t.PlayCount = ud.Favorite, ud.PlayCount
 		} else if !errors.Is(err, db.ErrNotFound) {
 			return nil, err
+		}
+		if n, err := s.Store.Recommend().Rating(ctx, userID, it.ID); err == nil {
+			t.Rating = n
 		}
 		if f := s.audioFile(ctx, it.ID); f != nil {
 			t.FileID, t.Container, t.Bitrate = f.ID, f.Container, f.Bitrate

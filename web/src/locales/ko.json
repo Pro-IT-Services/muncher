@@ -1627,5 +1627,8 @@
   "Administrators need two-factor sign-in": "관리자는 2단계 로그인 필요",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "관리자는 관리 페이지를 사용하기 전에 2단계 로그인을 켜야 합니다. 소유자만 이 설정을 바꿀 수 있습니다.",
   "Your session ended before the link was made. Sign in and try again.": "연결이 완료되기 전에 세션이 종료되었습니다. 로그인한 후 다시 시도하세요.",
-  "Your watchlist": "내 찜 목록"
+  "Your watchlist": "내 찜 목록",
+  "Thumbs up": "마음에 들어요",
+  "Thumbs down": "마음에 들지 않아요",
+  "Not rated": "평점 없음"
 }

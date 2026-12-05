@@ -3,9 +3,12 @@ package recommend
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
+	"muncher/internal/db"
 	"muncher/internal/domain"
 )
 
@@ -130,4 +133,56 @@ func describeIDs(f *fixture, ids []string) []string {
 		out = append(out, kind2(f, id))
 	}
 	return out
+}
+
+// A thumb on a song (or any title outside the video index) is the person's
+// own: it changes neither their recommendations nor their taste profile.
+func TestSongThumbsDoNotSteerRecommendations(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	for k := 0; k < 6; k++ {
+		f.movie(fmt.Sprintf("crime%d", k), "Crime", "Thriller")
+		f.movie(fmt.Sprintf("comedy%d", k), "Comedy", "Family")
+	}
+	me := f.user("me", true)
+	f.watch(me, "crime0")
+	f.watch(me, "crime1")
+	e := New(f.s, nil)
+	frozen := db.Now()
+	e.now = func() time.Time { return frozen } // the profile weighs recency
+
+	before := homeIDs(t, e, me)
+	ix, _, err := e.current(ctx)
+	must(t, err)
+	st, err := e.state(ctx, me.ID, ix, nil)
+	must(t, err)
+	profBefore, keyBefore := st.prof, st.key
+
+	n := db.Now()
+	artist := &domain.Item{ID: db.NewID(), LibraryID: f.lib.ID, Kind: domain.ItemArtist, GroupKey: "a", Title: "A", SortTitle: "A", AddedAt: n, UpdatedAt: n}
+	must(t, f.s.Items().Insert(ctx, artist))
+	song := &domain.Item{ID: db.NewID(), LibraryID: f.lib.ID, Kind: domain.ItemTrack, GroupKey: "s", Title: "S", SortTitle: "S",
+		ParentID: artist.ID, AddedAt: n, UpdatedAt: n}
+	must(t, f.s.Items().Insert(ctx, song))
+	must(t, e.SetRating(ctx, me.ID, song.ID, domain.RatingDown))
+	if r, err := e.Rating(ctx, me.ID, song.ID); err != nil || r != domain.RatingDown {
+		t.Fatalf("song rating = %d, %v", r, err)
+	}
+
+	if after := homeIDs(t, e, me); !slices.Equal(before, after) {
+		t.Errorf("a song thumb changed the home: %v -> %v", before, after)
+	}
+	ix, _, err = e.current(ctx)
+	must(t, err)
+	st, err = e.state(ctx, me.ID, ix, nil)
+	must(t, err)
+	if st.key != keyBefore || !reflect.DeepEqual(st.prof, profBefore) {
+		t.Errorf("a song thumb changed the taste profile (key %q -> %q)", keyBefore, st.key)
+	}
+	// And the household's ratings the engine reads for similar people.
+	all, err := f.s.Recommend().Ratings(ctx, "")
+	must(t, err)
+	if len(all) != 0 {
+		t.Errorf("global ratings include a song: %v", all)
+	}
 }

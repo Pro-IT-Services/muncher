@@ -1653,5 +1653,8 @@
   "Administrators need two-factor sign-in": "A rendszergazdáknak kétlépcsős bejelentkezés kell",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "A rendszergazdáknak be kell kapcsolniuk a kétlépcsős bejelentkezést, mielőtt a kezelőoldalakat használhatják. Ezt csak a tulajdonos módosíthatja.",
   "Your session ended before the link was made. Sign in and try again.": "A munkameneted véget ért, mielőtt a kapcsolat létrejött volna. Jelentkezz be, és próbáld újra.",
-  "Your watchlist": "A figyelőlistád"
+  "Your watchlist": "A figyelőlistád",
+  "Thumbs up": "Tetszik",
+  "Thumbs down": "Nem tetszik",
+  "Not rated": "Nincs értékelve"
 }

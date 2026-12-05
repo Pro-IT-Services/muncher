@@ -4,7 +4,7 @@
 // are a fixed list, each adapter has one fixed SQL fragment per field, and
 // values only ever travel as bound parameters.
 //
-// To add a field (personal rating, say): add it to fields, give each adapter's
+// To add a field: add it to fields, give each adapter's
 // smartCond a case for it, and add a test. Stored rules need no change.
 package smartpl
 
@@ -34,6 +34,7 @@ const (
 	typNum  = "num"
 	typDays = "days"
 	typBool = "bool"
+	typRate = "rate"
 )
 
 type fieldSpec struct {
@@ -47,7 +48,12 @@ var (
 	numOps  = []string{"eq", "ne", "lt", "lte", "gt", "gte", "between"}
 	dayOps  = []string{"within", "not_within"}
 	boolOps = []string{"is"}
+	rateOps = []string{"is", "is_not"}
 )
+
+// ratingValues are the values of a "rating" rule: the owner's thumbs up, thumbs
+// down, or no thumb. "Not thumbs down" is is_not with "down".
+var ratingValues = map[string]int{"up": 1, "down": -1, "none": 0}
 
 // fields are the names a rule may use.
 var fields = map[string]fieldSpec{
@@ -60,6 +66,7 @@ var fields = map[string]fieldSpec{
 	"played":       {typ: typDays, ops: dayOps, min: 1, max: 36500},
 	"play_count":   {typ: typNum, ops: numOps, min: 0, max: 1000000},
 	"favorite":     {typ: typBool, ops: boolOps},
+	"rating":       {typ: typRate, ops: rateOps}, // the owner's thumbs: up, down or none
 	"length":       {typ: typNum, ops: numOps, min: 0, max: 1000000}, // seconds
 }
 
@@ -79,6 +86,7 @@ type Cond struct {
 	Fold     string // genre: the folded name, for "is"
 	N1, N2   int64  // numbers; days and seconds as given
 	Bool     bool
+	Rating   int // rating: 1 thumbs up, -1 thumbs down, 0 not rated
 }
 
 // Plan is a checked set of rules.
@@ -195,6 +203,13 @@ func Compile(in domain.SmartRules) (domain.SmartRules, *Plan, error) {
 			} else if r.Value2 != nil {
 				return out, nil, bad("rule %d: no second value here", i+1)
 			}
+		case typRate:
+			v, ok := r.Value.(string)
+			n, known := ratingValues[v]
+			if !ok || !known || r.Value2 != nil {
+				return out, nil, bad("rule %d: rating is up, down or none", i+1)
+			}
+			c.Rating, cr.Value = n, v
 		case typBool:
 			b, ok := r.Value.(bool)
 			if !ok || r.Value2 != nil {

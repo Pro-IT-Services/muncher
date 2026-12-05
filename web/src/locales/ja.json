@@ -1627,5 +1627,8 @@
   "Administrators need two-factor sign-in": "管理者には2段階認証が必要",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "管理者は管理ページを使う前に2段階認証をオンにする必要があります。これを変更できるのはオーナーだけです。",
   "Your session ended before the link was made. Sign in and try again.": "連携が完了する前にセッションが終了しました。ログインして、もう一度お試しください。",
-  "Your watchlist": "あなたのウォッチリスト"
+  "Your watchlist": "あなたのウォッチリスト",
+  "Thumbs up": "好き",
+  "Thumbs down": "好きではない",
+  "Not rated": "未評価"
 }

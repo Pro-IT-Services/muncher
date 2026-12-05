@@ -1705,5 +1705,8 @@
   "Administrators need two-factor sign-in": "Администраторам нужен двухфакторный вход",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "Администраторы должны включить двухфакторный вход, прежде чем смогут пользоваться страницами управления. Изменить это может только владелец.",
   "Your session ended before the link was made. Sign in and try again.": "Ваш сеанс завершился до того, как привязка была выполнена. Войдите и повторите попытку.",
-  "Your watchlist": "Ваш список к просмотру"
+  "Your watchlist": "Ваш список к просмотру",
+  "Thumbs up": "Нравится",
+  "Thumbs down": "Не нравится",
+  "Not rated": "Без оценки"
 }

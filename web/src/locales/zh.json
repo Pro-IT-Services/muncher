@@ -1627,5 +1627,8 @@
   "Administrators need two-factor sign-in": "管理员需要两步验证登录",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "管理员必须先开启两步验证登录，才能使用管理页面。只有所有者可以更改此设置。",
   "Your session ended before the link was made. Sign in and try again.": "在完成关联之前，你的会话已结束。请登录后重试。",
-  "Your watchlist": "你的待看清单"
+  "Your watchlist": "你的待看清单",
+  "Thumbs up": "喜欢",
+  "Thumbs down": "不喜欢",
+  "Not rated": "未评分"
 }

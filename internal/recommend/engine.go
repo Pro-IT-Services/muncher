@@ -211,9 +211,18 @@ func (e *Engine) state(ctx context.Context, userID string, ix *index, soc *socia
 	if err != nil {
 		return nil, err
 	}
-	rated, err := e.store.Recommend().Ratings(ctx, userID)
+	allRated, err := e.store.Recommend().Ratings(ctx, userID)
 	if err != nil {
 		return nil, err
+	}
+	// Only titles in the index (movies and shows) steer recommendations; a
+	// thumb on an episode or a song is the person's own and changes nothing
+	// here, not even the cache key.
+	rated := allRated[:0:0]
+	for _, r := range allRated {
+		if _, ok := ix.pos[r.ItemID]; ok {
+			rated = append(rated, r)
+		}
 	}
 	var latest, fbLatest int64
 	for _, r := range rows {
@@ -369,7 +378,7 @@ func (e *Engine) SetNotInterested(ctx context.Context, userID string, it *domain
 
 // SetRating records a person's thumbs on a title: 1 up, -1 down, 0 none.
 // The ratings of movies and shows steer recommendations; other titles
-// (episodes) keep theirs for the person's own use.
+// (episodes, songs) keep theirs for the person's own use.
 func (e *Engine) SetRating(ctx context.Context, userID, itemID string, rating int) error {
 	if err := e.store.Recommend().SetRating(ctx, userID, itemID, min(max(rating, -1), 1), db.Now()); err != nil {
 		return err

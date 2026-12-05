@@ -160,7 +160,7 @@ func (s *server) setContinueHidden(w http.ResponseWriter, r *http.Request) {
 // ── thumbs ───────────────────────────────────────────────────────────────
 
 func ratable(k domain.ItemKind) bool {
-	return k == domain.ItemMovie || k == domain.ItemShow || k == domain.ItemEpisode
+	return k == domain.ItemMovie || k == domain.ItemShow || k == domain.ItemEpisode || k == domain.ItemTrack
 }
 
 // setRating stores the signed-in person's thumbs on a title: 1 up, -1 down,
@@ -182,7 +182,7 @@ func (s *server) setRating(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ratable(it.Kind) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid", "only movies, shows and episodes can be rated")
+		writeError(w, http.StatusUnprocessableEntity, "invalid", "only movies, shows, episodes and songs can be rated")
 		return
 	}
 	if err := s.Recommend.SetRating(r.Context(), principal(r).User.ID, it.ID, req.Rating); err != nil {

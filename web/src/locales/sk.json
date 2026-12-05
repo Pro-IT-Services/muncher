@@ -1705,5 +1705,8 @@
   "Administrators need two-factor sign-in": "Správcovia potrebujú dvojfaktorové prihlásenie",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "Správcovia musia zapnúť dvojfaktorové prihlásenie, kým môžu používať stránky správy. Zmeniť to môže iba vlastník.",
   "Your session ended before the link was made. Sign in and try again.": "Vaše prihlásenie skončilo skôr, než sa vytvorilo prepojenie. Prihláste sa a skúste to znova.",
-  "Your watchlist": "Váš zoznam na pozeranie"
+  "Your watchlist": "Váš zoznam na pozeranie",
+  "Thumbs up": "Palec hore",
+  "Thumbs down": "Palec dole",
+  "Not rated": "Nehodnotené"
 }

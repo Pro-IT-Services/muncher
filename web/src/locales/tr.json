@@ -1653,5 +1653,8 @@
   "Administrators need two-factor sign-in": "Yöneticiler için iki adımlı oturum açma gerekli",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "Yöneticiler, yönetim sayfalarını kullanabilmek için önce iki adımlı oturum açmayı açmalıdır. Bunu yalnızca sahip değiştirebilir.",
   "Your session ended before the link was made. Sign in and try again.": "Bağlantı kurulmadan oturumunuz sona erdi. Oturum açıp tekrar deneyin.",
-  "Your watchlist": "İzleme listeniz"
+  "Your watchlist": "İzleme listeniz",
+  "Thumbs up": "Beğendim",
+  "Thumbs down": "Beğenmedim",
+  "Not rated": "Puanlanmadı"
 }

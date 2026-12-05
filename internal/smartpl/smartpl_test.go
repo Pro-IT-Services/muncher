@@ -18,7 +18,7 @@ func TestCompileAccepts(t *testing.T) {
 		rule("genre", "is", "  Rock "), rule("artist", "contains", "50%_off"), rule("album_artist", "is_not", "X"),
 		rule("album", "not_contains", "y"), rule("year", "between", 1990.0), rule("added", "within", int64(7)),
 		rule("played", "not_within", 30.0), rule("play_count", "gte", 3.0), rule("favorite", "is", true),
-		rule("length", "lt", 300.0),
+		rule("length", "lt", 300.0), rule("rating", "is_not", "down"),
 	}}
 	in.Rules[4].Value2 = 2000.0
 	canon, plan, err := Compile(in)
@@ -85,7 +85,10 @@ func TestCompileRefuses(t *testing.T) {
 		"too many rules":        many,
 		"unknown field":         {Rules: []domain.SmartRule{rule("id", "is", "x")}},
 		"sql in field":          {Rules: []domain.SmartRule{rule("genre) OR (1=1", "is", "x")}},
-		"rating not here yet":   {Rules: []domain.SmartRule{rule("rating", "gt", 3.0)}},
+		"rating number op":      {Rules: []domain.SmartRule{rule("rating", "gt", 3.0)}},
+		"rating number":         {Rules: []domain.SmartRule{rule("rating", "is", 1.0)}},
+		"rating unknown value":  {Rules: []domain.SmartRule{rule("rating", "is", "five")}},
+		"rating bool":           {Rules: []domain.SmartRule{rule("rating", "is", true)}},
 		"unknown operator":      {Rules: []domain.SmartRule{rule("genre", "regex", "x")}},
 		"sql in operator":       {Rules: []domain.SmartRule{rule("year", "= 1 OR 1=", 5.0)}},
 		"operator of other typ": {Rules: []domain.SmartRule{rule("year", "contains", 5.0)}},
@@ -146,5 +149,18 @@ func TestLimits(t *testing.T) {
 	}
 	if _, _, err := Compile(max); err != nil {
 		t.Fatalf("%d rules refused: %v", MaxRules, err)
+	}
+}
+
+func TestRatingRule(t *testing.T) {
+	want := map[string]int{"up": 1, "down": -1, "none": 0}
+	for v, n := range want {
+		_, plan, err := Compile(domain.SmartRules{Rules: []domain.SmartRule{rule("rating", "is", v)}})
+		if err != nil {
+			t.Fatalf("%s: %v", v, err)
+		}
+		if c := plan.Conds[0]; c.Field != "rating" || c.Rating != n || c.Op != "is" {
+			t.Errorf("%s: %+v", v, c)
+		}
 	}
 }

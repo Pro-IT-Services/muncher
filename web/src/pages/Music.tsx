@@ -26,6 +26,7 @@ import {
   useMusic,
 } from "../music";
 import { Link, navigate } from "../router";
+import { rateTitle, Thumbs } from "../watching";
 import { ArtworkDialog, EditDialog } from "./MetadataDialogs";
 import { LyricsPanel, SoundPanel } from "./MusicExtras";
 import { rulesSummary, SmartPlaylistEditor } from "./SmartPlaylist";
@@ -119,6 +120,12 @@ export function TrackTable({ tracks, album = false, onChange, onRemove, onMove }
   const [adding, setAdding] = useState<Track[] | null>(null);
   const playingId = current(music)?.id;
   const discs = album && new Set(tracks.map((t) => t.disc ?? 1)).size > 1;
+  const setRating = (i: number, rating: number) => onChange?.(tracks.map((t, j) => (j === i ? { ...t, rating } : t)));
+  async function rate(i: number, v: -1 | 0 | 1) {
+    const was = tracks[i].rating ?? 0;
+    setRating(i, v);
+    await rateTitle(tracks[i].id, v).catch(() => setRating(i, was));
+  }
   const setFav = (i: number, fav: boolean) => onChange?.(tracks.map((t, j) => (j === i ? { ...t, favorite: fav } : t)));
 
   return (
@@ -178,6 +185,7 @@ export function TrackTable({ tracks, album = false, onChange, onRemove, onMove }
                 )}
                 <td className="num muted">{track.runtimeMs ? clock(track.runtimeMs) : ""}</td>
                 <td className="row-tools">
+                  <Thumbs compact rating={track.rating ?? 0} onRate={(v) => void rate(i, v)} />
                   <Heart track={track} onChange={(f) => setFav(i, f)} />
                   <div className="menu-wrap">
                     <button className="icon-btn" aria-label={t("More for {title}", { title: track.title })} aria-expanded={menu === i} onClick={() => setMenu(menu === i ? null : i)}>
