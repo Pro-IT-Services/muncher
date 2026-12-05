@@ -1705,5 +1705,13 @@
   "Your requests": "Vaše žádosti",
   "Your requests are approved at once.": "Vaše žádosti se schvalují hned.",
   "Your session ended before the link was made. Sign in and try again.": "Vaše relace skončila dřív, než se propojení vytvořilo. Přihlaste se a zkuste to znovu.",
-  "Your watchlist": "Váš seznam k zhlédnutí"
+  "Your watchlist": "Váš seznam k zhlédnutí",
+  "Rights": "Práva",
+  "Server default": "Výchozí podle serveru",
+  "Server default: allowed": "Výchozí podle serveru: povoleno",
+  "Server default: not allowed": "Výchozí podle serveru: nepovoleno",
+  "Allowed": "Povoleno",
+  "Not allowed": "Nepovoleno",
+  "Require two-factor sign-in": "Vyžadovat dvoufázové přihlášení",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Dokud ho nezapne, může si dvoufázové přihlášení jen nastavit. Platí hned: otevřená přihlášení se při dalším požadavku ukončí."
 }

@@ -1653,5 +1653,13 @@
   "Administrators need two-factor sign-in": "Yöneticiler için iki adımlı oturum açma gerekli",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "Yöneticiler, yönetim sayfalarını kullanabilmek için önce iki adımlı oturum açmayı açmalıdır. Bunu yalnızca sahip değiştirebilir.",
   "Your session ended before the link was made. Sign in and try again.": "Bağlantı kurulmadan oturumunuz sona erdi. Oturum açıp tekrar deneyin.",
-  "Your watchlist": "İzleme listeniz"
+  "Your watchlist": "İzleme listeniz",
+  "Rights": "Haklar",
+  "Server default": "Sunucu varsayılanı",
+  "Server default: allowed": "Sunucu varsayılanı: izinli",
+  "Server default: not allowed": "Sunucu varsayılanı: izinsiz",
+  "Allowed": "İzinli",
+  "Not allowed": "İzinsiz",
+  "Require two-factor sign-in": "İki adımlı oturum açmayı zorunlu kıl",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Açılana kadar kişi yalnızca iki adımlı oturum açmayı kurabilir. Hemen geçerli olur: açık oturumlar bir sonraki istekte kesilir."
 }

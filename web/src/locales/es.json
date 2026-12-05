@@ -1679,5 +1679,13 @@
   "Your requests": "Tus solicitudes",
   "Your requests are approved at once.": "Tus solicitudes se aprueban al instante.",
   "Your session ended before the link was made. Sign in and try again.": "Tu sesión terminó antes de crear el vínculo. Inicia sesión e inténtalo de nuevo.",
-  "Your watchlist": "Tu lista de pendientes"
+  "Your watchlist": "Tu lista de pendientes",
+  "Rights": "Permisos",
+  "Server default": "Predeterminado del servidor",
+  "Server default: allowed": "Predeterminado del servidor: permitido",
+  "Server default: not allowed": "Predeterminado del servidor: no permitido",
+  "Allowed": "Permitido",
+  "Not allowed": "No permitido",
+  "Require two-factor sign-in": "Exigir inicio de sesión en dos pasos",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Hasta que lo active, solo podrá configurar el inicio de sesión en dos pasos. Surte efecto de inmediato: las sesiones abiertas se cierran en su siguiente solicitud."
 }

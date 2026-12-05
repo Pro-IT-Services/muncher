@@ -1705,5 +1705,13 @@
   "Administrators need two-factor sign-in": "Správcovia potrebujú dvojfaktorové prihlásenie",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "Správcovia musia zapnúť dvojfaktorové prihlásenie, kým môžu používať stránky správy. Zmeniť to môže iba vlastník.",
   "Your session ended before the link was made. Sign in and try again.": "Vaše prihlásenie skončilo skôr, než sa vytvorilo prepojenie. Prihláste sa a skúste to znova.",
-  "Your watchlist": "Váš zoznam na pozeranie"
+  "Your watchlist": "Váš zoznam na pozeranie",
+  "Rights": "Práva",
+  "Server default": "Predvolené podľa servera",
+  "Server default: allowed": "Predvolené podľa servera: povolené",
+  "Server default: not allowed": "Predvolené podľa servera: nepovolené",
+  "Allowed": "Povolené",
+  "Not allowed": "Nepovolené",
+  "Require two-factor sign-in": "Vyžadovať dvojfaktorové prihlásenie",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Kým ho nezapne, môže si dvojfaktorové prihlásenie iba nastaviť. Platí hneď: otvorené prihlásenia sa pri ďalšej požiadavke ukončia."
 }

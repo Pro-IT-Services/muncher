@@ -1653,5 +1653,13 @@
   "Administrators need two-factor sign-in": "A rendszergazdáknak kétlépcsős bejelentkezés kell",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "A rendszergazdáknak be kell kapcsolniuk a kétlépcsős bejelentkezést, mielőtt a kezelőoldalakat használhatják. Ezt csak a tulajdonos módosíthatja.",
   "Your session ended before the link was made. Sign in and try again.": "A munkameneted véget ért, mielőtt a kapcsolat létrejött volna. Jelentkezz be, és próbáld újra.",
-  "Your watchlist": "A figyelőlistád"
+  "Your watchlist": "A figyelőlistád",
+  "Rights": "Jogok",
+  "Server default": "A szerver alapértelmezése",
+  "Server default: allowed": "A szerver alapértelmezése: engedélyezve",
+  "Server default: not allowed": "A szerver alapértelmezése: nem engedélyezett",
+  "Allowed": "Engedélyezett",
+  "Not allowed": "Nem engedélyezett",
+  "Require two-factor sign-in": "Kétlépcsős bejelentkezés megkövetelése",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Amíg nincs bekapcsolva, a személy csak beállítani tudja a kétlépcsős bejelentkezést. Azonnal érvénybe lép: a nyitott munkamenetek a következő kérésnél megszakadnak."
 }
