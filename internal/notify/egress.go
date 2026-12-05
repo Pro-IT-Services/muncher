@@ -148,13 +148,19 @@ const (
 // timeouts, no proxy, connections checked as above, and redirects only to
 // the same host (a stored token is never handed to another server).
 func HTTPClient(allowLocal bool, tlsConf *tls.Config) *http.Client {
+	return HTTPClientFor(allowLocal, tlsConf, httpTimeout)
+}
+
+// HTTPClientFor is HTTPClient with another limit on the time a request may
+// take, headers and body together.
+func HTTPClientFor(allowLocal bool, tlsConf *tls.Config, timeout time.Duration) *http.Client {
 	mk := func(d *net.Dialer) *http.Transport {
 		return &http.Transport{
 			Proxy:                  nil,
 			DialContext:            d.DialContext,
 			TLSClientConfig:        tlsConf,
 			TLSHandshakeTimeout:    10 * time.Second,
-			ResponseHeaderTimeout:  httpTimeout,
+			ResponseHeaderTimeout:  timeout,
 			MaxResponseHeaderBytes: 32 << 10,
 			DisableKeepAlives:      true,
 		}
@@ -163,7 +169,7 @@ func HTTPClient(allowLocal bool, tlsConf *tls.Config) *http.Client {
 	plain.Control = controlHTTP(allowLocal)
 	return &http.Client{
 		Transport: schemeTransport{https: mk(Dialer(allowLocal)), http: mk(plain)},
-		Timeout:   httpTimeout,
+		Timeout:   timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > maxRedirect {
 				return errors.New("too many redirects")
