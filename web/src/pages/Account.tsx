@@ -5,6 +5,7 @@ import { relative, when } from "../format";
 import { LANGUAGES as UI_LANGUAGES, setLanguage, t, N_ } from "../i18n";
 import { Link } from "../router";
 import { DownloadsPanel } from "./Downloads";
+import { NotifyPrefsPanel } from "./NotifyPrefs";
 import { arrange, type Place } from "../nav";
 import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react";
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from "../subtitleStyle";
@@ -86,6 +87,7 @@ export function AccountPage({ user, places, onChanged }: { user: User; places: P
         </div>
         <div className="stack">
           <Preferences />
+          <NotifyPrefsPanel />
           <Devices />
         </div>
       </div>

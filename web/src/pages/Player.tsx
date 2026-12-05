@@ -14,6 +14,7 @@ import { DEFAULT_SUBTITLE_STYLE, textCSS, type SubtitleStyle } from "../subtitle
 import { hasNativeFullscreen, setNativeFullscreen } from "../nativeApp";
 import { audioFormatName } from "../audioFormat";
 import { QUALITIES, qualityIndex } from "../quality";
+import { AnnouncementBanner } from "./NotifyPrefs";
 
 const REPORT_EVERY_MS = 10_000;
 
@@ -856,6 +857,7 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
 
   return (
     <div className={idle && !paused && !menu ? "player idle" : "player"} onPointerMove={wake} onClick={wake}>
+      <AnnouncementBanner />
       <video
         ref={videoRef}
         playsInline

@@ -152,6 +152,15 @@ var BackupTables = []Table{
 		{"id", ColID}, {"user_id", ColID}, {"kind", ColText}, {"title", ColText}, {"body", ColText},
 		{"link", ColText}, {"created_at", ColInt}, {"read_at", ColInt},
 	}},
+	{Name: "notify_channels", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"kind", ColText}, {"name", ColText}, {"enabled", ColBool}, {"config", ColText},
+		{"secret_enc", ColText}, {"allow_local", ColBool}, {"events", ColText}, {"last_status", ColText},
+		{"last_at", ColInt}, {"created_at", ColInt}, {"updated_at", ColInt},
+	}},
+	{Name: "notify_prefs", OrderBy: "user_id", Columns: []Column{
+		{"user_id", ColID}, {"email", ColText}, {"ntfy_topic", ColText}, {"routes", ColText}, {"updated_at", ColInt},
+		{"email_verified", ColBool}, {"verify_hash", ColText}, {"verify_expires", ColInt}, {"verify_attempts", ColInt}, {"verify_sent", ColText},
+	}},
 	{Name: "operation_batches", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"library_id", ColID}, {"kind", ColText}, {"state", ColText}, {"created_by", ColID},
 		{"summary", ColJSON}, {"error", ColText}, {"created_at", ColInt}, {"finished_at", ColInt},

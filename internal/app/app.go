@@ -304,7 +304,8 @@ func (a *App) enterNormal(store db.Store) {
 	libs := &library.Service{Store: store, Runner: runner, Activity: act, Bus: bus, Log: a.log, Scanner: scanner}
 	libs.Register(runner, sched)
 
-	notifier := &notify.Service{Store: store, Bus: bus, Log: a.log}
+	notifier := &notify.Service{Store: store, Bus: bus, Log: a.log, Box: a.box, Runner: runner}
+	notifier.Register(runner)
 	go notifier.Run(a.ctx)
 	// Provider answers are kept in cache.db; without it everything still
 	// works, only with more calls to TMDb, OMDb and fanart.tv.
@@ -345,7 +346,7 @@ func (a *App) enterNormal(store db.Store) {
 			if n > len(titles) {
 				body += fmt.Sprintf(" and %d more", n-len(titles))
 			}
-			notifier.ToAdmins(ctx, title, body, "/admin/duplicates")
+			notifier.ToAdminsKind(ctx, notify.KindAdminLibrary, title, body, "/admin/duplicates")
 		}
 	}
 	refresher.Register(runner, sched)

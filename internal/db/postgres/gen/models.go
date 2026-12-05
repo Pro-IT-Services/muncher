@@ -355,6 +355,34 @@ type Notification struct {
 	ReadAt    *int64
 }
 
+type NotifyChannel struct {
+	ID         uuid.UUID
+	Kind       string
+	Name       string
+	Enabled    bool
+	Config     string
+	SecretEnc  string
+	AllowLocal bool
+	Events     string
+	LastStatus string
+	LastAt     *int64
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+type NotifyPref struct {
+	UserID         uuid.UUID
+	Email          string
+	NtfyTopic      string
+	Routes         string
+	EmailVerified  bool
+	VerifyHash     string
+	VerifyExpires  int64
+	VerifyAttempts int32
+	VerifySent     string
+	UpdatedAt      int64
+}
+
 type OperationBatch struct {
 	ID         uuid.UUID
 	LibraryID  uuid.UUID

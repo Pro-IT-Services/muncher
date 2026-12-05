@@ -56,6 +56,9 @@ type Deps struct {
 	Playback *playback.Service
 	Manager  *manager.Service
 	Requests *requests.Service
+	// Notify sends notifications and announcements, runs the outgoing
+	// channels and tells people about watchlist titles that arrived.
+	Notify *notify.Service
 	// Jellyfin controls the Jellyfin-compatible API's listener (optional).
 	Jellyfin  JellyfinControl
 	Downloads *downloads.Service
@@ -64,8 +67,6 @@ type Deps struct {
 	Photos *photos.Renderer
 	// Recommend ranks the library for each person (one is made when nil).
 	Recommend *recommend.Engine
-	// Notify tells people about watchlist titles that arrived (optional).
-	Notify *notify.Service
 }
 
 // JellyfinSettings are whether the Jellyfin-compatible API runs, and where.
@@ -277,6 +278,16 @@ func (s *server) routes() []route {
 		{"PUT", "/api/v1/admin/settings/cast", s.admin(s.putCastSettings)},
 		{"GET", "/api/v1/admin/settings/features", s.admin(s.getFeatures)},
 		{"PUT", "/api/v1/admin/settings/features", s.admin(s.putFeatures)},
+		{"GET", "/api/v1/admin/notify/channels", s.admin(s.listChannels)},
+		{"POST", "/api/v1/admin/notify/channels", s.admin(s.saveChannel(true))},
+		{"PUT", "/api/v1/admin/notify/channels/{id}", s.admin(s.saveChannel(false))},
+		{"DELETE", "/api/v1/admin/notify/channels/{id}", s.admin(s.deleteChannel)},
+		{"POST", "/api/v1/admin/notify/channels/{id}/test", s.admin(s.testChannel)},
+		{"POST", "/api/v1/admin/announcements", s.admin(s.announce)},
+		{"GET", "/api/v1/me/notify", s.authed(s.getNotifyPrefs)},
+		{"PUT", "/api/v1/me/notify", s.authed(s.putNotifyPrefs)},
+		{"POST", "/api/v1/me/notify/verify/send", s.authed(s.sendNotifyCode)},
+		{"POST", "/api/v1/me/notify/verify", s.authed(s.confirmNotifyCode)},
 		{"GET", "/api/v1/libraries/{id}/music/{view}", s.authed(s.libraryScoped(s.libraryMusic))},
 		{"GET", "/api/v1/items/{id}/tracks", s.authed(s.itemScoped(s.itemTracks))},
 		{"POST", "/api/v1/items/{id}/listened", s.authed(s.itemScoped(s.listened))},
