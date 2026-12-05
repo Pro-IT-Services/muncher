@@ -29,7 +29,7 @@ export type MusicState = {
   buffering: boolean;
   converted: boolean; // the current track is converted by the server
   error: string;
-  // Per person (kept with the queue).
+  // Per person (kept on the server with their preferences, see syncPrefs).
   gainMode: GainMode;
   fallbackDb: number; // level for songs without ReplayGain tags
   gapless: boolean; // load the next song ahead and switch without a gap
@@ -86,8 +86,8 @@ function persist() {
   window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
     try {
-      const { queue, index, positionMs, shuffle, repeat, volume, gainMode, fallbackDb, gapless } = state;
-      localStorage.setItem(storageKey, JSON.stringify({ queue: queue.slice(0, 1000), index, positionMs, shuffle, repeat, volume, gainMode, fallbackDb, gapless }));
+      const { queue, index, positionMs, shuffle, repeat, volume } = state;
+      localStorage.setItem(storageKey, JSON.stringify({ queue: queue.slice(0, 1000), index, positionMs, shuffle, repeat, volume }));
     } catch {
       // storage full or blocked: the queue just won't survive a reload
     }
@@ -100,16 +100,14 @@ export function initMusic(userId: string) {
   if (key === storageKey) return;
   stopAudio();
   storageKey = key;
+  void syncPrefs(key);
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "null");
     if (saved && Array.isArray(saved.queue)) {
-      state = { ...empty, ...saved, playing: false, buffering: false, error: "", converted: false };
+      // The sound settings come from the server, never from this entry.
+      state = { ...empty, ...saved, gainMode: empty.gainMode, fallbackDb: empty.fallbackDb, gapless: empty.gapless, playing: false, buffering: false, error: "", converted: false };
       state.index = Math.min(state.index, state.queue.length - 1);
       // Anything a stored entry holds is checked: it is only text in local storage.
-      if (!GAIN_MODES.includes(state.gainMode)) state.gainMode = empty.gainMode;
-      if (typeof state.fallbackDb !== "number" || !isFinite(state.fallbackDb)) state.fallbackDb = empty.fallbackDb;
-      state.fallbackDb = Math.max(FALLBACK_RANGE.min, Math.min(FALLBACK_RANGE.max, state.fallbackDb));
-      state.gapless = state.gapless !== false;
       if (typeof state.volume !== "number" || !isFinite(state.volume)) state.volume = empty.volume;
       state.volume = Math.max(0, Math.min(1, state.volume));
       applyVolume();
@@ -121,6 +119,71 @@ export function initMusic(userId: string) {
   }
   state = empty;
   listeners.forEach((l) => l());
+}
+
+// ── sound settings: kept with the person's preferences on the server ─────
+
+type SoundPrefs = { replayGainMode: GainMode; untaggedGainDb: number; gapless: boolean };
+
+const clampDb = (db: number) => Math.max(FALLBACK_RANGE.min, Math.min(FALLBACK_RANGE.max, Math.round(db)));
+
+/**
+ * Loads the settings from the server. Before a person has saved any, values
+ * an older version kept in this browser's queue entry are saved to the
+ * server once and removed from the entry.
+ */
+async function syncPrefs(key: string) {
+  try {
+    const server = await api.get<SoundPrefs & { musicSettingsSaved?: boolean }>("/api/v1/me/prefs");
+    if (key !== storageKey) return;
+    let next: SoundPrefs = { replayGainMode: server.replayGainMode, untaggedGainDb: server.untaggedGainDb, gapless: server.gapless };
+    let old: Record<string, unknown> | null = null;
+    try {
+      const entry = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (entry && typeof entry === "object") old = entry;
+    } catch {
+      // a broken entry: nothing to move
+    }
+    const hasOld = !!old && ("gainMode" in old || "fallbackDb" in old || "gapless" in old);
+    if (!server.musicSettingsSaved && old && hasOld) {
+      // Only text in local storage: checked like anything else.
+      if (GAIN_MODES.includes(old.gainMode as GainMode)) next.replayGainMode = old.gainMode as GainMode;
+      if (typeof old.fallbackDb === "number" && isFinite(old.fallbackDb)) next.untaggedGainDb = clampDb(old.fallbackDb);
+      if (typeof old.gapless === "boolean") next.gapless = old.gapless;
+      await savePrefs(next);
+    }
+    if (hasOld && old) {
+      delete old.gainMode;
+      delete old.fallbackDb;
+      delete old.gapless;
+      localStorage.setItem(key, JSON.stringify(old));
+    }
+    if (key !== storageKey) return;
+    const wasGapless = state.gapless;
+    state = { ...state, gainMode: next.replayGainMode, fallbackDb: next.untaggedGainDb, gapless: next.gapless };
+    listeners.forEach((l) => l());
+    refreshGain();
+    if (state.gapless && !wasGapless) maybeLoadAhead();
+    else if (!state.gapless) discardAhead();
+  } catch {
+    // offline or signed out: the defaults hold until the next load
+  }
+}
+
+/** Saves settings on top of the stored preferences (the rest is kept). */
+async function savePrefs(p: SoundPrefs) {
+  const all = await api.get<Record<string, unknown>>("/api/v1/me/prefs");
+  await api.put("/api/v1/me/prefs", { ...all, ...p });
+}
+
+let saveTimer: number | undefined;
+function saveSoon() {
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    savePrefs({ replayGainMode: state.gainMode, untaggedGainDb: state.fallbackDb, gapless: state.gapless }).catch(() => {
+      // not saved: the setting holds until the page is reloaded
+    });
+  }, 400);
 }
 
 /** Forgets the queue (signing out). */
@@ -714,6 +777,7 @@ export function setVolume(v: number) {
 export function setGainMode(mode: GainMode) {
   if (!GAIN_MODES.includes(mode)) return;
   set({ gainMode: mode });
+  saveSoon();
   refreshGain();
 }
 
@@ -721,11 +785,13 @@ export function setGainMode(mode: GainMode) {
 export function setFallbackDb(db: number) {
   if (!isFinite(db)) return;
   set({ fallbackDb: Math.max(FALLBACK_RANGE.min, Math.min(FALLBACK_RANGE.max, Math.round(db))) });
+  saveSoon();
   refreshGain();
 }
 
 export function setGapless(on: boolean) {
   set({ gapless: on });
+  saveSoon();
   if (on) maybeLoadAhead();
   else discardAhead();
 }

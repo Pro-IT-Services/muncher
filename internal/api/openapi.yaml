@@ -5121,6 +5121,10 @@ components:
           type: string
           enum: ["", original, 1080p, 720p, 720p-low, 480p]
           description: Like defaultQualityHome, for connections from outside (limit maxQualityAway).
+        replayGainMode: { type: string, enum: [off, track, album, auto], default: auto, description: "Music player loudness levelling: none, each song's own ReplayGain, its album's, or the album's when an album plays in order. Left out of a PUT: kept as it is." }
+        untaggedGainDb: { type: integer, minimum: -20, maximum: 0, default: -6, description: "Music player level in dB for songs without ReplayGain tags. Left out of a PUT: kept." }
+        gapless: { type: boolean, default: true, description: "Music player loads the next song ahead and switches without a gap. Left out of a PUT: kept." }
+        musicSettingsSaved: { type: boolean, readOnly: true, description: "Any of replayGainMode, untaggedGainDb and gapless was saved before (the web app moves old browser-local values up once when false)" }
         maxQualityHome: { type: string, readOnly: true, description: "The ceiling an admin set for you at home; empty for none (set under /admin/users)" }
         maxQualityAway: { type: string, readOnly: true, description: "The ceiling an admin set for you away from home; empty for none" }
         homeNetwork: { type: boolean, readOnly: true, description: "This connection counts as the home network (private or loopback address as seen through the trusted proxies)" }
