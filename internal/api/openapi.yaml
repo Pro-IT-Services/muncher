@@ -2887,6 +2887,7 @@ paths:
               properties:
                 name: { type: string }
                 itemIds: { type: array, items: { type: string } }
+                smart: { $ref: "#/components/schemas/SmartRules", description: "Make a smart playlist from these rules instead (not together with itemIds)" }
       responses:
         "201":
           description: The playlist with its tracks
@@ -2894,6 +2895,23 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Playlist" }
         "422": { $ref: "#/components/responses/Error" }
+
+  /api/v1/playlists/preview:
+    post:
+      summary: What smart playlist rules would pick right now, for the editor (nothing is saved)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SmartRules" }
+      responses:
+        "200":
+          description: How many songs and how long they run, with the first ten songs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Playlist" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" } # 30 previews in a burst, then one a second
 
   /api/v1/playlists/{id}:
     get:
@@ -2908,7 +2926,7 @@ paths:
               schema: { $ref: "#/components/schemas/Playlist" }
         "404": { $ref: "#/components/responses/Error" }
     patch:
-      summary: Rename a playlist
+      summary: Rename a playlist, or change a smart playlist's rules (send a name, rules or both)
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -2918,6 +2936,7 @@ paths:
               type: object
               properties:
                 name: { type: string }
+                smart: { $ref: "#/components/schemas/SmartRules" }
       responses:
         "200":
           description: The playlist
@@ -2925,6 +2944,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Playlist" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
     delete:
       summary: Delete a playlist
       parameters:
@@ -2952,6 +2973,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Playlist" }
         "422": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" } # a smart playlist is made of rules
 
   /api/v1/playlists/{id}/entries/{entry}:
     delete:
@@ -2962,6 +2984,7 @@ paths:
       responses:
         "204": { description: Removed }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" } # a smart playlist is made of rules
 
   /api/v1/playlists/{id}/order:
     put:
@@ -2982,6 +3005,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Playlist" }
         "422": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" } # a smart playlist is made of rules
 
   /api/v1/libraries/{id}/books/{view}:
     get:
@@ -3386,6 +3410,42 @@ components:
         updatedAt: { type: string, format: date-time }
         posterIds: { type: array, items: { type: string } }
         tracks: { type: array, items: { $ref: "#/components/schemas/Track" } }
+        invalidRules: { type: boolean, description: "Set when the stored rules no longer pass the checks (after a downgrade, say): no songs until a PATCH fixes the rules" }
+        smart: { $ref: "#/components/schemas/SmartRules", description: "Set for a smart playlist: its songs come from these rules, evaluated on read for the owner; its tracks have no entryId and it takes no entries" }
+
+    SmartRules:
+      type: object
+      description: >-
+        Rules that pick songs, checked on every write: at most 20 rules, text values up to 200 characters,
+        at most 5000 songs. Songs are the only kind for now. Unknown fields, operators and sorts are
+        refused with 422 invalid_rules; values are never part of SQL. Text matching ignores case; genres
+        match by their folded name. "artist" matches a song's artists or its album artist.
+      properties:
+        kind: { type: string, enum: [song], default: song }
+        match: { type: string, enum: [all, any], default: all }
+        rules: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/SmartRule" } }
+        sort: { type: string, enum: [random, added, played, title, artist, year, play_count], default: title }
+        desc: { type: boolean }
+        limit:
+          type: object
+          description: Stop after this many songs or this many minutes of music (one of the two)
+          properties:
+            count: { type: integer, minimum: 1, maximum: 5000 }
+            minutes: { type: integer, minimum: 1, maximum: 60000 }
+
+    SmartRule:
+      type: object
+      required: [field, op, value]
+      description: >-
+        genre, artist, album_artist, album (text): is, is_not, contains, not_contains. year (1 to 3000),
+        play_count, length (seconds): eq, ne, lt, lte, gt, gte, between (value2 is the upper end).
+        added, played (days, 1 to 36500): within, not_within; "not played within" includes never
+        played. favorite (true or false): is. play_count, played and favorite are the owner's own.
+      properties:
+        field: { type: string, enum: [genre, artist, album_artist, album, year, added, played, play_count, favorite, length] }
+        op: { type: string }
+        value: { description: "Text, a whole number or a boolean, by field" }
+        value2: { type: integer }
 
     PhotoCard:
       type: object

@@ -402,7 +402,7 @@ func (s *jfServer) jfInstantMix(w http.ResponseWriter, r *http.Request) {
 	}
 	id := fromJFID(raw)
 	if pl, err := s.Store.Playlists().Get(c.ctx, id); err == nil && pl.UserID == c.user.ID {
-		entries, _ := s.Store.Playlists().Entries(c.ctx, pl.ID)
+		entries, _ := s.entriesOf(c.ctx, pl)
 		for _, e := range entries {
 			if it := c.item(s, e.ItemID); it != nil && it.ShowID != "" {
 				q := tracks
@@ -483,7 +483,7 @@ func (s *jfServer) playlistsViewDto() *jfItemDto {
 
 // playlistCover is the image shown for a playlist: its first album cover.
 func (s *jfServer) playlistCover(c *jfCtx, p *domain.Playlist) string {
-	entries, err := s.Store.Playlists().Entries(c.ctx, p.ID)
+	entries, err := s.entriesOf(c.ctx, p)
 	if err != nil {
 		return ""
 	}
@@ -501,6 +501,7 @@ func (s *jfServer) playlistCover(c *jfCtx, p *domain.Playlist) string {
 }
 
 func (s *jfServer) playlistDto(c *jfCtx, p *domain.Playlist) *jfItemDto {
+	_ = s.runSmart(c.ctx, p) // a smart playlist counts what its rules pick now
 	d := &jfItemDto{Name: p.Name, ServerID: s.serverID, ID: jfID(p.ID), Etag: jfID(p.ID)[:16], DateCreated: jfTime(p.CreatedAt),
 		CanDelete: true, SortName: strings.ToLower(p.Name), ProviderIds: map[string]string{}, IsFolder: true, Type: "Playlist",
 		ParentID: playlistsViewID, LocationType: "FileSystem", MediaType: "Audio", ImageTags: map[string]string{},
@@ -519,7 +520,7 @@ func (s *jfServer) playlistDto(c *jfCtx, p *domain.Playlist) *jfItemDto {
 
 // playlistEntries answers a playlist's songs, each with its entry id.
 func (s *jfServer) playlistEntries(c *jfCtx, p *domain.Playlist, offset, limit int) jfItemsResult {
-	entries, err := s.Store.Playlists().Entries(c.ctx, p.ID)
+	entries, err := s.entriesOf(c.ctx, p)
 	out := jfItemsResult{Items: []*jfItemDto{}, StartIndex: offset}
 	if err != nil {
 		return out
@@ -610,6 +611,16 @@ func (s *jfServer) jfPlaylistQuery(w http.ResponseWriter, r *http.Request, c *jf
 	return true
 }
 
+// jfSmartRefused answers an app that tries to change the songs of a smart
+// playlist: they come from rules, which only the web app edits.
+func jfSmartRefused(w http.ResponseWriter, p *domain.Playlist) bool {
+	if p.Rules == nil {
+		return false
+	}
+	jfError(w, http.StatusForbidden, "A smart playlist cannot be changed from here; edit its rules in the web app")
+	return true
+}
+
 // jfIDList reads ids given as a comma list in the query or a JSON array.
 func jfIDList(r *http.Request, name string, body []string) []string {
 	ids := jfList(r, name)
@@ -667,6 +678,9 @@ func (s *jfServer) jfCreatePlaylist(w http.ResponseWriter, r *http.Request) {
 		jfError(w, http.StatusBadRequest, "A playlist needs a name")
 		return
 	}
+	if !s.roomForJFPlaylist(w, r) {
+		return
+	}
 	p := &domain.Playlist{UserID: s.user(r).ID, Name: name}
 	if err := s.Store.Playlists().Insert(r.Context(), p); err != nil {
 		jfError(w, http.StatusInternalServerError, "Error")
@@ -686,7 +700,7 @@ func (s *jfServer) jfPlaylistInfo(w http.ResponseWriter, r *http.Request) {
 		jfError(w, http.StatusNotFound, "Playlist not found")
 		return
 	}
-	entries, _ := s.Store.Playlists().Entries(r.Context(), p.ID)
+	entries, _ := s.entriesOf(r.Context(), p)
 	ids := []string{}
 	for _, e := range entries {
 		ids = append(ids, jfID(e.ItemID))
@@ -737,6 +751,9 @@ func (s *jfServer) jfAddToPlaylist(w http.ResponseWriter, r *http.Request) {
 		jfError(w, http.StatusNotFound, "Playlist not found")
 		return
 	}
+	if jfSmartRefused(w, p) {
+		return
+	}
 	if err := s.addSongs(r, p, jfIDList(r, "Ids", nil)); err != nil {
 		jfError(w, http.StatusBadRequest, err.Error())
 		return
@@ -748,6 +765,9 @@ func (s *jfServer) jfRemoveFromPlaylist(w http.ResponseWriter, r *http.Request) 
 	p := s.ownPlaylist(r, r.PathValue("id"))
 	if p == nil {
 		jfError(w, http.StatusNotFound, "Playlist not found")
+		return
+	}
+	if jfSmartRefused(w, p) {
 		return
 	}
 	for _, id := range jfIDList(r, "EntryIds", nil) {
@@ -764,6 +784,9 @@ func (s *jfServer) jfMovePlaylistItem(w http.ResponseWriter, r *http.Request) {
 	p := s.ownPlaylist(r, r.PathValue("id"))
 	if p == nil {
 		jfError(w, http.StatusNotFound, "Playlist not found")
+		return
+	}
+	if jfSmartRefused(w, p) {
 		return
 	}
 	to, err := strconv.Atoi(r.PathValue("index"))

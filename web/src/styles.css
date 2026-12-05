@@ -408,6 +408,14 @@ button.danger { color: var(--error); border-color: rgb(255 122 107 / 0.4); }
 .modal h2 { font-size: 1.3rem; margin-bottom: 1.2rem; }
 .modal.ask { max-width: 480px; width: 100%; }
 .modal.ask p { margin: 0; line-height: 1.5; }
+.smart-editor { max-width: 720px; width: 100%; }
+.smart-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+.smart-rule select, .smart-rule input { width: auto; min-width: 0; }
+.smart-rule input:not([type="number"]) { flex: 1 1 10rem; }
+.smart-rule input[type="number"] { width: 6.5rem; }
+.smart-match, .smart-limit { margin: 0.4rem 0 0.8rem; align-items: center; }
+.smart-preview { margin: 0.6rem 0 1rem; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.smart-preview ol { margin: 0.3rem 0 0; padding-left: 1.4rem; }
 .list.compact li { padding: 0.35rem 0; }
 .picker { border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem; background: var(--bg); }
 .picker-head { display: flex; gap: 0.5rem; }

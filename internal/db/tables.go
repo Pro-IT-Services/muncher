@@ -226,6 +226,7 @@ var BackupTables = []Table{
 	// Music.
 	{Name: "playlists", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"user_id", ColID}, {"name", ColText}, {"created_at", ColInt}, {"updated_at", ColInt},
+		{"rules", ColText},
 	}},
 	{Name: "playlist_entries", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"playlist_id", ColID}, {"item_id", ColID}, {"position", ColInt}, {"added_at", ColInt},
