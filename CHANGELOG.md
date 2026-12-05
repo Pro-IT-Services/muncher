@@ -39,7 +39,7 @@ release notes and stops if the tag has no section here, so add one before taggin
   withdrawn; the code sits after `#`, so it stays out of server logs. Old finished links are
   removed after 90 days.
 - An invite, or an admin, can require two-factor sign-in before an account can be used.
-  Per-person download rights.
+  Per-person download rights. Both are set in the admin user editor under *Rights*.
 - Sign in with an OpenID Connect provider (Authelia, Authentik, Keycloak and others): PKCE,
   group-to-role and library mapping, linking from *Your account*. New *public address*
   setting under *Admin → Sign-in*.
@@ -61,11 +61,13 @@ release notes and stops if the tag has no section here, so add one before taggin
 ### Music
 
 - ReplayGain (track, album or automatic, with clipping protection and a level for untagged
-  songs) and gapless playback in the web player.
+  songs) and gapless playback in the web player. The settings are kept with your account, so
+  every browser plays the same way.
 - Lyrics from `.lrc` and `.txt` files and tags, with the current line highlighted and click
   to seek; Jellyfin apps get lyrics and loudness too.
+- Thumbs up and down on songs. They do not change film and show recommendations.
 - Smart playlists: rules over genre, artist, album, year, added, played, play count,
-  favourite and length, with sort and limit, always up to date. Made in the web app, shown
+  favourite, thumbs and length, with sort and limit, always up to date. Made in the web app, shown
   read-only in Jellyfin apps.
 
 ### Books
