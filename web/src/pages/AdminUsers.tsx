@@ -27,6 +27,8 @@ type AdminUser = {
   devices: number;
   twoFactor?: boolean; // two-factor sign-in is on
 };
+/** canDownload: null follows the server's rule for the person's role. */
+type UserRights = { canDownload: boolean | null; requireTwoFactor: boolean };
 type AgeLimit = { age: number; label: string };
 
 const ROLE: Record<string, string> = { owner: N_("Owner"), admin: N_("Admin"), user: N_("Adult"), child: N_("Child") };
@@ -130,6 +132,11 @@ function UserDialog(props: {
   const [busy, setBusy] = useState(false);
   const isOwner = props.me.role === "owner";
   const self = u?.id === props.me.id;
+  // Rights follow the API's rules: not the owner (unless you are), not other admins (unless you are the owner).
+  const canEditRights = !!u && (self || (u.role !== "owner" && (u.role !== "admin" || isOwner)));
+  const [rights, setRights] = useState<UserRights | null>(null);
+  const [rightsDirty, setRightsDirty] = useState(false);
+  const [serverCan, setServerCan] = useState<boolean | null>(null);
   const admin = role === "owner" || role === "admin";
   const lockedRole = u?.role === "owner" || self || (u?.role === "admin" && !isOwner);
 
@@ -145,6 +152,20 @@ function UserDialog(props: {
         .catch(() => undefined);
     }
   }, [u]);
+
+  useEffect(() => {
+    if (!u || !canEditRights) return;
+    api
+      .get<UserRights>(`/api/v1/admin/users/${encodeURIComponent(u.id)}/rights`)
+      .then(setRights)
+      .catch((e) => setError(message(e)));
+    if (u.role !== "owner" && u.role !== "admin") {
+      api
+        .get<{ settings: { enabled: boolean; usersCan: boolean; childrenCan: boolean } }>("/api/v1/admin/settings/downloads")
+        .then((r) => setServerCan(r.settings.enabled && (u.role === "child" ? r.settings.childrenCan : r.settings.usersCan)))
+        .catch(() => undefined);
+    }
+  }, [u, canEditRights]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -166,6 +187,7 @@ function UserDialog(props: {
       if (u) {
         await api.patch(`/api/v1/admin/users/${u.id}`, body);
         if (rules && !admin) await api.put(`/api/v1/admin/users/${u.id}/request-rules`, rules);
+        if (rights && rightsDirty) await api.put(`/api/v1/admin/users/${encodeURIComponent(u.id)}/rights`, rights);
       } else await api.post("/api/v1/admin/users", { ...body, username, password });
       props.onSaved();
     } catch (err) {
@@ -338,6 +360,43 @@ function UserDialog(props: {
                 </li>
               ))}
             </ul>
+          </>
+        )}
+
+        {rights && (
+          <>
+            <h3 className="subhead">{t("Rights")}</h3>
+            {!admin && (
+              <Field label={t("Downloads")}>
+                <select
+                  value={rights.canDownload === null ? "" : rights.canDownload ? "yes" : "no"}
+                  onChange={(e) => {
+                    setRights({ ...rights, canDownload: e.target.value === "" ? null : e.target.value === "yes" });
+                    setRightsDirty(true);
+                  }}
+                >
+                  <option value="">
+                    {serverCan === null ? t("Server default") : serverCan ? t("Server default: allowed") : t("Server default: not allowed")}
+                  </option>
+                  <option value="yes">{t("Allowed")}</option>
+                  <option value="no">{t("Not allowed")}</option>
+                </select>
+              </Field>
+            )}
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={rights.requireTwoFactor}
+                onChange={(e) => {
+                  setRights({ ...rights, requireTwoFactor: e.target.checked });
+                  setRightsDirty(true);
+                }}
+              />{" "}
+              {t("Require two-factor sign-in")}
+            </label>
+            <p className="muted small">
+              {t("Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.")}
+            </p>
           </>
         )}
 

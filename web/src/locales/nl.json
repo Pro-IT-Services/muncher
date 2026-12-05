@@ -1653,5 +1653,13 @@
   "Your requests": "Je aanvragen",
   "Your requests are approved at once.": "Je aanvragen worden direct goedgekeurd.",
   "Your session ended before the link was made. Sign in and try again.": "Je sessie is beëindigd voordat de koppeling was gemaakt. Log in en probeer het opnieuw.",
-  "Your watchlist": "Je kijklijst"
+  "Your watchlist": "Je kijklijst",
+  "Rights": "Rechten",
+  "Server default": "Serverstandaard",
+  "Server default: allowed": "Serverstandaard: toegestaan",
+  "Server default: not allowed": "Serverstandaard: niet toegestaan",
+  "Allowed": "Toegestaan",
+  "Not allowed": "Niet toegestaan",
+  "Require two-factor sign-in": "Inloggen in twee stappen verplichten",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Zolang het niet aanstaat, kan deze persoon alleen inloggen in twee stappen instellen. Het gaat meteen in: open sessies worden bij hun volgende verzoek afgesloten."
 }

@@ -1627,5 +1627,13 @@
   "Administrators need two-factor sign-in": "管理者には2段階認証が必要",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "管理者は管理ページを使う前に2段階認証をオンにする必要があります。これを変更できるのはオーナーだけです。",
   "Your session ended before the link was made. Sign in and try again.": "連携が完了する前にセッションが終了しました。ログインして、もう一度お試しください。",
-  "Your watchlist": "あなたのウォッチリスト"
+  "Your watchlist": "あなたのウォッチリスト",
+  "Rights": "権限",
+  "Server default": "サーバーのデフォルト",
+  "Server default: allowed": "サーバーのデフォルト：許可",
+  "Server default: not allowed": "サーバーのデフォルト：許可しない",
+  "Allowed": "許可",
+  "Not allowed": "許可しない",
+  "Require two-factor sign-in": "2段階認証を必須にする",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "オンになるまで、本人は2段階認証の設定しかできません。すぐに有効になり、開いているセッションは次のリクエスト時に切断されます。"
 }

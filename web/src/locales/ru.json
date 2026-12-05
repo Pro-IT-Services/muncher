@@ -1705,5 +1705,13 @@
   "Administrators need two-factor sign-in": "Администраторам нужен двухфакторный вход",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "Администраторы должны включить двухфакторный вход, прежде чем смогут пользоваться страницами управления. Изменить это может только владелец.",
   "Your session ended before the link was made. Sign in and try again.": "Ваш сеанс завершился до того, как привязка была выполнена. Войдите и повторите попытку.",
-  "Your watchlist": "Ваш список к просмотру"
+  "Your watchlist": "Ваш список к просмотру",
+  "Rights": "Права",
+  "Server default": "По умолчанию для сервера",
+  "Server default: allowed": "По умолчанию для сервера: разрешено",
+  "Server default: not allowed": "По умолчанию для сервера: запрещено",
+  "Allowed": "Разрешено",
+  "Not allowed": "Запрещено",
+  "Require two-factor sign-in": "Требовать двухфакторный вход",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Пока он не включён, человек может только настроить двухфакторный вход. Действует сразу: открытые сеансы прерываются при следующем запросе."
 }

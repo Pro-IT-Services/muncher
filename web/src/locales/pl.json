@@ -1705,5 +1705,13 @@
   "Your requests": "Twoje prośby",
   "Your requests are approved at once.": "Twoje prośby są zatwierdzane od razu.",
   "Your session ended before the link was made. Sign in and try again.": "Sesja zakończyła się, zanim powstało połączenie. Zaloguj się i spróbuj ponownie.",
-  "Your watchlist": "Twoja lista do obejrzenia"
+  "Your watchlist": "Twoja lista do obejrzenia",
+  "Rights": "Uprawnienia",
+  "Server default": "Domyślne ustawienie serwera",
+  "Server default: allowed": "Domyślne ustawienie serwera: dozwolone",
+  "Server default: not allowed": "Domyślne ustawienie serwera: niedozwolone",
+  "Allowed": "Dozwolone",
+  "Not allowed": "Niedozwolone",
+  "Require two-factor sign-in": "Wymagaj logowania dwuetapowego",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Dopóki nie zostanie włączone, osoba może tylko skonfigurować logowanie dwuetapowe. Działa natychmiast: otwarte sesje są przerywane przy następnym żądaniu."
 }

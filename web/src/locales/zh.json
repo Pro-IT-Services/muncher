@@ -1627,5 +1627,13 @@
   "Administrators need two-factor sign-in": "管理员需要两步验证登录",
   "Admins must turn on two-factor sign-in before they can use the admin pages. Only the owner can change this.": "管理员必须先开启两步验证登录，才能使用管理页面。只有所有者可以更改此设置。",
   "Your session ended before the link was made. Sign in and try again.": "在完成关联之前，你的会话已结束。请登录后重试。",
-  "Your watchlist": "你的待看清单"
+  "Your watchlist": "你的待看清单",
+  "Rights": "权限",
+  "Server default": "服务器默认",
+  "Server default: allowed": "服务器默认：允许",
+  "Server default: not allowed": "服务器默认：不允许",
+  "Allowed": "允许",
+  "Not allowed": "不允许",
+  "Require two-factor sign-in": "要求两步验证登录",
+  "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "在开启之前，对方只能设置两步验证登录。立即生效：已打开的会话会在下一次请求时被切断。"
 }
