@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
@@ -275,6 +276,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var revoked int64
 	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
 		// The caller must still hold the role this request was authorized with.
 		caller, err := tx.Users().Get(r.Context(), me.ID)
@@ -293,6 +295,10 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			if err := tx.Users().SetPasswordHash(r.Context(), u.ID, hash); err != nil {
 				return err
 			}
+			// App passwords handed out under the old password go with it.
+			if revoked, err = tx.AppPasswords().DeleteByUser(r.Context(), u.ID); err != nil {
+				return err
+			}
 		}
 		// Disabling or a new password signs the account out everywhere.
 		if (u.Disabled && !wasDisabled) || hash != "" {
@@ -309,6 +315,10 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Activity.Add(r.Context(), me.ID, "info", "user.updated", me.Username+" changed the account "+u.Username, map[string]any{"user": u.ID})
+	if revoked > 0 {
+		s.Activity.Add(r.Context(), me.ID, "info", "auth.app_password_revoked",
+			fmt.Sprintf("%s's app passwords (%d) revoked: %s reset the password", u.Username, revoked, me.Username), map[string]any{"user": u.ID})
+	}
 	j, err := s.adminUser(r, u)
 	if err != nil {
 		s.internalError(w, "user details", err)
@@ -542,9 +552,13 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "hash password", err)
 		return
 	}
-	// Every other device is signed out; this one stays.
+	// Every other device is signed out; this one stays. App passwords go.
+	var revoked int64
 	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
 		if err := tx.Users().SetPasswordHash(r.Context(), p.User.ID, hash); err != nil {
+			return err
+		}
+		if revoked, err = tx.AppPasswords().DeleteByUser(r.Context(), p.User.ID); err != nil {
 			return err
 		}
 		toks, err := tx.Tokens().ListByUser(r.Context(), p.User.ID)
@@ -565,6 +579,10 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Activity.Add(r.Context(), p.User.ID, "info", "auth.password_changed", p.User.Username+" changed their password", nil)
+	if revoked > 0 {
+		s.Activity.Add(r.Context(), p.User.ID, "info", "auth.app_password_revoked",
+			fmt.Sprintf("%s's app passwords (%d) revoked with the password change", p.User.Username, revoked), nil)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

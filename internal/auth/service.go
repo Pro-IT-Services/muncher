@@ -74,8 +74,11 @@ type Principal struct {
 type Service struct {
 	store   db.Store
 	limiter *Limiter
-	log     *slog.Logger
-	now     func() time.Time
+	// appLimiter and appAccounts limit app-password sign-in (OPDS, KOReader
+	// sync), apart from normal sign-in.
+	appLimiter, appAccounts *Limiter
+	log                     *slog.Logger
+	now                     func() time.Time
 
 	// Secrets encrypts two-factor secrets (nil: two-factor sign-in cannot be
 	// set up).
@@ -96,7 +99,9 @@ func (s *Service) announce(a *domain.Activity) {
 
 // NewService returns an auth service backed by store.
 func NewService(store db.Store, log *slog.Logger) *Service {
-	return &Service{store: store, limiter: NewLimiter(), log: log, now: db.Now}
+	s := &Service{store: store, limiter: NewLimiter(), log: log, now: db.Now}
+	s.appLimiter, s.appAccounts = newAppLimiters()
+	return s
 }
 
 // SecretBox encrypts and decrypts small secrets with the server's key.

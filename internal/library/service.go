@@ -55,6 +55,7 @@ type ScanPayload struct {
 
 // Register adds the scan job kinds and the periodic scan to the runner.
 func (s *Service) Register(r *jobs.Runner, sch *jobs.Scheduler) {
+	s.registerBookDigests(r)
 	r.Register(KindScan, jobs.KindConfig{
 		Concurrency: 1, // one scan at a time keeps the database writer free for everything else
 		Timeout:     6 * time.Hour,

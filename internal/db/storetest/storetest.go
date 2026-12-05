@@ -60,6 +60,8 @@ func Run(t *testing.T, open Opener) {
 		{"Photos", testPhotos},
 		{"Languages", testLanguages},
 		{"Recommend", testRecommend},
+		{"AppPasswords", testAppPasswords},
+		{"BookSync", testBookSync},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

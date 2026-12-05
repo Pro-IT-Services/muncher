@@ -94,7 +94,12 @@ func (t *Trust) Trusted(a netip.Addr) bool {
 type ctxKey struct{}
 
 type info struct {
-	https bool
+	https   bool
+	trusted bool // the connection came from a trusted proxy
+	// known: the proxy named the visitor (X-Forwarded-For or X-Real-IP), and
+	// the two did not contradict each other. Only then is the address believed
+	// for deciding who is on the home network.
+	known bool
 }
 
 // HTTPS reports whether the visitor reached the server over HTTPS: directly,
@@ -128,8 +133,13 @@ func (t *Trust) Wrap(h http.Handler) http.Handler {
 			return
 		}
 		r2 := r.Clone(r.Context())
-		if client, ok := t.client(r.Header, peer); ok && client != peer {
+		client, named := t.client(r.Header, peer)
+		if named && client != peer {
 			r2.RemoteAddr = net.JoinHostPort(client.String(), "0")
+		}
+		known := named
+		if real, ok := addrOf(strings.TrimSpace(r.Header.Get("X-Real-Ip"))); ok && len(r.Header.Values("X-Forwarded-For")) > 0 && real != client {
+			known = false // the two headers name different visitors
 		}
 		if host := first(r.Header.Get("X-Forwarded-Host")); host != "" && validHost(host) {
 			r2.Host = host
@@ -141,9 +151,7 @@ func (t *Trust) Wrap(h http.Handler) http.Handler {
 		case "":
 			https = strings.EqualFold(r.Header.Get("X-Forwarded-Ssl"), "on")
 		}
-		if https {
-			r2 = r2.WithContext(context.WithValue(r2.Context(), ctxKey{}, info{https: true}))
-		}
+		r2 = r2.WithContext(context.WithValue(r2.Context(), ctxKey{}, info{https: https, trusted: true, known: known}))
 		h.ServeHTTP(w, r2)
 	})
 }
@@ -218,4 +226,33 @@ func validHost(h string) bool {
 		}
 	}
 	return true
+}
+
+// Local reports whether the visitor is on the home network: their address,
+// as Wrap has settled it, is a loopback or private one. A request that
+// carries forwarding headers from a peer that is not a trusted proxy is not
+// local, however private the peer looks: it is either a proxy the admin has
+// not named (so the visitor's address is unknown) or someone claiming
+// an address. Either way nothing is granted on its word.
+func Local(r *http.Request) bool {
+	a, ok := addrOf(r.RemoteAddr)
+	if !ok || !(a.IsLoopback() || a.IsPrivate()) {
+		return false
+	}
+	if i, _ := r.Context().Value(ctxKey{}).(info); i.trusted {
+		return i.known
+	}
+	for _, h := range []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto"} {
+		if r.Header.Get(h) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Trusted reports whether a request came through a trusted proxy, whether
+// or not the proxy named the visitor.
+func Trusted(r *http.Request) bool {
+	i, _ := r.Context().Value(ctxKey{}).(info)
+	return i.trusted
 }

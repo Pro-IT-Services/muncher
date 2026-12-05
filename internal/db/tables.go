@@ -148,6 +148,17 @@ var BackupTables = []Table{
 		{"user_id", ColID}, {"secret", ColText}, {"pending", ColText}, {"enabled", ColBool},
 		{"last_step", ColInt}, {"recovery", ColText}, {"updated_at", ColInt},
 	}},
+	{Name: "app_passwords", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"user_id", ColID}, {"name", ColText}, {"scope", ColText}, {"password_hash", ColText},
+		{"kosync_hash", ColText}, {"created_at", ColInt}, {"last_used_at", ColInt}, {"last_ip", ColText},
+	}},
+	{Name: "book_digests", OrderBy: "file_id", Columns: []Column{
+		{"file_id", ColID}, {"digest", ColText}, {"size", ColInt}, {"mtime", ColInt},
+	}},
+	{Name: "kosync_progress", OrderBy: "user_id, document", Columns: []Column{
+		{"user_id", ColID}, {"document", ColText}, {"progress", ColText}, {"percentage", ColFloat},
+		{"device", ColText}, {"device_id", ColText}, {"locator", ColText}, {"updated_at", ColInt},
+	}},
 	{Name: "notifications", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"user_id", ColID}, {"kind", ColText}, {"title", ColText}, {"body", ColText},
 		{"link", ColText}, {"created_at", ColInt}, {"read_at", ColInt},

@@ -29,6 +29,7 @@ import { PeoplePanel, StatsPanel } from "./AdminUsers";
 import { SubtitlesPanel } from "./Subtitles";
 import { RequestsPanel } from "./AdminRequests";
 import { CastPanel, JellyfinPanel } from "./AdminJellyfin";
+import { BookAppsPanel } from "./AppPasswords";
 import { DownloadSettingsPanel } from "./Downloads";
 import { Link, navigate } from "../router";
 
@@ -113,6 +114,7 @@ export function AdminPage({ me, libraries, section }: { me: User; libraries: Lib
         <>
           <JellyfinPanel />
           <CastPanel />
+          <BookAppsPanel />
         </>
       );
       break;
