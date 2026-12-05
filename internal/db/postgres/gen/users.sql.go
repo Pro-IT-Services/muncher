@@ -108,7 +108,7 @@ func (q *Queries) DeleteUserTOTP(ctx context.Context, userID uuid.UUID) error {
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language FROM users WHERE id = $1
+SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language, max_quality_home, max_quality_away FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -130,12 +130,14 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.MaxAge,
 		&i.BlockUnrated,
 		&i.Language,
+		&i.MaxQualityHome,
+		&i.MaxQualityAway,
 	)
 	return i, err
 }
 
 const getUserByUsernameNorm = `-- name: GetUserByUsernameNorm :one
-SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language FROM users WHERE username_norm = $1
+SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language, max_quality_home, max_quality_away FROM users WHERE username_norm = $1
 `
 
 func (q *Queries) GetUserByUsernameNorm(ctx context.Context, usernameNorm string) (User, error) {
@@ -157,6 +159,8 @@ func (q *Queries) GetUserByUsernameNorm(ctx context.Context, usernameNorm string
 		&i.MaxAge,
 		&i.BlockUnrated,
 		&i.Language,
+		&i.MaxQualityHome,
+		&i.MaxQualityAway,
 	)
 	return i, err
 }
@@ -310,7 +314,7 @@ func (q *Queries) ListUserLibraries(ctx context.Context, userID uuid.UUID) ([]uu
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language FROM users ORDER BY username_norm
+SELECT id, username, username_norm, display_name, password_hash, role, is_disabled, max_content_rating, prefs, created_at, last_login_at, all_libraries, max_age, block_unrated, language, max_quality_home, max_quality_away FROM users ORDER BY username_norm
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -338,6 +342,8 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.MaxAge,
 			&i.BlockUnrated,
 			&i.Language,
+			&i.MaxQualityHome,
+			&i.MaxQualityAway,
 		); err != nil {
 			return nil, err
 		}
@@ -410,6 +416,21 @@ func (q *Queries) SetUserLastLoginIfCredential(ctx context.Context, arg SetUserL
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setUserMaxQuality = `-- name: SetUserMaxQuality :exec
+UPDATE users SET max_quality_home = $1, max_quality_away = $2 WHERE id = $3
+`
+
+type SetUserMaxQualityParams struct {
+	MaxQualityHome string
+	MaxQualityAway string
+	ID             uuid.UUID
+}
+
+func (q *Queries) SetUserMaxQuality(ctx context.Context, arg SetUserMaxQualityParams) error {
+	_, err := q.db.Exec(ctx, setUserMaxQuality, arg.MaxQualityHome, arg.MaxQualityAway, arg.ID)
+	return err
 }
 
 const setUserPasswordHash = `-- name: SetUserPasswordHash :execrows

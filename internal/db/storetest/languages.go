@@ -1,6 +1,7 @@
 package storetest
 
 import (
+	"errors"
 	"testing"
 
 	"muncher/internal/db"
@@ -25,6 +26,17 @@ func testLanguages(t *testing.T, s db.Store) {
 	must(t, err)
 	if got.Language != "sk" {
 		t.Fatalf("language: %q", got.Language)
+	}
+	// The quality ceilings an admin sets are kept apart from the other fields:
+	// a general update does not touch them.
+	must(t, s.Users().SetMaxQuality(ctx(), a.ID, "1080p", "480p"))
+	a.DisplayName = "Renamed"
+	must(t, s.Users().Update(ctx(), a))
+	if got, err = s.Users().Get(ctx(), a.ID); err != nil || got.MaxQualityHome != "1080p" || got.MaxQualityAway != "480p" {
+		t.Fatalf("ceilings: %+v %v", got, err)
+	}
+	if err := s.Users().SetMaxQuality(ctx(), "00000000-0000-0000-0000-000000000000", "", ""); err != nil && !errors.Is(err, db.ErrNotFound) {
+		t.Fatalf("ceiling of an unknown user: %v", err)
 	}
 	langs, err = s.Users().Languages(ctx())
 	must(t, err)

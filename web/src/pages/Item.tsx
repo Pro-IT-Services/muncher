@@ -18,6 +18,7 @@ import { PhotoItem } from "./Photos";
 import { RecommendationRow, setNotInterested } from "../recommend";
 import { seasonsInWatchOrder, useWatchOrder, WatchOrder } from "../watchOrder";
 import { TitleCopies } from "./AdminDuplicates";
+import { AudioBadge } from "../audioFormat";
 
 const RATING_NAMES = { imdb: "IMDb", rotten_tomatoes: "Rotten Tomatoes", metacritic: "Metacritic" } as const;
 
@@ -385,7 +386,7 @@ export function ItemPage({ id, isAdmin }: { id: string; isAdmin: boolean }) {
               {audio.length > 0 && (
                 <>
                   <dt>{t("Audio")}</dt>
-                  <dd>{audio.map((s) => <div key={s.id}>{audioLabel(s)}</div>)}</dd>
+                  <dd>{audio.map((s) => <div key={s.id}>{audioLabel(s)}<AudioBadge format={s.audioFormat} /></div>)}</dd>
                 </>
               )}
               {subs.length > 0 && (

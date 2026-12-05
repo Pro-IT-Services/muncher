@@ -956,3 +956,5 @@ pre.recovery-codes {
   background: var(--surface-2);
   user-select: all;
 }
+
+.audio-badge { background: var(--surface-2); color: var(--text); }

@@ -44,7 +44,7 @@ var BackupTables = []Table{
 		{"id", ColID}, {"username", ColText}, {"username_norm", ColText}, {"display_name", ColText},
 		{"password_hash", ColText}, {"role", ColText}, {"is_disabled", ColBool},
 		{"max_content_rating", ColText}, {"prefs", ColJSON}, {"created_at", ColInt}, {"last_login_at", ColInt},
-		{"all_libraries", ColBool}, {"max_age", ColInt}, {"block_unrated", ColBool}, {"language", ColText},
+		{"all_libraries", ColBool}, {"max_age", ColInt}, {"block_unrated", ColBool}, {"language", ColText}, {"max_quality_home", ColText}, {"max_quality_away", ColText},
 	}},
 	{Name: "devices", OrderBy: "id", Columns: []Column{
 		{"id", ColID}, {"user_id", ColID}, {"client_device_id", ColText}, {"name", ColText},

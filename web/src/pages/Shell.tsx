@@ -71,7 +71,7 @@ export function Shell(props: { info: SystemInfo; user: User; onSignedOut: () => 
   if (play)
     return (
       <>
-        <Player itemId={play.id} isAdmin={isAdmin} />
+        <Player key={play.id} itemId={play.id} isAdmin={isAdmin} />
         <AskHost />
       </>
     );

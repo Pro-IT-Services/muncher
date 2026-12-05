@@ -302,3 +302,11 @@ func (x userRepo) Languages(ctx context.Context) ([]string, error) {
 	}
 	return out, mapErr(err)
 }
+
+func (x userRepo) SetMaxQuality(ctx context.Context, id, home, away string) error {
+	uid, ok := pid(id)
+	if !ok {
+		return db.ErrNotFound
+	}
+	return mapErr(x.q.SetUserMaxQuality(ctx, gen.SetUserMaxQualityParams{MaxQualityHome: home, MaxQualityAway: away, ID: uid}))
+}

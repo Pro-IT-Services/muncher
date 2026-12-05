@@ -4,6 +4,7 @@ import { Alert, Backdrop, Field, ask } from "../components";
 import { count, relative, reasonName } from "../format";
 import { N_, t } from "../i18n";
 import { Link } from "../router";
+import { QUALITIES } from "../quality";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -18,6 +19,9 @@ type AdminUser = {
   maxAge: number | null;
   maxContentRating?: string;
   blockUnrated: boolean;
+  /** Ceilings on streaming quality, at home and outside; "" for none. */
+  maxQualityHome?: string;
+  maxQualityAway?: string;
   lastLoginAt?: string;
   devices: number;
   twoFactor?: boolean; // two-factor sign-in is on
@@ -117,6 +121,8 @@ function UserDialog(props: {
   const [libraryIds, setLibraryIds] = useState<string[]>(u?.libraryIds ?? []);
   const [maxAge, setMaxAge] = useState<string>(u?.maxAge != null ? String(u.maxAge) : role === "child" ? "10" : "");
   const [blockUnrated, setBlockUnrated] = useState(u?.blockUnrated ?? role === "child");
+  const [maxQualityHome, setMaxQualityHome] = useState(u?.maxQualityHome ?? "");
+  const [maxQualityAway, setMaxQualityAway] = useState(u?.maxQualityAway ?? "");
   const [devices, setDevices] = useState<{ id: string; name: string; client: string; lastSeenAt: string }[]>([]);
   const [rules, setRules] = useState<RequestRules | null>(null);
   const [error, setError] = useState("");
@@ -149,6 +155,8 @@ function UserDialog(props: {
       libraryIds: allLibraries ? [] : libraryIds,
       maxAge: maxAge === "" ? null : Number(maxAge),
       blockUnrated,
+      maxQualityHome: admin ? "" : maxQualityHome,
+      maxQualityAway: admin ? "" : maxQualityAway,
     };
     if (!lockedRole) body.role = role;
     if (u && !self && u.role !== "owner") body.disabled = disabled;
@@ -279,6 +287,29 @@ function UserDialog(props: {
                 {t("Also hide titles without a rating")}
               </label>
             )}
+            <h3 className="subhead">{t("Streaming quality")}</h3>
+            <div className="grid2">
+              {(
+                [
+                  { label: N_("Highest quality at home"), value: maxQualityHome, set: setMaxQualityHome },
+                  { label: N_("Highest quality away from home"), value: maxQualityAway, set: setMaxQualityAway },
+                ] as const
+              ).map(({ label, value, set }) => (
+                <Field key={label} label={t(label)}>
+                  <select value={value} onChange={(e) => set(e.target.value)}>
+                    <option value="">{t("No limit")}</option>
+                    {QUALITIES.slice(1).map((q) => (
+                      <option key={q.id} value={q.id}>
+                        {t(q.label)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              ))}
+            </div>
+            <p className="muted small">
+              {t("They can choose lower. Home means the local network as the server sees it, through the reverse proxies it trusts.")}
+            </p>
           </>
         )}
 

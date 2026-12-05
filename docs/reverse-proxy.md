@@ -42,6 +42,16 @@ Without this setting, behind a proxy:
 - with HTTPS at the proxy, the web app cannot sign in or change anything ("cross-origin request
   refused"), because Muncher sees plain HTTP while the browser is on `https://`.
 
+Home network and streaming limits: an admin can cap a person's streaming quality at home and away
+from home. "Home" means the visitor's address is private or loopback as Muncher sees it. So every
+reverse proxy must be listed in `trusted_proxies` and must set or append `X-Forwarded-For`
+(nginx: `$proxy_add_x_forwarded_for`). Otherwise the limits go wrong, in the safe direction only
+when the proxy is trusted: a trusted proxy that names no visitor makes everyone it forwards count
+as away; a proxy that is not listed and sends no forwarding headers makes everyone it forwards
+look like the proxy's own address, so as home. A proxy that is not listed but sends the headers
+also counts as away. If the proxy sets both `X-Forwarded-For` and `X-Real-IP` and they name
+different addresses, the visitor counts as away.
+
 With it, Muncher sees each visitor's address, the name they used and that they came over HTTPS,
 and the sign-in cookie is marked Secure.
 

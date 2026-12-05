@@ -101,6 +101,8 @@ func toUser(u gen.User) *domain.User {
 		MaxAge:           intp(u.MaxAge),
 		BlockUnrated:     u.BlockUnrated != 0,
 		Language:         u.Language,
+		MaxQualityHome:   u.MaxQualityHome,
+		MaxQualityAway:   u.MaxQualityAway,
 	}
 }
 

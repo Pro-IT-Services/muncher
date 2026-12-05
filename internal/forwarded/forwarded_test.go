@@ -83,3 +83,53 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+func TestLocal(t *testing.T) {
+	trust, err := Parse([]string{"10.0.0.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := func(trust *Trust, remote string, headers map[string]string) bool {
+		var got bool
+		h := trust.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = Local(r) }))
+		r := httptest.NewRequest("GET", "http://muncher.local:8585/", nil)
+		r.RemoteAddr = remote
+		for k, v := range headers {
+			r.Header.Set(k, v)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		return got
+	}
+	for _, tc := range []struct {
+		name    string
+		trust   *Trust
+		remote  string
+		headers map[string]string
+		want    bool
+	}{
+		{"private address", trust, "192.168.1.20:5000", nil, true},
+		{"loopback", nil, "127.0.0.1:5000", nil, true},
+		{"loopback v6", nil, "[::1]:5000", nil, true},
+		{"unique local v6", nil, "[fd12::5]:5000", nil, true},
+		{"public address", trust, "203.0.113.9:5000", nil, false},
+		{"public address claiming a private one", trust, "203.0.113.9:5000", map[string]string{"X-Forwarded-For": "192.168.1.5"}, false},
+		{"public address claiming loopback", nil, "203.0.113.9:5000", map[string]string{"X-Real-IP": "127.0.0.1"}, false},
+		// Not a trusted proxy: the header is a claim, and so is the private peer.
+		{"private peer, no proxy trusted, relaying", nil, "10.0.0.9:5000", map[string]string{"X-Forwarded-For": "203.0.113.9"}, false},
+		{"private peer, not the trusted proxy, relaying", trust, "10.0.0.9:5000", map[string]string{"X-Forwarded-For": "203.0.113.9"}, false},
+		{"private peer, not the trusted proxy, claiming home", trust, "10.0.0.9:5000", map[string]string{"X-Forwarded-For": "192.168.1.5"}, false},
+		// A trusted proxy tells who the visitor is.
+		{"trusted proxy, visitor outside", trust, "10.0.0.2:5000", map[string]string{"X-Forwarded-For": "203.0.113.9"}, false},
+		{"trusted proxy, visitor outside, claimed home first", trust, "10.0.0.2:5000", map[string]string{"X-Forwarded-For": "192.168.1.5, 203.0.113.9"}, false},
+		{"trusted proxy, visitor at home", trust, "10.0.0.2:5000", map[string]string{"X-Forwarded-For": "192.168.1.5"}, true},
+		{"trusted proxy, visitor at home by X-Real-IP only", trust, "10.0.0.2:5000", map[string]string{"X-Real-IP": "192.168.1.5"}, true},
+		{"trusted proxy naming no visitor", trust, "10.0.0.2:5000", nil, false},
+		{"trusted proxy naming no visitor, other headers only", trust, "10.0.0.2:5000", map[string]string{"X-Forwarded-Proto": "https"}, false},
+		{"trusted proxy sets X-Real-IP, visitor sends home X-Forwarded-For", trust, "10.0.0.2:5000", map[string]string{"X-Real-IP": "203.0.113.9", "X-Forwarded-For": "192.168.1.5"}, false},
+		{"trusted proxy, headers agree", trust, "10.0.0.2:5000", map[string]string{"X-Real-IP": "192.168.1.5", "X-Forwarded-For": "192.168.1.5"}, true},
+	} {
+		if got := local(tc.trust, tc.remote, tc.headers); got != tc.want {
+			t.Errorf("%s: Local = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

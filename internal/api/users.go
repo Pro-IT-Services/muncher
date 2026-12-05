@@ -16,30 +16,35 @@ import (
 	"muncher/internal/auth"
 	"muncher/internal/db"
 	"muncher/internal/domain"
+	"muncher/internal/forwarded"
 	"muncher/internal/lang"
 	"muncher/internal/metadata"
 	"muncher/internal/notify"
 	"muncher/internal/playback"
+	"muncher/internal/playback/decision"
 	"muncher/internal/ratings"
 )
 
 // ── admin: users ─────────────────────────────────────────────────────────
 
 type adminUserJSON struct {
-	ID               string     `json:"id"`
-	Username         string     `json:"username"`
-	DisplayName      string     `json:"displayName"`
-	Role             string     `json:"role"`
-	Disabled         bool       `json:"disabled"`
-	AllLibraries     bool       `json:"allLibraries"`
-	LibraryIDs       []string   `json:"libraryIds"`
-	MaxAge           *int       `json:"maxAge"`
-	MaxContentRating string     `json:"maxContentRating,omitempty"`
-	BlockUnrated     bool       `json:"blockUnrated"`
-	CreatedAt        time.Time  `json:"createdAt"`
-	LastLoginAt      *time.Time `json:"lastLoginAt,omitempty"`
-	Devices          int        `json:"devices"`
-	TwoFactor        bool       `json:"twoFactor"`
+	ID               string   `json:"id"`
+	Username         string   `json:"username"`
+	DisplayName      string   `json:"displayName"`
+	Role             string   `json:"role"`
+	Disabled         bool     `json:"disabled"`
+	AllLibraries     bool     `json:"allLibraries"`
+	LibraryIDs       []string `json:"libraryIds"`
+	MaxAge           *int     `json:"maxAge"`
+	MaxContentRating string   `json:"maxContentRating,omitempty"`
+	BlockUnrated     bool     `json:"blockUnrated"`
+	// Ceilings on streaming quality at home and outside; "" for none.
+	MaxQualityHome string     `json:"maxQualityHome"`
+	MaxQualityAway string     `json:"maxQualityAway"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	LastLoginAt    *time.Time `json:"lastLoginAt,omitempty"`
+	Devices        int        `json:"devices"`
+	TwoFactor      bool       `json:"twoFactor"`
 }
 
 func (s *server) adminUser(r *http.Request, u *domain.User) (adminUserJSON, error) {
@@ -52,7 +57,7 @@ func (s *server) adminUser(r *http.Request, u *domain.User) (adminUserJSON, erro
 		return adminUserJSON{}, err
 	}
 	return adminUserJSON{u.ID, u.Username, u.DisplayName, string(u.Role), u.Disabled, u.AllLibraries, libs, u.MaxAge,
-		u.MaxContentRating, u.BlockUnrated, u.CreatedAt, u.LastLoginAt, len(devs), s.Auth.HasTOTP(r.Context(), u.ID)}, nil
+		u.MaxContentRating, u.BlockUnrated, u.MaxQualityHome, u.MaxQualityAway, u.CreatedAt, u.LastLoginAt, len(devs), s.Auth.HasTOTP(r.Context(), u.ID)}, nil
 }
 
 func (s *server) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +90,10 @@ type userChange struct {
 	// MaxAge: a number sets the limit; null removes it; absent keeps it.
 	MaxAge       json.RawMessage `json:"maxAge"`
 	BlockUnrated *bool           `json:"blockUnrated"`
+	// MaxQualityHome and MaxQualityAway: a level of the quality list, or "" for
+	// none; absent keeps it.
+	MaxQualityHome *string `json:"maxQualityHome"`
+	MaxQualityAway *string `json:"maxQualityAway"`
 }
 
 func changeError(w http.ResponseWriter, status int, msg string) {
@@ -154,6 +163,18 @@ func (s *server) applyChange(r *http.Request, me, u *domain.User, c userChange, 
 	if c.BlockUnrated != nil {
 		u.BlockUnrated = *c.BlockUnrated
 	}
+	for _, q := range []struct {
+		v   *string
+		dst *string
+	}{{c.MaxQualityHome, &u.MaxQualityHome}, {c.MaxQualityAway, &u.MaxQualityAway}} {
+		if q.v == nil {
+			continue
+		}
+		if !decision.ValidLevel(*q.v) {
+			return nil, http.StatusUnprocessableEntity, "a quality limit is original, 1080p, 720p, 720p-low or 480p, or empty for none"
+		}
+		*q.dst = *q.v
+	}
 	if c.LibraryIDs != nil {
 		all, err := s.Store.Libraries().List(r.Context())
 		if err != nil {
@@ -174,6 +195,7 @@ func (s *server) applyChange(r *http.Request, me, u *domain.User, c userChange, 
 	// Admins' limits would have no effect; keep them clean.
 	if u.Role.IsAdmin() {
 		u.AllLibraries, u.MaxAge, u.MaxContentRating, u.BlockUnrated = true, nil, "", false
+		u.MaxQualityHome, u.MaxQualityAway = "", ""
 	}
 	return libs, 0, ""
 }
@@ -216,6 +238,11 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 	err = s.Store.InTx(r.Context(), func(tx db.Repos) error {
 		if err := tx.Users().Create(r.Context(), u); err != nil {
 			return err
+		}
+		if u.MaxQualityHome != "" || u.MaxQualityAway != "" {
+			if err := tx.Users().SetMaxQuality(r.Context(), u.ID, u.MaxQualityHome, u.MaxQualityAway); err != nil {
+				return err
+			}
 		}
 		if libs != nil {
 			return tx.Users().SetLibraries(r.Context(), u.ID, libs)
@@ -282,6 +309,9 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 			return db.ErrConflict
 		}
 		if err := tx.Users().UpdateIf(r.Context(), u, loadedRole, wasDisabled); err != nil {
+			return err
+		}
+		if err := tx.Users().SetMaxQuality(r.Context(), u.ID, u.MaxQualityHome, u.MaxQualityAway); err != nil {
 			return err
 		}
 		if libs != nil {
@@ -586,6 +616,24 @@ type Prefs struct {
 	// follows the server's default (ServerWatchOrderList, read only).
 	WatchOrderList       *bool `json:"watchOrderList"`
 	ServerWatchOrderList bool  `json:"serverWatchOrderList"`
+	// StillWatchingAfter is how many episodes play in a row without input
+	// before the player asks "Are you still watching?"; 0 never asks.
+	StillWatchingAfter int `json:"stillWatchingAfter"`
+	// SkipBackSeconds and SkipForwardSeconds are the lengths of the jump
+	// buttons and keys (5 to 60).
+	SkipBackSeconds    int `json:"skipBackSeconds"`
+	SkipForwardSeconds int `json:"skipForwardSeconds"`
+	// DefaultQualityHome and DefaultQualityAway are the quality levels playback
+	// starts at on the home network and from outside; "" is original. Never
+	// above the ceilings.
+	DefaultQualityHome string `json:"defaultQualityHome"`
+	DefaultQualityAway string `json:"defaultQualityAway"`
+	// MaxQualityHome and MaxQualityAway are the ceilings an admin set (read
+	// only; "" for none), and HomeNetwork whether this connection counts as
+	// home (also read only).
+	MaxQualityHome string `json:"maxQualityHome"`
+	MaxQualityAway string `json:"maxQualityAway"`
+	HomeNetwork    bool   `json:"homeNetwork"`
 }
 
 func (s *server) prefsOf(r *http.Request, stored string) Prefs {
@@ -598,6 +646,19 @@ func (s *server) prefsOf(r *http.Request, stored string) Prefs {
 		p.SubtitleStyle = nil
 	}
 	p.SegmentSkip = segmentSkip(p.SegmentSkip)
+	pp := playPrefsOf(stored)
+	p.StillWatchingAfter, p.SkipBackSeconds, p.SkipForwardSeconds = pp.StillWatchingAfter, pp.SkipBack, pp.SkipFwd
+	p.DefaultQualityHome, p.DefaultQualityAway = pp.QualityHome, pp.QualityAway
+	u := principal(r).User
+	p.HomeNetwork = forwarded.Local(r)
+	p.MaxQualityHome, p.MaxQualityAway = ceilingFor(u, true), ceilingFor(u, false)
+	// A default chosen before an admin lowered the ceiling shows as the ceiling.
+	if decision.Exceeds(p.DefaultQualityHome, p.MaxQualityHome) && p.MaxQualityHome != "" {
+		p.DefaultQualityHome = p.MaxQualityHome
+	}
+	if decision.Exceeds(p.DefaultQualityAway, p.MaxQualityAway) && p.MaxQualityAway != "" {
+		p.DefaultQualityAway = p.MaxQualityAway
+	}
 	p.ServerWatchOrderList = s.loadFeatures(r.Context()).WatchOrderList
 	p.ServerSubtitleStyle = playback.DefaultSubtitleStyle
 	if s.Playback != nil {
@@ -627,6 +688,9 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 		WatchOrderList json.RawMessage `json:"watchOrderList"`
 		// Sent back as received; ignored.
 		ServerWatchOrderList json.RawMessage `json:"serverWatchOrderList"`
+		playPrefsIn
+		// Sent back as received; ignored.
+		MaxQualityHome, MaxQualityAway, HomeNetwork json.RawMessage
 	}
 	if !decodeJSON(w, r, &p) {
 		return
@@ -683,6 +747,10 @@ func (s *server) putPrefs(w http.ResponseWriter, r *http.Request) {
 		all["watchOrderList"] = raw == "true"
 	default:
 		writeError(w, http.StatusUnprocessableEntity, "invalid", "watchOrderList is true, false or null")
+		return
+	}
+	if err := p.playPrefsIn.apply(all, principal(r).User); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid", err.Error())
 		return
 	}
 	raw, _ := json.Marshal(all)

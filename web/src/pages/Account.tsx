@@ -10,8 +10,33 @@ import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react";
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from "../subtitleStyle";
 import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
 import { qrMatrix, qrSVGPath } from "../qr";
+import { allowedQualities, QUALITIES, qualityIndex } from "../quality";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** A whole number in a range; anything else is the nearer end. */
+const clampInt = (s: string, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(Number(s)) || lo));
+
+/** A number field that can be typed into: what is typed stays as it is until
+ *  the field is left, while the form already holds the value clamped to the
+ *  range (so Enter saves something valid). */
+function IntInput({ value, min, max, onChange }: { value: number; min: number; max: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText((old) => (clampInt(old, min, max) === value ? old : String(value))), [value, min, max]);
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(clampInt(e.target.value, min, max));
+      }}
+      onBlur={() => setText(String(clampInt(text, min, max)))}
+    />
+  );
+}
 
 export type Prefs = {
   audioLanguage: string;
@@ -24,6 +49,17 @@ export type Prefs = {
   /** The whole watch order on anime pages; null: the server's default. */
   watchOrderList?: boolean | null;
   serverWatchOrderList?: boolean;
+  /** Episodes in a row before "Are you still watching?"; 0 never asks. */
+  stillWatchingAfter?: number;
+  /** Lengths of the jump buttons and keys, 5 to 60 s. */
+  skipBackSeconds?: number;
+  skipForwardSeconds?: number;
+  /** Quality levels playback starts at, at home and outside ("" is original). */
+  defaultQualityHome?: string;
+  defaultQualityAway?: string;
+  /** Ceilings an admin set for this person (read only; "" for none). */
+  maxQualityHome?: string;
+  maxQualityAway?: string;
 };
 
 const SEGMENT_CHOICES: { kind: "intro" | "recap" | "credits" | "preview"; label: string }[] = [
@@ -468,6 +504,39 @@ function Preferences() {
             </Field>
           ))}
         </div>
+        <h3 className="subhead">{t("Player")}</h3>
+        <div className="grid2">
+          <Field label={t("Ask “Are you still watching?” after this many episodes in a row (0: never)")}>
+            <IntInput min={0} max={20} value={prefs.stillWatchingAfter ?? 3} onChange={(n) => setPrefs({ ...prefs, stillWatchingAfter: n })} />
+          </Field>
+        </div>
+        <div className="grid2">
+          <Field label={t("Skip back (seconds)")}>
+            <IntInput min={5} max={60} value={prefs.skipBackSeconds ?? 10} onChange={(n) => setPrefs({ ...prefs, skipBackSeconds: n })} />
+          </Field>
+          <Field label={t("Skip forward (seconds)")}>
+            <IntInput min={5} max={60} value={prefs.skipForwardSeconds ?? 10} onChange={(n) => setPrefs({ ...prefs, skipForwardSeconds: n })} />
+          </Field>
+        </div>
+        <div className="grid2">
+          {(
+            [
+              { label: N_("Quality at home"), key: "defaultQualityHome", ceiling: prefs.maxQualityHome },
+              { label: N_("Quality away from home"), key: "defaultQualityAway", ceiling: prefs.maxQualityAway },
+            ] as const
+          ).map(({ label, key, ceiling }) => (
+            <Field key={key} label={t(label)} hint={ceiling ? t("The most the admin allows you here: {level}", { level: t(QUALITIES[qualityIndex(ceiling)].label) }) : undefined}>
+              <select value={qualityIndex(prefs[key]) < qualityIndex(ceiling) ? ceiling || "original" : prefs[key] || "original"} onChange={(e) => setPrefs({ ...prefs, [key]: e.target.value === "original" ? "" : e.target.value })}>
+                {allowedQualities(ceiling).map((q) => (
+                  <option key={q.id} value={q.id}>
+                    {t(q.label)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ))}
+        </div>
+        <p className="muted small">{t("Home is the local network. Playback starts at this quality; you can change it in the player.")}</p>
         <h3 className="subhead">{t("Anime")}</h3>
         <Field label={t("Full watch order on anime pages")}>
           <select

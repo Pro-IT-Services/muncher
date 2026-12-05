@@ -542,6 +542,8 @@ type User struct {
 	MaxAge           *int32
 	BlockUnrated     bool
 	Language         string
+	MaxQualityHome   string
+	MaxQualityAway   string
 }
 
 type UserItemDatum struct {

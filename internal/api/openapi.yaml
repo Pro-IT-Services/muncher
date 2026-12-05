@@ -944,6 +944,15 @@ paths:
                 profileName: { type: string, enum: [android-tv, chrome, firefox, generic, safari], description: Used when no profile is sent }
                 maxBitrate: { type: integer, description: Bits per second; 0 for no limit }
                 maxWidth: { type: integer }
+                quality:
+                  type: string
+                  enum: [original, 1080p, 720p, 720p-low, 480p]
+                  description: >
+                    A quality level; replaces maxBitrate and maxWidth. With all three left out the
+                    person's default for this connection applies (Prefs.defaultQualityHome and
+                    defaultQualityAway). Whatever is sent, the stream stays within the ceiling an admin
+                    set for the person on this connection (home network or not, decided by the server
+                    from the connection only).
                 forceTranscode: { type: boolean }
       responses:
         "200":
@@ -3757,6 +3766,8 @@ components:
         maxAge: { type: integer, nullable: true }
         maxContentRating: { type: string }
         blockUnrated: { type: boolean }
+        maxQualityHome: { type: string, description: "Highest streaming quality level on the home network; empty for none" }
+        maxQualityAway: { type: string, description: "Highest streaming quality level away from home; empty for none" }
         createdAt: { type: string, format: date-time }
         lastLoginAt: { type: string, format: date-time }
         devices: { type: integer }
@@ -3775,6 +3786,8 @@ components:
         libraryIds: { type: array, items: { type: string } }
         maxAge: { type: integer, nullable: true, minimum: 0, maximum: 21, description: null removes the limit }
         blockUnrated: { type: boolean }
+        maxQualityHome: { type: string, enum: ["", original, 1080p, 720p, 720p-low, 480p], description: Highest quality level on the home network; empty for none }
+        maxQualityAway: { type: string, enum: ["", original, 1080p, 720p, 720p-low, 480p], description: Highest quality level away from home; empty for none }
 
     Prefs:
       type: object
@@ -3802,6 +3815,23 @@ components:
           nullable: true
           description: "The whole watch order on anime pages; null follows the server's default. Left out of a PUT: kept as it is."
         serverWatchOrderList: { type: boolean, readOnly: true, description: "The server's default (Features.watchOrderList)" }
+        stillWatchingAfter: { type: integer, minimum: 0, maximum: 20, default: 3, description: 'Episodes that play in a row without input before the player asks "Are you still watching?"; 0 never asks. Left out of a PUT: kept as it is.' }
+        skipBackSeconds: { type: integer, minimum: 5, maximum: 60, default: 10, description: "Length of the skip-back button and key. Left out of a PUT: kept." }
+        skipForwardSeconds: { type: integer, minimum: 5, maximum: 60, default: 10, description: "Length of the skip-forward button and key. Left out of a PUT: kept." }
+        defaultQualityHome:
+          type: string
+          enum: ["", original, 1080p, 720p, 720p-low, 480p]
+          description: >
+            The quality level playback starts at on the home network when the client asks for
+            nothing; "" is original. Refused (422) above maxQualityHome; read back as maxQualityHome
+            when an admin has lowered the ceiling since. Left out of a PUT: kept.
+        defaultQualityAway:
+          type: string
+          enum: ["", original, 1080p, 720p, 720p-low, 480p]
+          description: Like defaultQualityHome, for connections from outside (limit maxQualityAway).
+        maxQualityHome: { type: string, readOnly: true, description: "The ceiling an admin set for you at home; empty for none (set under /admin/users)" }
+        maxQualityAway: { type: string, readOnly: true, description: "The ceiling an admin set for you away from home; empty for none" }
+        homeNetwork: { type: boolean, readOnly: true, description: "This connection counts as the home network (private or loopback address as seen through the trusted proxies)" }
 
     Notification:
       type: object
@@ -3853,6 +3883,7 @@ components:
         durationMs: { type: integer }
         versionId: { type: string }
         fileId: { type: string }
+        quality: { type: string, description: "The quality level the stream was started at, after the person's ceiling for this connection" }
         video: { type: object }
         audio: { type: object }
         subtitle:
@@ -4295,6 +4326,7 @@ components:
         hdrFormat: { type: string }
         channels: { type: integer }
         channelLayout: { type: string }
+        audioFormat: { type: string, enum: [atmos, dtsx, dtshdma, dts, truehd, eac3], description: "Badge of an audio stream, from ffprobe's codec and profile (Dolby Atmos in TrueHD or E-AC-3, DTS:X, DTS-HD MA, DTS, Dolby TrueHD, E-AC-3); left out for other audio" }
         bitrate: { type: integer }
         webVtt: { type: boolean, description: "Loadable from /streams/{id}/subtitle.vtt" }
 
