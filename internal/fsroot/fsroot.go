@@ -21,6 +21,30 @@ var ErrMissing = errors.New("file not available")
 // handle with the real path. The open goes through os.Root of that folder,
 // which refuses any link leading outside it at the moment of opening.
 func OpenIn(roots []string, p string) (*os.File, string, error) {
+	return openIn(roots, p, os.O_RDONLY)
+}
+
+// ErrNotRegular means the path is not an ordinary file (a named pipe, a
+// device, a folder).
+var ErrNotRegular = errors.New("not a regular file")
+
+// OpenRegularIn is OpenIn for files that are only read as data and may be
+// named by anyone with write access to a library folder (lyrics beside a
+// song): the open does not block on a named pipe, and what was opened is
+// checked, on the handle, to be an ordinary file.
+func OpenRegularIn(roots []string, p string) (*os.File, string, error) {
+	fh, real, err := openIn(roots, p, os.O_RDONLY|nonBlock)
+	if err != nil {
+		return nil, "", err
+	}
+	if fi, err := fh.Stat(); err != nil || !fi.Mode().IsRegular() {
+		fh.Close()
+		return nil, "", ErrNotRegular
+	}
+	return fh, real, nil
+}
+
+func openIn(roots []string, p string, flag int) (*os.File, string, error) {
 	real, err := filepath.EvalSymlinks(p)
 	if err != nil {
 		return nil, "", ErrMissing
@@ -34,7 +58,7 @@ func OpenIn(roots []string, p string) (*os.File, string, error) {
 		if err != nil {
 			continue
 		}
-		fh, err := rt.Open(rel)
+		fh, err := rt.OpenFile(rel, flag, 0)
 		rt.Close()
 		if err != nil {
 			return nil, "", ErrOutside

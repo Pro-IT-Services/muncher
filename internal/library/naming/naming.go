@@ -34,6 +34,12 @@ func IsAudio(name string) bool { return AudioExts[strings.ToLower(path.Ext(name)
 // SubtitleExts are external subtitle extensions recorded next to videos.
 var SubtitleExts = map[string]bool{".srt": true, ".vtt": true, ".ass": true, ".ssa": true, ".sub": true, ".sup": true}
 
+// IsLyrics reports whether name could be a lyrics file beside a song (.lrc or .txt).
+func IsLyrics(name string) bool {
+	e := strings.ToLower(path.Ext(name))
+	return e == ".lrc" || e == ".txt"
+}
+
 // IsVideo reports whether name has a video extension.
 func IsVideo(name string) bool { return VideoExts[strings.ToLower(path.Ext(name))] }
 

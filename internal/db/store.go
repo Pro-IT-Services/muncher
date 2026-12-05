@@ -86,6 +86,7 @@ type Repos interface {
 	Watchlist() WatchlistRepo
 	Invites() InviteRepo
 	OIDC() OIDCRepo
+	Audio() AudioRepo
 }
 
 // WatchlistRepo stores what people want to watch. Every call is for one
@@ -144,6 +145,24 @@ type InviteRepo interface {
 	// enabled, and the owner, or an admin for roles other than admin. In a
 	// transaction it keeps the user's role from changing until the end.
 	HoldMaker(ctx context.Context, userID string, role domain.Role) (bool, error)
+}
+
+// AudioRepo stores what an audio file's tags say about its sound.
+type AudioRepo interface {
+	// Set stores (or replaces) a file's ReplayGain and gapless details.
+	Set(ctx context.Context, a *domain.FileAudio) error
+	// Get returns them, or ErrNotFound when the file was never read for them.
+	Get(ctx context.Context, fileID string) (*domain.FileAudio, error)
+	// SetIfMissing stores them only when the file has no row yet (the
+	// background fill-in, which must not undo what a scan wrote).
+	SetIfMissing(ctx context.Context, a *domain.FileAudio) error
+	// SetSidecar records whether a lyrics file lies beside a song.
+	SetSidecar(ctx context.Context, fileID string, sidecar bool) error
+	// Sidecars lists, for a library's files that have a row, whether a
+	// lyrics file lies beside the song.
+	Sidecars(ctx context.Context, libraryID string) (map[string]bool, error)
+	// WithoutRow lists up to max probed song files that have no row.
+	WithoutRow(ctx context.Context, max int) ([]*domain.MediaFile, error)
 }
 
 // RecommendRepo feeds personal recommendations: bulk reads of the catalogue

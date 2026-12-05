@@ -122,6 +122,7 @@ func (s *jfServer) jfRoutes() []jfRoute {
 
 		// Music.
 		{"GET", "/Audio/{id}/{file}", a(s.jfAudio)},
+		{"GET", "/Audio/{id}/Lyrics", a(s.jfLyrics)},
 		{"GET", "/Artists", a(s.jfArtists)},
 		{"GET", "/Artists/AlbumArtists", a(s.jfArtists)},
 		{"GET", "/Artists/{name}", a(s.jfArtistByName)},

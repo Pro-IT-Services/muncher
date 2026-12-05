@@ -119,6 +119,8 @@ type jfItemDto struct {
 	Album                string     `json:"Album,omitempty"`
 	AlbumID              string     `json:"AlbumId,omitempty"`
 	AlbumPrimaryImageTag string     `json:"AlbumPrimaryImageTag,omitempty"`
+	NormalizationGain    *float64   `json:"NormalizationGain,omitempty"` // dB, from ReplayGain tags
+	HasLyrics            bool       `json:"HasLyrics,omitempty"`
 	AlbumArtist          string     `json:"AlbumArtist,omitempty"`
 	AlbumArtists         []jfNameID `json:"AlbumArtists,omitempty"`
 	Artists              []string   `json:"Artists,omitempty"`

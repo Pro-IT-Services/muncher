@@ -297,6 +297,7 @@ func (s *server) routes() []route {
 		{"POST", "/api/v1/me/notify/verify", s.authed(s.confirmNotifyCode)},
 		{"GET", "/api/v1/libraries/{id}/music/{view}", s.authed(s.libraryScoped(s.libraryMusic))},
 		{"GET", "/api/v1/items/{id}/tracks", s.authed(s.itemScoped(s.itemTracks))},
+		{"GET", "/api/v1/items/{id}/lyrics", s.authed(s.itemScoped(s.itemLyrics))},
 		{"POST", "/api/v1/items/{id}/listened", s.authed(s.itemScoped(s.listened))},
 		{"POST", "/api/v1/items/{id}/favorite", s.authed(s.itemScoped(s.setFavorite))},
 		{"GET", "/api/v1/files/{id}/audio", s.authed(s.fileScoped(s.audioStream))},
