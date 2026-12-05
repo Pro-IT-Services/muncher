@@ -82,7 +82,11 @@ type JellyfinControl interface {
 	Apply(ctx context.Context, s JellyfinSettings) (JellyfinSettings, error)
 }
 
-type server struct{ Deps }
+type server struct {
+	Deps
+	// inviteLimit limits failed attempts on the public invite routes.
+	inviteLimit *auth.Limiter
+}
 
 type ctxKey struct{}
 
@@ -292,6 +296,13 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/photos/{id}/{size}", s.authed(s.itemScoped(s.photoPicture))},
 		{"GET", "/api/v1/admin/settings/jellyfin", s.admin(s.getJellyfinSettings)},
 		{"PUT", "/api/v1/admin/settings/jellyfin", s.admin(s.putJellyfinSettings)},
+		{"GET", "/api/v1/admin/invites", s.admin(s.listInvites)},
+		{"POST", "/api/v1/admin/invites", s.admin(s.createInvite)},
+		{"POST", "/api/v1/admin/invites/{id}/revoke", s.admin(s.revokeInvite)},
+		{"POST", "/api/v1/invites/lookup", http.HandlerFunc(s.lookupInvite)},
+		{"POST", "/api/v1/invites/accept", http.HandlerFunc(s.acceptInvite)},
+		{"GET", "/api/v1/admin/users/{id}/rights", s.admin(s.userRights)},
+		{"PUT", "/api/v1/admin/users/{id}/rights", s.admin(s.putUserRights)},
 	}
 }
 
@@ -300,7 +311,7 @@ func NewHandler(d Deps) http.Handler {
 	if d.Recommend == nil {
 		d.Recommend = recommend.New(d.Store, d.Log)
 	}
-	s := &server{d}
+	s := &server{Deps: d, inviteLimit: auth.NewInviteLimiter()}
 	s.loadCast(context.Background())
 	mux := http.NewServeMux()
 	for _, rt := range s.routes() {
@@ -357,6 +368,16 @@ func (s *server) authed(h http.HandlerFunc) http.Handler {
 			}
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in first")
 			return
+		}
+		// Someone who must turn on two-factor sign-in first may do only that.
+		if !twoFactorSetupRoutes[r.Pattern] {
+			if must, err := s.mustSetUpTwoFactor(r.Context(), p.User); err != nil {
+				s.internalError(w, "two-factor requirement", err)
+				return
+			} else if must {
+				writeError(w, http.StatusForbidden, "2fa_setup_required", "turn on two-factor sign-in first: this account needs it")
+				return
+			}
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, p)))
 	})
@@ -446,6 +467,9 @@ type userJSON struct {
 	// Language is "" until the user chooses one (asked at first sign-in).
 	Language string `json:"language"`
 	Nav      Nav    `json:"nav"`
+	// MustSetUpTwoFactor: the account may do nothing else until it turns on
+	// two-factor sign-in (asked for by an admin or its invite).
+	MustSetUpTwoFactor bool `json:"mustSetUpTwoFactor,omitempty"`
 }
 
 // Nav is how a user arranges the web app's top bar: place ids ("home",
@@ -544,7 +568,14 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, toUserJSON(principal(r).User))
+	j := toUserJSON(principal(r).User)
+	must, err := s.mustSetUpTwoFactor(r.Context(), principal(r).User)
+	if err != nil {
+		s.internalError(w, "two-factor requirement", err)
+		return
+	}
+	j.MustSetUpTwoFactor = must
+	writeJSON(w, http.StatusOK, j)
 }
 
 func (s *server) listDevices(w http.ResponseWriter, r *http.Request) {

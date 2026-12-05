@@ -10,6 +10,7 @@ import {
   PlayCircleIcon,
   TagIcon,
   TrayArrowDownIcon,
+  UserPlusIcon,
   UsersIcon,
   WrenchIcon,
   type Icon,
@@ -26,6 +27,7 @@ import { count, relative, when } from "../format";
 import { Backups, Jobs, Tasks } from "./Admin";
 import { History, PlaybackSettings, Streams } from "./AdminPlayback";
 import { PeoplePanel, StatsPanel } from "./AdminUsers";
+import { InvitesPanel } from "./AdminInvites";
 import { SubtitlesPanel } from "./Subtitles";
 import { RequestsPanel } from "./AdminRequests";
 import { CastPanel, JellyfinPanel } from "./AdminJellyfin";
@@ -39,6 +41,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const SECTIONS: { id: string; label: string; icon: Icon; about: string }[] = [
   { id: "overview", label: N_("Overview"), icon: ChartBarIcon, about: N_("What is playing now, and how the server has been used.") },
   { id: "people", label: N_("People"), icon: UsersIcon, about: N_("Who can sign in, what they can see, and their devices.") },
+  { id: "invites", label: N_("Invite links"), icon: UserPlusIcon, about: N_("Links that let someone make their own account, with access you choose.") },
   { id: "libraries", label: N_("Libraries"), icon: FolderOpenIcon, about: N_("The folders Muncher reads and how they are scanned.") },
   {
     id: "duplicates",
@@ -86,6 +89,9 @@ export function AdminPage({ me, libraries, section }: { me: User; libraries: Lib
       break;
     case "people":
       body = <PeoplePanel libraries={libraries} me={me} />;
+      break;
+    case "invites":
+      body = <InvitesPanel libraries={libraries} me={me} />;
       break;
     case "libraries":
       body = <Libraries libraries={libraries} />;

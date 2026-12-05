@@ -133,6 +133,36 @@ type Image struct {
 	CreatedAt    int64
 }
 
+type Invite struct {
+	ID           uuid.UUID
+	CodeHash     string
+	CreatedBy    *uuid.UUID
+	CreatedAt    int64
+	ExpiresAt    int64
+	MaxUses      int32
+	Uses         int32
+	RevokedAt    *int64
+	Note         string
+	Role         string
+	AllLibraries bool
+	MaxAge       *int32
+	BlockUnrated bool
+	CanDownload  *bool
+	CanRequest   *bool
+	Require2fa   bool
+}
+
+type InviteLibrary struct {
+	InviteID  uuid.UUID
+	LibraryID uuid.UUID
+}
+
+type InviteUse struct {
+	InviteID uuid.UUID
+	UserID   uuid.UUID
+	UsedAt   int64
+}
+
 type Issue struct {
 	ID         uuid.UUID
 	ItemID     uuid.UUID
@@ -577,6 +607,13 @@ type UserRequestRule struct {
 	MovieDays   *int32
 	ShowQuota   *int32
 	ShowDays    *int32
+	UpdatedAt   int64
+}
+
+type UserRight struct {
+	UserID      uuid.UUID
+	CanDownload *bool
+	Require2fa  bool
 	UpdatedAt   int64
 }
 

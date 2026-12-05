@@ -117,4 +117,16 @@ func TestCast(t *testing.T) {
 		t.Fatalf("another user ended the cast: %d", resp.StatusCode)
 	}
 	owner.do("POST", "/api/v1/playback/stop", map[string]any{"playId": mine["playId"]}, 204)
+
+	// A cast ends once two-factor sign-in is required of the one casting.
+	carolID := owner.do("POST", "/api/v1/admin/users", map[string]any{"username": "carol", "password": "carols long passphrase"}, 201)["id"].(string)
+	carol := signIn(t, owner, "carol", "carols long passphrase")
+	hers := carol.do("POST", "/api/v1/items/"+clip+"/cast", map[string]any{}, 200)
+	if resp, _ = get(hers["url"].(string), nil); resp.StatusCode != 200 {
+		t.Fatalf("carol's cast: %d", resp.StatusCode)
+	}
+	owner.do("PUT", "/api/v1/admin/users/"+carolID+"/rights", map[string]any{"requireTwoFactor": true}, 200)
+	if resp, _ = get(hers["url"].(string), nil); resp.StatusCode != 404 {
+		t.Fatalf("carol's cast once two-factor sign-in is required: %d", resp.StatusCode)
+	}
 }

@@ -274,10 +274,14 @@ type readClaims struct {
 	Expires int64  `json:"e"`
 }
 
-// readSessionLive reports whether the reader's user and sign-in still work.
+// readSessionLive reports whether the reader's user and sign-in still work
+// (and the user need not turn on two-factor sign-in first).
 func (s *server) readSessionLive(ctx context.Context, c readClaims) bool {
 	u, err := s.Store.Users().Get(ctx, c.User)
 	if err != nil || u.Disabled || c.Session == "" {
+		return false
+	}
+	if must, err := s.mustSetUpTwoFactor(ctx, u); err != nil || must {
 		return false
 	}
 	tokens, err := s.Store.Tokens().ListByUser(ctx, u.ID)

@@ -234,6 +234,22 @@ var BackupTables = []Table{
 	{Name: "user_item_feedback", OrderBy: "user_id, item_id", Columns: []Column{
 		{"user_id", ColID}, {"item_id", ColID}, {"feedback", ColText}, {"created_at", ColInt},
 	}},
+	// Invite links (codes only as hashes) and per-person rights.
+	{Name: "invites", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"code_hash", ColText}, {"created_by", ColID}, {"created_at", ColInt}, {"expires_at", ColInt},
+		{"max_uses", ColInt}, {"uses", ColInt}, {"revoked_at", ColInt}, {"note", ColText}, {"role", ColText},
+		{"all_libraries", ColBool}, {"max_age", ColInt}, {"block_unrated", ColBool}, {"can_download", ColBool},
+		{"can_request", ColBool}, {"require_2fa", ColBool},
+	}},
+	{Name: "invite_libraries", OrderBy: "invite_id, library_id", Columns: []Column{
+		{"invite_id", ColID}, {"library_id", ColID},
+	}},
+	{Name: "invite_uses", OrderBy: "invite_id, user_id", Columns: []Column{
+		{"invite_id", ColID}, {"user_id", ColID}, {"used_at", ColInt},
+	}},
+	{Name: "user_rights", OrderBy: "user_id", Columns: []Column{
+		{"user_id", ColID}, {"can_download", ColBool}, {"require_2fa", ColBool}, {"updated_at", ColInt},
+	}},
 }
 
 // NotBackedUp lists tables deliberately left out of backups.

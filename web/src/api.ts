@@ -24,6 +24,9 @@ const ERROR_TEXT: Record<string, string> = {
   totp_required: N_("Enter the code from your authenticator app."),
   totp_invalid: N_("That code is not right, or was already used."),
   "2fa_required": N_("Turn on two-factor sign-in in your account first: the admin pages need it."),
+  "2fa_setup_required": N_("Turn on two-factor sign-in first: this account needs it."),
+  invite_invalid: N_("This invite link does not work. It may have expired, been used up or been withdrawn."),
+  username_taken: N_("That user name is taken. Choose another."),
 };
 const errorText = (code: string) => (ERROR_TEXT[code] ? t(ERROR_TEXT[code]) : undefined);
 
@@ -85,6 +88,7 @@ export type User = {
   lastLoginAt?: string;
   language: string; // "" until chosen (asked at first sign-in)
   nav?: Nav;
+  mustSetUpTwoFactor?: boolean; // nothing else works until two-factor sign-in is on
 };
 
 export type Device = {

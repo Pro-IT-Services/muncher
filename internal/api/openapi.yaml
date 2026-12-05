@@ -3228,6 +3228,171 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
 
+  # ── Invite links ──────────────────────────────────────────────────────
+
+  /api/v1/admin/invites:
+    get:
+      summary: Invite links with their uses and who joined (admins)
+      responses:
+        "200":
+          description: Invites, newest first, and the age limits to choose from
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invites: { type: array, items: { $ref: "#/components/schemas/Invite" } }
+                  ageLimits: { type: array, items: { type: object } }
+    post:
+      summary: Make an invite link (admins; invites for admins only by the owner)
+      description: >
+        The code is in the answer this once; the server keeps only its hash. The maker's role is
+        checked again whenever the invite is used, so invites from an admin who was demoted,
+        disabled or deleted stop working.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [user, child, admin], default: user }
+                allLibraries: { type: boolean, default: true }
+                libraryIds: { type: array, items: { type: string } }
+                maxAge: { type: [integer, "null"], minimum: 0, maximum: 21 }
+                blockUnrated: { type: boolean }
+                canDownload: { type: [boolean, "null"], description: "null: the server's rule for the role" }
+                canRequest: { type: [boolean, "null"], description: "null: the server's rule for the role" }
+                requireTwoFactor: { type: boolean, description: The account must turn on two-factor sign-in before anything else }
+                expiresInHours: { type: integer, minimum: 1, maximum: 2160, default: 168 }
+                maxUses: { type: integer, minimum: 1, maximum: 100, default: 1 }
+                note: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: >
+            The invite, and its code and link (shown once). The code is after '#', so browsers
+            do not send it; links of the older form /invite/{code} still open the page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invite: { $ref: "#/components/schemas/Invite" }
+                  code: { type: string }
+                  path: { type: string, example: "/invite#q3Zx9vM2kLp0aB7cD4eF5gH6" }
+                  url: { type: string, example: "https://muncher.example/invite#q3Zx9vM2kLp0aB7cD4eF5gH6" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/invites/{id}/revoke:
+    post:
+      summary: Withdraw an invite link (admins; invites for admins only by the owner)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Withdrawn (also when it was already) }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/invites/lookup:
+    post:
+      summary: Whether an invite code works (the invite page)
+      description: >
+        And whether the account will need two-factor sign-in; nothing else about the invite.
+        Every code that does not work gets the same
+        invite_invalid answer. Failures are limited per address (429 with Retry-After).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [code], properties: { code: { type: string } } }
+      responses:
+        "200":
+          description: The code works
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  usable: { type: boolean }
+                  requireTwoFactor: { type: boolean }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/invites/accept:
+    post:
+      summary: Make an account with an invite code and sign in
+      description: >
+        The user name and password follow the usual rules. A taken user name answers 409
+        username_taken (only for a code that works; it counts against the address's limit); every
+        code that does not work answers 404 invite_invalid. Browsers send useCookie: true and get
+        the session cookie; other clients get the token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, username, password]
+              properties:
+                code: { type: string }
+                username: { type: string }
+                password: { type: string }
+                language: { type: string, description: "Two-letter code from SystemInfo.languages; empty asks at first sign-in" }
+                device: { $ref: "#/components/schemas/DeviceInfo" }
+                useCookie: { type: boolean }
+      responses:
+        "201":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  deviceId: { type: string }
+                  token: { type: string, description: Without useCookie only }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/admin/users/{id}/rights:
+    get:
+      summary: What was decided for a person beyond their role (admins)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Rights
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserRights" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Decide downloads and two-factor sign-in for a person (admins; for admins only the owner)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserRights" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserRights" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -4081,6 +4246,43 @@ components:
         language: { type: string, description: "Two-letter code; empty until the user has chosen one" }
         nav: { $ref: "#/components/schemas/Nav" }
         lastLoginAt: { type: string, format: date-time }
+        mustSetUpTwoFactor:
+          type: boolean
+          description: >
+            /auth/me only: the account must turn on two-factor sign-in (/me/2fa) before anything
+            else; other routes answer 403 2fa_setup_required meanwhile.
+
+    Invite:
+      type: object
+      properties:
+        id: { type: string }
+        note: { type: string }
+        role: { type: string, enum: [admin, user, child] }
+        allLibraries: { type: boolean }
+        libraryIds: { type: array, items: { type: string } }
+        maxAge: { type: [integer, "null"] }
+        blockUnrated: { type: boolean }
+        canDownload: { type: [boolean, "null"] }
+        canRequest: { type: [boolean, "null"] }
+        requireTwoFactor: { type: boolean }
+        maxUses: { type: integer }
+        uses: { type: integer }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time }
+        state: { type: string, enum: [active, expired, used, revoked] }
+        createdBy: { type: object, properties: { id: { type: string }, username: { type: string } } }
+        joined:
+          type: array
+          items:
+            type: object
+            properties: { id: { type: string }, username: { type: string }, at: { type: string, format: date-time } }
+
+    UserRights:
+      type: object
+      properties:
+        canDownload: { type: [boolean, "null"], description: "true or false decides for this person; null follows the server's rule for their role" }
+        requireTwoFactor: { type: boolean }
 
     Device:
       type: object

@@ -240,6 +240,11 @@ func (s *server) castScoped(h func(http.ResponseWriter, *http.Request, castClaim
 			writeError(w, http.StatusNotFound, "not_found", "this cast has ended")
 			return
 		}
+		// Two-factor sign-in became required after the cast began.
+		if must, err := s.mustSetUpTwoFactor(r.Context(), u); err != nil || must {
+			writeError(w, http.StatusNotFound, "not_found", "this cast has ended")
+			return
+		}
 		if vis, err := s.Store.Items().Visible(r.Context(), u.ID, c.Item); err != nil || !vis {
 			writeError(w, http.StatusNotFound, "not_found", "this cast has ended")
 			return
