@@ -348,6 +348,15 @@ func TestCodecsStrings(t *testing.T) {
 	}
 }
 
+func TestMasterSaysNoClosedCaptions(t *testing.T) {
+	plan := decision.Plan{Video: &decision.VideoOut{Codec: "h264", Width: 1920, Height: 1080, Bitrate: 4_000_000}, Audio: decision.AudioOut{Index: 1, Codec: "aac", Bitrate: 128_000}}
+	m := string((&Session{Params: Params{Plan: plan}}).Master())
+	want := `#EXT-X-STREAM-INF:BANDWIDTH=4128000,RESOLUTION=1920x1080,CODECS="avc1.640029,mp4a.40.2",CLOSED-CAPTIONS=NONE` + "\nmain.m3u8\n"
+	if !strings.HasSuffix(m, want) {
+		t.Fatal(m)
+	}
+}
+
 // pgs writes a minimal Blu-ray subtitle: a white bar from 0.5 s to 10 s.
 func pgs(t *testing.T, path string) {
 	var b []byte

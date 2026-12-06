@@ -110,6 +110,119 @@ func (q *Queries) ListCardsByIDs(ctx context.Context, arg ListCardsByIDsParams) 
 	return items, nil
 }
 
+const listGenresOfItems = `-- name: ListGenresOfItems :many
+SELECT it.item_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id
+WHERE it.item_id = ANY($1::uuid[]) AND t.kind = 'genre'
+ORDER BY it.item_id, t.name
+`
+
+type ListGenresOfItemsRow struct {
+	ItemID uuid.UUID
+	Name   string
+}
+
+func (q *Queries) ListGenresOfItems(ctx context.Context, ids []uuid.UUID) ([]ListGenresOfItemsRow, error) {
+	rows, err := q.db.Query(ctx, listGenresOfItems, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGenresOfItemsRow{}
+	for rows.Next() {
+		var i ListGenresOfItemsRow
+		if err := rows.Scan(&i.ItemID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listItemSummaries = `-- name: ListItemSummaries :many
+SELECT i.id, i.library_id, i.kind, i.parent_id, i.show_id, i.group_key, i.title, i.sort_title, i.original_title, i.index_number, i.index_number_end, i.parent_index_number, i.year, i.premiere_date, i.runtime_ms, i.overview, i.extra, i.locked_fields, i.match_state, i.available, i.added_at, i.updated_at, i.tagline, i.content_rating, i.community_rating, i.status, i.original_language, i.metadata_refreshed_at, i.search_text, i.content_age,
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind = 'logo' AND im.is_selected = TRUE
+                      ORDER BY im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind = 'logo' AND im.is_selected = TRUE
+                      ORDER BY im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS logo_id
+FROM items i
+WHERE EXISTS (SELECT 1 FROM users v WHERE v.id = $1
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
+  AND i.id = ANY($2::uuid[])
+`
+
+type ListItemSummariesParams struct {
+	UserID uuid.UUID
+	Ids    []uuid.UUID
+}
+
+type ListItemSummariesRow struct {
+	Item   Item
+	LogoID string
+}
+
+// Header details of many titles at once (TV apps): the items the viewer may see,
+// each with its selected logo, a season's or episode's falling back to its show's.
+// Viewer access (first, so that SQLite numbers user_id before the id list):
+// admins see everything; others their libraries, within their age limit.
+func (q *Queries) ListItemSummaries(ctx context.Context, arg ListItemSummariesParams) ([]ListItemSummariesRow, error) {
+	rows, err := q.db.Query(ctx, listItemSummaries, arg.UserID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListItemSummariesRow{}
+	for rows.Next() {
+		var i ListItemSummariesRow
+		if err := rows.Scan(
+			&i.Item.ID,
+			&i.Item.LibraryID,
+			&i.Item.Kind,
+			&i.Item.ParentID,
+			&i.Item.ShowID,
+			&i.Item.GroupKey,
+			&i.Item.Title,
+			&i.Item.SortTitle,
+			&i.Item.OriginalTitle,
+			&i.Item.IndexNumber,
+			&i.Item.IndexNumberEnd,
+			&i.Item.ParentIndexNumber,
+			&i.Item.Year,
+			&i.Item.PremiereDate,
+			&i.Item.RuntimeMs,
+			&i.Item.Overview,
+			&i.Item.Extra,
+			&i.Item.LockedFields,
+			&i.Item.MatchState,
+			&i.Item.Available,
+			&i.Item.AddedAt,
+			&i.Item.UpdatedAt,
+			&i.Item.Tagline,
+			&i.Item.ContentRating,
+			&i.Item.CommunityRating,
+			&i.Item.Status,
+			&i.Item.OriginalLanguage,
+			&i.Item.MetadataRefreshedAt,
+			&i.Item.SearchText,
+			&i.Item.ContentAge,
+			&i.LogoID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItemTranslations = `-- name: ListItemTranslations :many
 SELECT item_id, language, title, overview, tagline FROM item_translations
 WHERE item_id = ANY($1::uuid[])
@@ -132,6 +245,38 @@ func (q *Queries) ListItemTranslations(ctx context.Context, ids []uuid.UUID) ([]
 			&i.Overview,
 			&i.Tagline,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRatingsOfItems = `-- name: ListRatingsOfItems :many
+SELECT item_id, source, value FROM item_ratings
+WHERE item_id = ANY($1::uuid[])
+ORDER BY item_id, source
+`
+
+type ListRatingsOfItemsRow struct {
+	ItemID uuid.UUID
+	Source string
+	Value  float64
+}
+
+func (q *Queries) ListRatingsOfItems(ctx context.Context, ids []uuid.UUID) ([]ListRatingsOfItemsRow, error) {
+	rows, err := q.db.Query(ctx, listRatingsOfItems, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRatingsOfItemsRow{}
+	for rows.Next() {
+		var i ListRatingsOfItemsRow
+		if err := rows.Scan(&i.ItemID, &i.Source, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

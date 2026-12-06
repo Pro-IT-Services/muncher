@@ -39,3 +39,32 @@ WHERE i.id IN (sqlc.slice(ids)) AND i.available = TRUE
 SELECT item_id, language, title, overview, tagline FROM item_translations
 WHERE item_id IN (sqlc.slice(ids))
 ORDER BY item_id, language;
+
+-- Header details of many titles at once (TV apps): the items the viewer may see,
+-- each with its selected logo, a season's or episode's falling back to its show's.
+-- name: ListItemSummaries :many
+SELECT sqlc.embed(i),
+       CAST(COALESCE(CAST((SELECT im.id FROM images im WHERE im.item_id = i.id AND im.kind = 'logo' AND im.is_selected = TRUE
+                      ORDER BY im.sort_order, im.id LIMIT 1) AS TEXT),
+                CAST((SELECT im.id FROM images im WHERE im.item_id = i.show_id AND im.kind = 'logo' AND im.is_selected = TRUE
+                      ORDER BY im.sort_order, im.id LIMIT 1) AS TEXT), '') AS TEXT) AS logo_id
+FROM items i
+-- Viewer access (first, so that SQLite numbers user_id before the id list):
+-- admins see everything; others their libraries, within their age limit.
+WHERE EXISTS (SELECT 1 FROM users v WHERE v.id = sqlc.arg(user_id)
+        AND (v.role IN ('owner', 'admin') OR (
+             (v.all_libraries = TRUE OR EXISTS (SELECT 1 FROM user_libraries vl
+                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
+             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
+                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
+  AND i.id IN (sqlc.slice(ids));
+
+-- name: ListGenresOfItems :many
+SELECT it.item_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id
+WHERE it.item_id IN (sqlc.slice(ids)) AND t.kind = 'genre'
+ORDER BY it.item_id, t.name;
+
+-- name: ListRatingsOfItems :many
+SELECT item_id, source, value FROM item_ratings
+WHERE item_id IN (sqlc.slice(ids))
+ORDER BY item_id, source;

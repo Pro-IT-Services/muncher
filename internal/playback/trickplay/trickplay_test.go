@@ -83,6 +83,18 @@ func TestGenerate(t *testing.T) {
 	if _, err := g.Sheet("../x", Width, 0); err == nil {
 		t.Fatal("path in version id accepted")
 	}
+
+	// The same thumbnails as an I-frame video for Apple's players: one fragment each.
+	set, err := g.IFrames(ctx, tp[0])
+	must(t, err)
+	if len(set.Frames) != 4 || set.InitLength <= 0 || set.Width != Width || set.Height != 136 {
+		t.Fatalf("i-frames: %+v", set)
+	}
+	again, err := g.IFrames(ctx, tp[0])
+	must(t, err)
+	if again != set {
+		t.Fatal("the I-frame video was not reused")
+	}
 }
 
 func must(t *testing.T, err error) {

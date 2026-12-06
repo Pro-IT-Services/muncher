@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"muncher/internal/playback/hls"
 	"muncher/internal/playback/markers"
 	"muncher/internal/playback/transcode"
+	"muncher/internal/playback/trickplay"
 	"muncher/internal/probe"
 	"muncher/internal/subtitle"
 )
@@ -212,7 +214,27 @@ func (s *server) hlsFile(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	switch {
 	case name == "master.m3u8":
-		servePlaylist(w, sess.Master())
+		body := sess.Master()
+		// Apple's players show the I-frame video's pictures while the viewer scrubs;
+		// other players get the plain playlist.
+		if strings.Contains(r.UserAgent(), "AppleCoreMedia") {
+			if set := s.iframes(r.Context(), sess); set != nil {
+				body = append(body, fmt.Sprintf("#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=%d,RESOLUTION=%dx%d,CODECS=\"%s\",URI=\"iframes.m3u8\"\n",
+					set.Bandwidth(), set.Width, set.Height, trickplay.IFrameCodecs)...)
+			}
+		}
+		servePlaylist(w, body)
+	case name == "iframes.m3u8" || name == "iframes.mp4":
+		set := s.iframes(r.Context(), sess)
+		if set == nil {
+			writeError(w, http.StatusNotFound, "not_found", "no previews for this video")
+			return
+		}
+		if name == "iframes.m3u8" {
+			servePlaylist(w, set.Playlist("iframes.mp4"))
+		} else {
+			s.serveChunk(w, r, set.Path, nil)
+		}
 	case name == "main.m3u8":
 		servePlaylist(w, sess.Playlist())
 	case name == "init.mp4":
@@ -261,6 +283,30 @@ func (s *server) sessionAllowed(ctx context.Context, sess *hls.Session) bool {
 		return true
 	})
 	return true
+}
+
+// iframes is the I-frame video of the session's file, when it has thumbnails.
+func (s *server) iframes(ctx context.Context, sess *hls.Session) *trickplay.IFrameSet {
+	if s.Playback.Trick == nil {
+		return nil
+	}
+	tps, err := s.Store.Playback().Trickplay(ctx, sess.Params.VersionID)
+	if err != nil {
+		return nil
+	}
+	for _, t := range tps {
+		if t.ThumbCount > 0 && t.FileID == sess.Params.FileID {
+			set, err := s.Playback.Trick.IFrames(ctx, t)
+			if err != nil {
+				if !errors.Is(err, trickplay.ErrNoVideo) && !errors.Is(err, context.Canceled) {
+					s.Log.Warn("i-frame video failed", "version", t.VersionID, "err", err)
+				}
+				return nil
+			}
+			return set
+		}
+	}
+	return nil
 }
 
 func servePlaylist(w http.ResponseWriter, body []byte) {

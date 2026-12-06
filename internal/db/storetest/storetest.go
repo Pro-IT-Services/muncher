@@ -51,6 +51,7 @@ func Run(t *testing.T, open Opener) {
 		{"Search", testSearch},
 		{"Playback", testPlayback},
 		{"Access", testAccess},
+		{"Summaries", testSummaries},
 		{"Requests", testRequests},
 		{"Issues", testIssues},
 		{"ItemQuery", testItemQuery},

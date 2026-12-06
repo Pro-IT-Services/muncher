@@ -144,6 +144,7 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/watchlist", s.authed(s.myWatchlist)},
 		{"PUT", "/api/v1/watchlist/tmdb/{type}/{id}", s.authed(s.putTmdbWatchlist)},
 		{"DELETE", "/api/v1/watchlist/tmdb/{type}/{id}", s.authed(s.deleteTmdbWatchlist)},
+		{"GET", "/api/v1/items/summaries", s.authed(s.itemSummaries)},
 		{"GET", "/api/v1/items/{id}", s.authed(s.itemScoped(s.itemDetail))},
 		{"GET", "/api/v1/items/{id}/children", s.authed(s.itemScoped(s.itemChildren))},
 		{"POST", "/api/v1/items/{id}/progress", s.authed(s.itemScoped(s.reportProgress))},

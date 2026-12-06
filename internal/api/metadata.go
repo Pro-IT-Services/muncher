@@ -77,6 +77,17 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
+	// With library: that library's own titles only (its search box), no people.
+	if lib := r.URL.Query().Get("library"); lib != "" {
+		cards, err := s.Store.Metadata().SearchLibrary(r.Context(), principal(r).User.ID, lib, q, limit)
+		if err != nil {
+			s.internalError(w, "search", err)
+			return
+		}
+		out["items"] = s.cards(r.Context(), principal(r).User, cards)
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	cards, err := s.Store.Metadata().Search(r.Context(), principal(r).User.ID, q, limit)
 	if err != nil {
 		s.internalError(w, "search", err)

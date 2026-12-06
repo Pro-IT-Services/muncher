@@ -588,6 +588,9 @@ func (s *Session) Master() []byte {
 	if c := Codecs(p.Plan, p.Src); c != "" {
 		attrs += `,CODECS="` + c + `"`
 	}
+	// Muncher's subtitles come separately. Without this, Apple's players look for captions
+	// inside the video and add a captions menu of their own.
+	attrs += ",CLOSED-CAPTIONS=NONE"
 	return []byte("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-STREAM-INF:" + attrs + "\nmain.m3u8\n")
 }
 
