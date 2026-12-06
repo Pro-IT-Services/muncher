@@ -17,6 +17,14 @@ export function clock(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
+/** A date such as "2024-03-12" in words ("12 March 2024"); what was given when it isn't one. */
+export function day(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return iso;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
 export function episodeCode(c: Card): string | null {
   if (c.kind !== "episode") return null;
   if (c.parentIndexNumber == null) return c.indexNumber != null ? `E${c.indexNumber}` : null;

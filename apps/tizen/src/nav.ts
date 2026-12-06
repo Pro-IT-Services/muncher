@@ -6,6 +6,8 @@ import { Keys } from "./platform";
 // and the item closest under or over the current one. A container with data-group remembers
 // its last focused item and returns to it (or to its data-default item) when focus comes back.
 // A container with data-trap (a panel or dialog) keeps focus inside it while it is open.
+// An element with data-longpress also answers OK held down: it gets a "longpress" event after
+// LONG_PRESS_MS instead of a click (a short press still clicks, on release).
 
 export type Dir = "left" | "right" | "up" | "down";
 type Handler = (code: number, e: KeyboardEvent) => boolean;
@@ -161,12 +163,104 @@ export function useKeys(handler: Handler, active = true) {
   }, [handler, active]);
 }
 
+const upHandlers: Handler[] = [];
+
+/** A screen's handling of released keys (holding a key to scrub, for example). */
+export function useKeyUp(handler: Handler, active = true) {
+  useEffect(() => {
+    if (!active) return;
+    upHandlers.push(handler);
+    return () => {
+      const i = upHandlers.lastIndexOf(handler);
+      if (i >= 0) upHandlers.splice(i, 1);
+    };
+  }, [handler, active]);
+}
+
+/** In a text field, Left at the start of the text or Right at its end leaves the field. */
+function atEdge(dir: Dir): boolean {
+  const input = document.activeElement as HTMLInputElement;
+  const len = input.value.length;
+  const start = input.selectionStart ?? 0;
+  const end = input.selectionEnd ?? len;
+  return dir === "left" ? start === 0 && end === 0 : start === len && end === len;
+}
+
+/** How long OK is held down before it counts as a long press. */
+export const LONG_PRESS_MS = 600;
+
+/** OK pressed on an element that answers a long press, until it is let go or the long press fired. */
+let press: { el: HTMLElement; timer: number; fired: boolean; last: number } | null = null;
+
+function endPress() {
+  if (press) clearTimeout(press.timer);
+  press = null;
+}
+
+/**
+ * Remotes repeat a held key: while OK is held after going down on an element with
+ * data-longpress, its repeats belong to that press, even once a long press has opened something
+ * else (they must not click it). A down after a pause is a new press, in case a release was lost.
+ */
+function heldDown(repeat: boolean): boolean {
+  if (!press) return false;
+  const now = Date.now();
+  if (repeat || now - press.last < 400) {
+    press.last = now;
+    return true;
+  }
+  endPress();
+  return false;
+}
+
+/** OK went down on an element with data-longpress: a long press unless it is let go first. */
+function pressDown(el: HTMLElement) {
+  const now = Date.now();
+  const p = {
+    el,
+    fired: false,
+    last: now,
+    timer: window.setTimeout(() => {
+      p.fired = true;
+      if (document.activeElement === el) el.dispatchEvent(new CustomEvent("longpress"));
+    }, LONG_PRESS_MS),
+  };
+  press = p;
+}
+
+/** OK let go: a press that didn't become a long press is a click. */
+function pressUp(): boolean {
+  if (!press) return false;
+  const p = press;
+  endPress();
+  if (!p.fired && document.activeElement === p.el) p.el.click();
+  return true;
+}
+
 export function startNav() {
+  document.addEventListener(
+    "keyup",
+    (e) => {
+      if (e.keyCode === Keys.enter && pressUp()) {
+        e.preventDefault();
+        return;
+      }
+      for (let i = upHandlers.length - 1; i >= 0; i--) {
+        if (upHandlers[i](e.keyCode, e)) {
+          e.preventDefault();
+          return;
+        }
+      }
+    },
+    true,
+  );
   document.addEventListener(
     "keydown",
     (e) => {
       const code = e.keyCode;
       const typing = (document.activeElement as HTMLElement | null)?.tagName === "INPUT";
+      // Any other key ends a held OK without a click.
+      if (press && code !== Keys.enter) endPress();
       for (let i = handlers.length - 1; i >= 0; i--) {
         if (handlers[i](code, e)) {
           e.preventDefault();
@@ -174,14 +268,17 @@ export function startNav() {
         }
       }
       const dir: Dir | null = code === Keys.left ? "left" : code === Keys.right ? "right" : code === Keys.up ? "up" : code === Keys.down ? "down" : null;
-      if (dir && !(typing && (dir === "left" || dir === "right"))) {
+      if (dir && !(typing && (dir === "left" || dir === "right") && !atEdge(dir))) {
         e.preventDefault();
         move(dir);
         return;
       }
       if (code === Keys.enter && !typing) {
         e.preventDefault();
-        (document.activeElement as HTMLElement | null)?.click();
+        if (heldDown(e.repeat)) return;
+        const el = document.activeElement as HTMLElement | null;
+        if (el && el.hasAttribute("data-longpress")) pressDown(el);
+        else el?.click();
         return;
       }
       if (code === Keys.back || code === Keys.escape || (code === Keys.backspace && !typing)) {

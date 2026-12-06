@@ -24,7 +24,10 @@ export default defineConfig(({ command }) => ({
   base: "./",
   build: {
     outDir: "dist",
-    emptyOutDir: true,
+    // Not emptied: the Tizen extension keeps its own files in dist (.vscode, .tizen-rds) when
+    // dist is opened as its project. The build's own file names never change, so nothing stale
+    // is left behind.
+    emptyOutDir: false,
     target: "chrome63",
     sourcemap: false,
     modulePreload: false,

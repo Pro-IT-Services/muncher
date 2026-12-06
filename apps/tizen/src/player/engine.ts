@@ -10,6 +10,10 @@ export interface Engine {
   time(): number;
   duration(): number;
   playing(): boolean;
+  /** Whether it is waiting for data (buffering). */
+  waiting(): boolean;
+  /** The speed it measured while loading, bits per second; 0 when it doesn't know. */
+  measuredBps(): number;
   /**
    * Turns on a subtitle track inside the file (the TV's player sends its text): the nth
    * subtitle track in the file's order, checked against its language.
@@ -32,6 +36,7 @@ export class AvPlayEngine implements Engine {
   private av = (window as any).webapis.avplay;
   private now = 0;
   private isPlaying = false;
+  private buffering = false;
   onEnded = () => {};
   onError = (_: string) => {};
   onText = (_: string, __: number) => {};
@@ -50,9 +55,9 @@ export class AvPlayEngine implements Engine {
           onstreamcompleted: () => { this.isPlaying = false; this.onEnded(); },
           onerror: (e: unknown) => { this.isPlaying = false; this.onError(String(e)); },
           onsubtitlechange: (durationMs: number, text: string) => this.onText(String(text ?? ""), Number(durationMs) || 0),
-          onbufferingstart: () => {},
+          onbufferingstart: () => { this.buffering = true; },
           onbufferingprogress: () => {},
-          onbufferingcomplete: () => {},
+          onbufferingcomplete: () => { this.buffering = false; },
           onevent: () => {},
         });
         this.av.prepareAsync(
@@ -74,6 +79,10 @@ export class AvPlayEngine implements Engine {
   time() { return this.now; }
   duration() { try { return Number(this.av.getDuration()) || 0; } catch { return 0; } }
   playing() { return this.isPlaying; }
+  waiting() { return this.isPlaying && this.buffering; }
+  measuredBps() {
+    try { return Number(this.av.getStreamingProperty("CURRENT_BANDWIDTH")) || 0; } catch { return 0; }
+  }
   selectEmbeddedText(language: string | undefined, nth: number): boolean {
     try {
       const tracks = (this.av.getTotalTrackInfo() as any[]).filter((t) => t.type === "TEXT");
@@ -94,6 +103,7 @@ export class AvPlayEngine implements Engine {
     try { this.av.stop(); } catch { /* idle */ }
     try { this.av.close(); } catch { /* idle */ }
     this.isPlaying = false;
+    this.buffering = false;
     this.now = 0;
   }
 }
@@ -101,6 +111,7 @@ export class AvPlayEngine implements Engine {
 /** A browser's own video element (and hls.js for HLS), for development and as a fallback. */
 export class Html5Engine implements Engine {
   private hls: Hls | null = null;
+  private stalled = false;
   onEnded = () => {};
   onError = (_: string) => {};
   onText = (_: string, __: number) => {};
@@ -108,6 +119,8 @@ export class Html5Engine implements Engine {
   constructor(private video: HTMLVideoElement, private token: string) {
     video.onended = () => this.onEnded();
     video.onerror = () => this.onError(video.error?.message || "The video could not be played.");
+    video.onwaiting = () => { this.stalled = true; };
+    video.onplaying = () => { this.stalled = false; };
   }
 
   start(url: string, hls: boolean, startMs: number): Promise<void> {
@@ -133,6 +146,8 @@ export class Html5Engine implements Engine {
   time() { return this.video.currentTime * 1000; }
   duration() { return Number.isFinite(this.video.duration) ? this.video.duration * 1000 : 0; }
   playing() { return !this.video.paused && !this.video.ended; }
+  waiting() { return this.stalled && !this.video.paused; }
+  measuredBps() { return this.hls?.bandwidthEstimate ?? 0; }
   selectEmbeddedText() { return false; }
   stop() {
     this.hls?.destroy();

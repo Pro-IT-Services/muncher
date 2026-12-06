@@ -1,18 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Muncher, type Card, type Library } from "./api";
+import { Muncher, TWO_FACTOR_SETUP_MESSAGE, twoFactor, type Card, type Library } from "./api";
 import { cardLine, progress } from "./format";
 import { focusedKey, restoreFocus, setBackHandler } from "./nav";
+import { clearImages, useImage } from "./images";
+import { clearSearches } from "./search";
+import { clearSummaries } from "./summaries";
 import { clearSession, exitApp, loadSession, saveSession, type Session } from "./platform";
 
 // The app's frame: which screen shows (a history Back walks through), the signed-in server,
 // a cache so coming back to a screen shows it at once, and the parts screens share.
 
 export type Route =
-  | { name: "signin" }
+  /** message: why the person was signed out, shown on the sign-in screen. */
+  | { name: "signin"; message?: string }
   | { name: "home" }
+  | { name: "search" }
   | { name: "library"; id: string; title: string }
+  | { name: "person"; id: string }
   | { name: "item"; id: string }
-  | { name: "play"; id: string; startMs: number };
+  | { name: "play"; id: string; startMs: number; versionId?: string; audio?: string; subtitle?: string };
 
 type Entry = Route & { focusKey?: string };
 
@@ -61,8 +67,34 @@ export function AppProvider({ children }: { children: (route: Entry) => ReactNod
     void a.signOut().catch(() => {});
     clearSession();
     cache.clear();
+    clearImages();
+    clearSummaries();
+    clearSearches();
     setSession(null);
     setStack([{ name: "signin" }]);
+  }, []);
+
+  // An admin requires two-factor sign-in and this account has none: every call is refused, so
+  // rather than a broken Home the person gets the sign-in screen and what to do.
+  const tokenRef = useRef(session?.token ?? null);
+  tokenRef.current = session?.token ?? null;
+  useEffect(() => {
+    twoFactor.onSetupRequired = (token) => {
+      if (token !== tokenRef.current) return; // an old sign-in's late answer
+      tokenRef.current = null;
+      const a = api.current;
+      void a.signOut().catch(() => {});
+      clearSession();
+      cache.clear();
+      clearImages();
+      clearSummaries();
+      clearSearches();
+      setSession(null);
+      setStack([{ name: "signin", message: TWO_FACTOR_SETUP_MESSAGE }]);
+    };
+    return () => {
+      twoFactor.onSetupRequired = null;
+    };
   }, []);
 
   useEffect(() => setBackHandler(back), [back]);
@@ -119,6 +151,7 @@ export function useRestoreFocus(ready: boolean) {
 
 export const icons = {
   home: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+  search: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM16.5 16.5L21 21",
   movie: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4",
   show: "M5 6h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM8 3l4 3 4-3",
   star: "M12 3l2.6 5.6L20 9.5l-4 4 1 5.8-5-2.8-5 2.8 1-5.8-4-4 5.4-.9z",
@@ -149,31 +182,66 @@ export function Monogram() {
   );
 }
 
-/** A 2:3 poster or a 16:9 card with its title under it; artwork-less titles show their name. */
+/**
+ * A 2:3 poster or a 16:9 card with its title under it; artwork-less titles show their name.
+ * A held-back episode (spoiler) shows its picture blurred; Next up cards say so. plainSrc is an
+ * address on another site, loaded without the sign-in; note is one more line under the card.
+ */
 export function CardView(props: {
   card: Card;
   wide?: boolean;
   image: string | null;
+  plainSrc?: string;
+  note?: string;
   focusKey: string;
   isDefault?: boolean;
   onOpen: () => void;
   onFocus?: () => void;
+  /** OK held down (nav.ts). */
+  onLongPress?: () => void;
 }) {
-  const { card, wide, image } = props;
+  const { card, wide, image, onLongPress } = props;
+  const { api } = useApp();
+  const src = useImage(image, api.token);
+  const ref = useRef<HTMLDivElement>(null);
+  const longPress = useRef(onLongPress);
+  longPress.current = onLongPress;
+  const hasLongPress = !!onLongPress;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !hasLongPress) return;
+    const h = () => longPress.current?.();
+    el.addEventListener("longpress", h);
+    return () => el.removeEventListener("longpress", h);
+  }, [hasLongPress]);
   const p = progress(card);
   const name = wide ? card.showTitle ?? card.title : card.title;
+  const shown = src ?? props.plainSrc ?? null;
   return (
     <div
+      ref={ref}
       className={`card ${wide ? "wide" : "poster"}`}
       data-focus=""
       data-key={props.focusKey}
       data-default={props.isDefault ? "" : undefined}
+      data-longpress={hasLongPress ? "" : undefined}
       tabIndex={-1}
       onClick={props.onOpen}
       onFocus={props.onFocus}
     >
       <div className="art">
-        {image ? <img src={image} alt="" /> : <div className="fallback">{name}</div>}
+        {shown ? (
+          card.spoiler ? (
+            <div className="blurred">
+              <img src={shown} alt="" />
+            </div>
+          ) : (
+            <img src={shown} alt="" />
+          )
+        ) : (
+          !image && <div className="fallback">{name}</div>
+        )}
+        {card.nextUp && <span className="next-up">Next up</span>}
         {p > 0 && (
           <div className="progress">
             <div style={{ width: `${p * 100}%` }} />
@@ -182,13 +250,14 @@ export function CardView(props: {
       </div>
       <div className="name">{name}</div>
       <div className="line">{cardLine(card)}</div>
+      {props.note && <div className="note">{props.note}</div>}
     </div>
   );
 }
 
 const videoKinds = ["movie", "show", "anime", "documentary"];
 
-/** The left rail: Home and the person's video libraries, Sign out at the bottom. */
+/** The left rail: Home, Search and the person's video libraries, Sign out at the bottom. */
 export function Rail({ current }: { current: string }) {
   const { api, go, session, signOut } = useApp();
   const { data: libraries } = useData<Library[]>("libraries", () => api.libraries());
@@ -216,6 +285,7 @@ export function Rail({ current }: { current: string }) {
       <nav ref={ref} className={`rail${open ? " open" : ""}`} data-left-edge="" data-group="rail" onFocus={update} onBlur={update}>
         <div className="who">{session?.displayName}</div>
         {entry("home", "Home", icons.home, () => current !== "home" && go({ name: "home" }, true))}
+        {entry("search", "Search", icons.search, () => current !== "search" && go({ name: "search" }, current !== "home"))}
         {(libraries ?? [])
           .filter((l) => videoKinds.indexOf(l.kind) >= 0)
           .map((l) =>

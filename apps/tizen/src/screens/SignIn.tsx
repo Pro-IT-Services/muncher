@@ -1,25 +1,43 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, Muncher, parseServer, type DeviceCode, type SignedIn } from "../api";
+import { ApiError, Muncher, parseServer, TWO_FACTOR_SETUP_MESSAGE, type DeviceCode, type SignedIn } from "../api";
 import { Monogram, useApp } from "../app";
 import { focusEl, restoreFocus } from "../nav";
-import { deviceInfo, lastServer, onTv, Keys } from "../platform";
+import { builtInServer, deviceInfo, lastServer, onTv, Keys } from "../platform";
 
-type Step = { name: "server" } | { name: "code"; server: string; code: DeviceCode } | { name: "password"; server: string };
+/** needCode: the account has two-factor sign-in, so the password step asks for a code too. */
+type Step = { name: "server" } | { name: "code"; server: string; code: DeviceCode } | { name: "password"; server: string; needCode?: boolean };
 
 /**
  * Sign in: type the server's address, then approve the code shown here on a phone or computer
- * (`/link` on the server), or use a user name and password.
+ * (`/link` on the server), or use a user name and password (and a code from an authenticator
+ * app when the account has two-factor sign-in). message: why the person was signed out.
  */
-export function SignInScreen() {
+export function SignInScreen({ message }: { message?: string }) {
   const { signedIn } = useApp();
-  // In a browser during development the app is served next to the API, so that address is offered.
-  const [address, setAddress] = useState(() => lastServer().replace(/^https?:\/\//, "") || (onTv ? "" : window.location.host));
+  // The last server used; else, on a TV, the address a test build was made with; in a browser
+  // during development the app is served next to the API, so that address is offered.
+  const [address, setAddress] = useState(() => lastServer().replace(/^https?:\/\//, "") || (onTv ? builtInServer : window.location.host));
   const [step, setStep] = useState<Step>({ name: "server" });
-  const [error, setError] = useState("");
+  const [error, setError] = useState(message ?? "");
   const [busy, setBusy] = useState(false);
 
-  async function finish(server: string, s: SignedIn) {
+  /** False when the account can't be used here yet: it must turn on two-factor sign-in first. */
+  async function finish(server: string, s: SignedIn): Promise<boolean> {
+    if (s.mustSetUpTwoFactor || s.user?.mustSetUpTwoFactor) {
+      void new Muncher(server, s.token).signOut().catch(() => {});
+      setError(TWO_FACTOR_SETUP_MESSAGE);
+      return false;
+    }
     signedIn({ server, token: s.token, displayName: s.user?.displayName || s.user?.username || "" });
+    return true;
+  }
+
+  async function startCode(server: string) {
+    try {
+      setStep({ name: "code", server, code: await new Muncher(server).startDeviceSignIn(deviceInfo()) });
+    } catch {
+      setStep({ name: "server" });
+    }
   }
 
   async function connect() {
@@ -50,18 +68,16 @@ export function SignInScreen() {
           server={step.server}
           code={step.code}
           error={error}
-          onApproved={(s) => void finish(step.server, s)}
+          onApproved={(s) => {
+            void finish(step.server, s).then((ok) => {
+              if (!ok) setStep({ name: "server" });
+            });
+          }}
           onFailed={(msg) => {
             setError(msg);
             setStep({ name: "server" });
           }}
-          onRenew={async () => {
-            try {
-              setStep({ name: "code", server: step.server, code: await new Muncher(step.server).startDeviceSignIn(deviceInfo()) });
-            } catch {
-              setStep({ name: "server" });
-            }
-          }}
+          onRenew={() => void startCode(step.server)}
           onPassword={() => {
             setError("");
             setStep({ name: "password", server: step.server });
@@ -76,17 +92,32 @@ export function SignInScreen() {
         <PasswordStep
           busy={busy}
           error={error}
+          needCode={!!step.needCode}
           onBack={() => {
             setError("");
             setStep({ name: "server" });
           }}
-          onSubmit={async (user, pass) => {
+          onDeviceCode={() => {
+            setError("");
+            void startCode(step.server);
+          }}
+          onSubmit={async (user, pass, code) => {
             setBusy(true);
             setError("");
             try {
-              await finish(step.server, await new Muncher(step.server).signIn(user, pass, deviceInfo()));
+              await finish(step.server, await new Muncher(step.server).signIn(user, pass, deviceInfo(), step.needCode ? code : undefined));
             } catch (e) {
-              setError(e instanceof ApiError && e.status === 401 ? "The user name or password is wrong." : "Signing in failed. Check the network.");
+              const c = e instanceof ApiError ? e.code : "";
+              if (c === "totp_required") {
+                // The name and password were right: keep them and ask for the code.
+                setStep({ name: "password", server: step.server, needCode: true });
+                if (step.needCode) setError("Type the code from your authenticator app, or a recovery code.");
+              } else if (c === "totp_invalid") setError("That code is wrong or was used already.");
+              else if (c === "totp_unreadable") setError((e as ApiError).message);
+              else if (c === "2fa_setup_required") setError(TWO_FACTOR_SETUP_MESSAGE);
+              else if (e instanceof ApiError && e.status === 401) setError("The user name or password is wrong.");
+              else if (e instanceof ApiError && e.status === 429) setError(e.message);
+              else setError("Signing in failed. Check the network.");
             } finally {
               setBusy(false);
             }
@@ -200,18 +231,41 @@ function CodeStep(props: {
   );
 }
 
-function PasswordStep(props: { busy: boolean; error: string; onSubmit: (u: string, p: string) => void; onBack: () => void }) {
+/**
+ * User name and password; for an account with two-factor sign-in, a code field comes up once
+ * the server asks for it, and the name and password stay as typed.
+ */
+function PasswordStep(props: {
+  busy: boolean;
+  error: string;
+  needCode: boolean;
+  onSubmit: (u: string, p: string, code: string) => void;
+  onBack: () => void;
+  onDeviceCode: () => void;
+}) {
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
+  const [code, setCode] = useState("");
+  const submit = () => props.onSubmit(user, pass, code.replace(/\s+/g, ""));
   return (
     <div className="signin">
       <div className="logo"><Monogram /></div>
       <h1 className="title">Sign in with a password</h1>
-      <Field value={user} onChange={setUser} placeholder="User name" first />
-      <Field value={pass} onChange={setPass} placeholder="Password" secret onDone={() => props.onSubmit(user, pass)} />
+      <Field value={user} onChange={setUser} placeholder="User name" first={!props.needCode} />
+      <Field value={pass} onChange={setPass} placeholder="Password" secret onDone={props.needCode ? undefined : submit} />
+      {props.needCode && (
+        <>
+          <Field value={code} onChange={setCode} placeholder="Code from your authenticator app, or a recovery code" first onDone={submit} />
+          <div>
+            <div className="btn link" data-focus="" tabIndex={-1} onClick={props.onDeviceCode}>
+              Or sign in with a code from another device instead
+            </div>
+          </div>
+        </>
+      )}
       {props.error && <p className="body error">{props.error}</p>}
       <div>
-        <div className="btn large" data-focus="" tabIndex={-1} onClick={() => props.onSubmit(user, pass)}>
+        <div className="btn large" data-focus="" tabIndex={-1} onClick={submit}>
           {props.busy ? "Signing in…" : "Sign in"}
         </div>
         <div className="btn large" data-focus="" tabIndex={-1} onClick={props.onBack}>

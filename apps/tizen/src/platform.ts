@@ -13,6 +13,12 @@ declare global {
 
 export const onTv = typeof window !== "undefined" && !!window.tizen && !!window.webapis;
 
+/**
+ * A server address built into a test build (VITE_MUNCHER_SERVER, usually in .env.local), filled
+ * in on the TV's sign-in screen so a fresh install needs no typing. Empty in a normal build.
+ */
+export const builtInServer: string = ((import.meta.env.VITE_MUNCHER_SERVER as string | undefined) ?? "").trim();
+
 /** Remote keys by key code: Samsung's own codes plus the browser's for development. */
 export const Keys = {
   left: 37,
