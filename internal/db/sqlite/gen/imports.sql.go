@@ -10,6 +10,33 @@ import (
 	"database/sql"
 )
 
+const addImportRating = `-- name: AddImportRating :execrows
+INSERT INTO user_ratings (user_id, item_id, rating, updated_at)
+VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT (user_id, item_id) DO NOTHING
+`
+
+type AddImportRatingParams struct {
+	UserID    string
+	ItemID    string
+	Rating    int64
+	UpdatedAt int64
+}
+
+// A thumb only where the person has none (one given meanwhile stays).
+func (q *Queries) AddImportRating(ctx context.Context, arg AddImportRatingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addImportRating,
+		arg.UserID,
+		arg.ItemID,
+		arg.Rating,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countImportLinks = `-- name: CountImportLinks :one
 SELECT COUNT(*) FROM import_links WHERE source_key = ?1
 `
@@ -108,7 +135,7 @@ func (q *Queries) ImportCatalogExternalIDs(ctx context.Context) ([]ItemExternalI
 }
 
 const importCatalogItems = `-- name: ImportCatalogItems :many
-SELECT id, kind, title, original_title, year, show_id, parent_index_number, index_number, index_number_end
+SELECT id, kind, title, original_title, year, show_id, parent_index_number, index_number, index_number_end, runtime_ms
 FROM items WHERE kind IN ('movie', 'show', 'episode', 'track')
 ORDER BY id
 `
@@ -123,6 +150,7 @@ type ImportCatalogItemsRow struct {
 	ParentIndexNumber sql.NullInt64
 	IndexNumber       sql.NullInt64
 	IndexNumberEnd    sql.NullInt64
+	RuntimeMs         sql.NullInt64
 }
 
 // Every movie, show, episode and song, for matching imported titles.
@@ -145,6 +173,7 @@ func (q *Queries) ImportCatalogItems(ctx context.Context) ([]ImportCatalogItemsR
 			&i.ParentIndexNumber,
 			&i.IndexNumber,
 			&i.IndexNumberEnd,
+			&i.RuntimeMs,
 		); err != nil {
 			return nil, err
 		}
@@ -238,6 +267,47 @@ func (q *Queries) InsertImportRun(ctx context.Context, arg InsertImportRunParams
 	return err
 }
 
+const listBusyImportRuns = `-- name: ListBusyImportRuns :many
+SELECT id, source_kind, source_key, label, settings, state, report, error, job_id, created_by, created_at, updated_at, finished_at FROM import_runs WHERE state IN ('previewing', 'applying') ORDER BY created_at, id
+`
+
+func (q *Queries) ListBusyImportRuns(ctx context.Context) ([]ImportRun, error) {
+	rows, err := q.db.QueryContext(ctx, listBusyImportRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ImportRun{}
+	for rows.Next() {
+		var i ImportRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.SourceKind,
+			&i.SourceKey,
+			&i.Label,
+			&i.Settings,
+			&i.State,
+			&i.Report,
+			&i.Error,
+			&i.JobID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listImportRuns = `-- name: ListImportRuns :many
 SELECT id, source_kind, source_key, label, settings, state, report, error, job_id, created_by, created_at, updated_at, finished_at FROM import_runs ORDER BY created_at DESC, id DESC LIMIT ?1
 `
@@ -277,6 +347,25 @@ func (q *Queries) ListImportRuns(ctx context.Context, lim int64) ([]ImportRun, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const setImportRunJob = `-- name: SetImportRunJob :execrows
+UPDATE import_runs SET job_id = ?1
+WHERE id = ?2 AND state IN ('previewing', 'applying')
+`
+
+type SetImportRunJobParams struct {
+	JobID string
+	ID    string
+}
+
+// Only while the run waits for its job: a job that already ended keeps its result.
+func (q *Queries) SetImportRunJob(ctx context.Context, arg SetImportRunJobParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setImportRunJob, arg.JobID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateImportRun = `-- name: UpdateImportRun :execrows

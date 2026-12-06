@@ -68,6 +68,7 @@ type ImportCatalogItem struct {
 	Season        *int   // episodes: parent index number
 	Episode       *int   // episodes: index number
 	EpisodeEnd    *int   // episodes: last number of a file with several
+	RuntimeMs     *int64 // nil when not known
 }
 
 // ImportExternalID is a title's id on another site (tmdb, imdb, tvdb, musicbrainz).

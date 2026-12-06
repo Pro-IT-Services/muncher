@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"muncher/internal/db"
 	"muncher/internal/db/postgres/gen"
@@ -146,7 +147,7 @@ func (x importRepo) Catalog(ctx context.Context) (*domain.ImportCatalog, error) 
 	for i, r := range items {
 		c.Items[i] = domain.ImportCatalogItem{ID: r.ID.String(), Kind: domain.ItemKind(r.Kind), Title: r.Title,
 			OriginalTitle: r.OriginalTitle, Year: fromI32(r.Year), ShowID: idStr(r.ShowID),
-			Season: fromI32(r.ParentIndexNumber), Episode: fromI32(r.IndexNumber), EpisodeEnd: fromI32(r.IndexNumberEnd)}
+			Season: fromI32(r.ParentIndexNumber), Episode: fromI32(r.IndexNumber), EpisodeEnd: fromI32(r.IndexNumberEnd), RuntimeMs: r.RuntimeMs}
 	}
 	for i, r := range ids {
 		c.ExternalIDs[i] = domain.ImportExternalID{ItemID: r.ItemID.String(), Provider: r.Provider, Value: r.ExternalID}
@@ -155,4 +156,57 @@ func (x importRepo) Catalog(ctx context.Context) (*domain.ImportCatalog, error) 
 		c.Paths[i] = domain.ImportPath{ItemID: r.ItemID.String(), Path: r.Path}
 	}
 	return c, nil
+}
+
+func (x importRepo) SetJob(ctx context.Context, id, jobID string) error {
+	u, ok := pid(id)
+	if !ok {
+		return nil // no such run
+	}
+	_, err := x.q.SetImportRunJob(ctx, gen.SetImportRunJobParams{JobID: jobID, ID: u})
+	return mapErr(err)
+}
+
+func (x importRepo) BusyRuns(ctx context.Context) ([]*domain.ImportRun, error) {
+	rows, err := x.q.ListBusyImportRuns(ctx)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]*domain.ImportRun, len(rows))
+	for i, r := range rows {
+		out[i] = importRunOf(r)
+	}
+	return out, nil
+}
+
+// WriteUserData writes only if the row is still as seen: transactions here
+// may run side by side, and a play saved after the import read the row
+// must not be overwritten by state merged from the older read.
+func (x importRepo) WriteUserData(ctx context.Context, next, seen *domain.UserItemData) (bool, error) {
+	u, err := ids(next.UserID, next.ItemID)
+	if err != nil {
+		return false, err
+	}
+	p := gen.ImportUserItemDataParams{UserID: u[0], ItemID: u[1], Played: next.Played, PlayCount: int32(next.PlayCount),
+		PositionMs: next.PositionMs, LastPlayedAt: optMs(next.LastPlayedAt), IsFavorite: next.Favorite,
+		UpdatedAt: db.Millis(next.UpdatedAt), SeenUpdatedAt: -1, SeenLastPlayedAt: -1}
+	if seen != nil {
+		p.SeenUpdatedAt, p.SeenPlayed, p.SeenPlayCount = db.Millis(seen.UpdatedAt), seen.Played, int64(seen.PlayCount)
+		p.SeenPositionMs, p.SeenFavorite = seen.PositionMs, seen.Favorite
+		if seen.LastPlayedAt != nil {
+			p.SeenLastPlayedAt = db.Millis(*seen.LastPlayedAt)
+		}
+	}
+	n, err := x.q.ImportUserItemData(ctx, p)
+	return n > 0, mapErr(err)
+}
+
+func (x importRepo) AddRating(ctx context.Context, userID, itemID string, rating int, at time.Time) (bool, error) {
+	u, err := ids(userID, itemID)
+	if err != nil {
+		return false, err
+	}
+	n, err := x.q.AddImportRating(ctx, gen.AddImportRatingParams{UserID: u[0], ItemID: u[1], Rating: int16(rating),
+		UpdatedAt: db.Millis(at)})
+	return n > 0, mapErr(err)
 }

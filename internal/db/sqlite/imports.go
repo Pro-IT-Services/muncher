@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"muncher/internal/db"
 	"muncher/internal/db/sqlite/gen"
@@ -111,7 +113,7 @@ func (x importRepo) Catalog(ctx context.Context) (*domain.ImportCatalog, error) 
 	for i, r := range items {
 		c.Items[i] = domain.ImportCatalogItem{ID: r.ID, Kind: domain.ItemKind(r.Kind), Title: r.Title,
 			OriginalTitle: r.OriginalTitle, Year: intp(r.Year), ShowID: r.ShowID.String, Season: intp(r.ParentIndexNumber),
-			Episode: intp(r.IndexNumber), EpisodeEnd: intp(r.IndexNumberEnd)}
+			Episode: intp(r.IndexNumber), EpisodeEnd: intp(r.IndexNumberEnd), RuntimeMs: int64p(r.RuntimeMs)}
 	}
 	for i, r := range ids {
 		c.ExternalIDs[i] = domain.ImportExternalID{ItemID: r.ItemID, Provider: r.Provider, Value: r.ExternalID}
@@ -120,4 +122,56 @@ func (x importRepo) Catalog(ctx context.Context) (*domain.ImportCatalog, error) 
 		c.Paths[i] = domain.ImportPath{ItemID: r.ItemID, Path: r.Path}
 	}
 	return c, nil
+}
+
+func (x importRepo) SetJob(ctx context.Context, id, jobID string) error {
+	_, err := x.w.SetImportRunJob(ctx, gen.SetImportRunJobParams{JobID: jobID, ID: id})
+	return mapErr(err)
+}
+
+func (x importRepo) BusyRuns(ctx context.Context) ([]*domain.ImportRun, error) {
+	rows, err := x.r.ListBusyImportRuns(ctx)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]*domain.ImportRun, len(rows))
+	for i, r := range rows {
+		out[i] = importRunOf(r)
+	}
+	return out, nil
+}
+
+// WriteUserData writes only if the row is still as seen, like PostgreSQL's
+// conditional write. SQLite runs one writing transaction at a time, so
+// reading the row again here, in the caller's transaction, is enough.
+func (x importRepo) WriteUserData(ctx context.Context, next, seen *domain.UserItemData) (bool, error) {
+	cur, err := userDataRepo(x).Get(ctx, next.UserID, next.ItemID)
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		if seen != nil {
+			return false, nil
+		}
+	case err != nil:
+		return false, err
+	case seen == nil || !sameUserData(cur, seen):
+		return false, nil
+	}
+	if err := userDataRepo(x).Upsert(ctx, next); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func sameUserData(a, b *domain.UserItemData) bool {
+	if a.Played != b.Played || a.PlayCount != b.PlayCount || a.PositionMs != b.PositionMs || a.Favorite != b.Favorite ||
+		db.Millis(a.UpdatedAt) != db.Millis(b.UpdatedAt) || (a.LastPlayedAt == nil) != (b.LastPlayedAt == nil) {
+		return false
+	}
+	return a.LastPlayedAt == nil || db.Millis(*a.LastPlayedAt) == db.Millis(*b.LastPlayedAt)
+}
+
+func (x importRepo) AddRating(ctx context.Context, userID, itemID string, rating int, at time.Time) (bool, error) {
+	n, err := x.w.AddImportRating(ctx, gen.AddImportRatingParams{UserID: userID, ItemID: itemID, Rating: int64(rating),
+		UpdatedAt: db.Millis(at)})
+	return n > 0, mapErr(err)
 }

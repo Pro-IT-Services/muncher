@@ -17,6 +17,14 @@ UPDATE import_runs SET source_key = sqlc.arg(source_key), label = sqlc.arg(label
   updated_at = sqlc.arg(updated_at), finished_at = sqlc.narg(finished_at)
 WHERE id = sqlc.arg(id);
 
+-- name: SetImportRunJob :execrows
+-- Only while the run waits for its job: a job that already ended keeps its result.
+UPDATE import_runs SET job_id = sqlc.arg(job_id)
+WHERE id = sqlc.arg(id) AND state IN ('previewing', 'applying');
+
+-- name: ListBusyImportRuns :many
+SELECT * FROM import_runs WHERE state IN ('previewing', 'applying') ORDER BY created_at, id;
+
 -- name: DeleteImportRun :execrows
 DELETE FROM import_runs WHERE id = sqlc.arg(id);
 
@@ -35,7 +43,7 @@ SELECT COUNT(*) FROM import_links WHERE source_key = sqlc.arg(source_key);
 
 -- name: ImportCatalogItems :many
 -- Every movie, show, episode and song, for matching imported titles.
-SELECT id, kind, title, original_title, year, show_id, parent_index_number, index_number, index_number_end
+SELECT id, kind, title, original_title, year, show_id, parent_index_number, index_number, index_number_end, runtime_ms
 FROM items WHERE kind IN ('movie', 'show', 'episode', 'track')
 ORDER BY id;
 
@@ -52,3 +60,9 @@ JOIN media_versions v ON v.id = f.version_id
 JOIN items i ON i.id = v.item_id
 WHERE i.kind IN ('movie', 'episode', 'track')
 ORDER BY f.path;
+
+-- name: AddImportRating :execrows
+-- A thumb only where the person has none (one given meanwhile stays).
+INSERT INTO user_ratings (user_id, item_id, rating, updated_at)
+VALUES (sqlc.arg(user_id), sqlc.arg(item_id), sqlc.arg(rating), sqlc.arg(updated_at))
+ON CONFLICT (user_id, item_id) DO NOTHING;

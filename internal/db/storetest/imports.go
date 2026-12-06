@@ -105,6 +105,8 @@ func testImports(t *testing.T, s db.Store) {
 	shows := newLibrary(t, s, domain.LibraryShows, "/tv")
 	movie := insertTitled(t, s, movies, domain.ItemMovie, "movie:heat", "Heat", "", "")
 	movie.Year, movie.OriginalTitle, movie.MatchState = ip(1995), "Heat (original)", domain.MatchManual
+	rt := int64(10_200_000)
+	movie.RuntimeMs = &rt
 	must(t, s.Items().UpdateNaming(c, movie))
 	must(t, s.Metadata().UpdateItem(c, movie))
 	must(t, s.Metadata().SetExternalIDs(c, movie.ID, map[string]string{"tmdb": "949", "imdb": "tt0113277", "fanart": "x"}))
@@ -126,7 +128,7 @@ func testImports(t *testing.T, s db.Store) {
 		t.Fatalf("catalogue items (no seasons): %+v", cat.Items)
 	}
 	if m := byID[movie.ID]; m.Kind != domain.ItemMovie || m.Title != "Heat" || m.OriginalTitle != "Heat (original)" ||
-		m.Year == nil || *m.Year != 1995 || m.ShowID != "" {
+		m.Year == nil || *m.Year != 1995 || m.ShowID != "" || m.RuntimeMs == nil || *m.RuntimeMs != rt {
 		t.Fatalf("movie: %+v", m)
 	}
 	if e := byID[ep.ID]; e.ShowID != show.ID || e.Season == nil || *e.Season != 1 || e.Episode == nil || *e.Episode != 2 ||
@@ -143,4 +145,63 @@ func testImports(t *testing.T, s db.Store) {
 	if len(paths) != 2 || paths["/m/Heat (1995)/Heat.mkv"] != movie.ID || paths["/tv/The Show/S01E02-E03.mkv"] != ep.ID {
 		t.Fatalf("paths: %+v", cat.Paths)
 	}
+
+	// Merged watch state is written over the row as it was read.
+	next := &domain.UserItemData{UserID: ann.ID, ItemID: movie.ID, Played: true, PlayCount: 2, LastPlayedAt: &done, UpdatedAt: now}
+	if ok, err := s.Imports().WriteUserData(c, next, nil); err != nil || !ok {
+		t.Fatalf("first write: %v %v", ok, err)
+	}
+	cur, err := s.UserData().Get(c, ann.ID, movie.ID)
+	must(t, err)
+	if !cur.Played || cur.PlayCount != 2 || cur.LastPlayedAt == nil || !cur.LastPlayedAt.Equal(done) {
+		t.Fatalf("written: %+v", cur)
+	}
+	again := *cur
+	again.PlayCount, again.UpdatedAt = 3, now.Add(time.Hour)
+	if ok, err := s.Imports().WriteUserData(c, &again, cur); err != nil || !ok {
+		t.Fatalf("write over the row as read: %v %v", ok, err)
+	}
+	if got, _ := s.UserData().Get(c, ann.ID, movie.ID); got.PlayCount != 3 {
+		t.Fatalf("second write: %+v", got)
+	}
+	// A row changed since it was read (a player saved a place) is left as
+	// it is, and so is a row that appeared after none was read.
+	stale := again
+	stale.PositionMs, stale.UpdatedAt = 1, now.Add(2*time.Hour)
+	if ok, err := s.Imports().WriteUserData(c, &stale, cur); err != nil || ok {
+		t.Fatalf("write over a changed row: %v %v", ok, err)
+	}
+	if ok, err := s.Imports().WriteUserData(c, &stale, nil); err != nil || ok {
+		t.Fatalf("write over a row that appeared: %v %v", ok, err)
+	}
+	if got, _ := s.UserData().Get(c, ann.ID, movie.ID); got.PlayCount != 3 || got.PositionMs != 0 {
+		t.Fatalf("changed row overwritten: %+v", got)
+	}
+
+	// Thumbs only where there are none.
+	if ok, err := s.Imports().AddRating(c, ann.ID, movie.ID, domain.RatingDown, now); err != nil || !ok {
+		t.Fatalf("first thumb: %v %v", ok, err)
+	}
+	if ok, err := s.Imports().AddRating(c, ann.ID, movie.ID, domain.RatingUp, now); err != nil || ok {
+		t.Fatalf("second thumb: %v %v", ok, err)
+	}
+	if r, _ := s.Recommend().Rating(c, ann.ID, movie.ID); r != domain.RatingDown {
+		t.Fatalf("thumb kept: %d", r)
+	}
+
+	// Runs waiting for their job, and setting the job only while they wait.
+	busy, err := s.Imports().BusyRuns(c)
+	must(t, err)
+	if len(busy) != 1 || busy[0].ID != second.ID {
+		t.Fatalf("busy runs: %+v", busy)
+	}
+	must(t, s.Imports().SetJob(c, second.ID, "job-2"))
+	must(t, s.Imports().SetJob(c, first.ID, "job-9")) // previewed: left alone
+	if got, _ := s.Imports().GetRun(c, second.ID); got.JobID != "job-2" {
+		t.Fatalf("job of a waiting run: %+v", got)
+	}
+	if got, _ := s.Imports().GetRun(c, first.ID); got.JobID != "job-1" {
+		t.Fatalf("job of a finished run: %+v", got)
+	}
+	must(t, s.Imports().SetJob(c, "not-an-id", "job-3"))
 }

@@ -199,6 +199,16 @@ type ImportRepo interface {
 	Link(ctx context.Context, sourceKey, sourcePlaylist, userID string) (string, error)
 	SetLink(ctx context.Context, l *domain.ImportLink) error
 	CountLinks(ctx context.Context, sourceKey string) (int64, error)
+	// SetJob stores the job of a run that still waits for it (a run whose
+	// job already ended is left as it is).
+	SetJob(ctx context.Context, id, jobID string) error
+	// BusyRuns lists the runs being previewed or applied.
+	BusyRuns(ctx context.Context) ([]*domain.ImportRun, error)
+	// WriteUserData stores merged watch state if the person's row is still
+	// as seen (seen nil: there was none); false when it changed meanwhile.
+	WriteUserData(ctx context.Context, next, seen *domain.UserItemData) (bool, error)
+	// AddRating gives a thumb where the person has none; false when they have one.
+	AddRating(ctx context.Context, userID, itemID string, rating int, at time.Time) (bool, error)
 	// Catalog reads every movie, show, episode and song with its ids on
 	// other sites and its files.
 	Catalog(ctx context.Context) (*domain.ImportCatalog, error)

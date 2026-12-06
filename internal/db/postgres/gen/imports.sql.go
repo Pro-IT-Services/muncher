@@ -11,6 +11,33 @@ import (
 	"github.com/google/uuid"
 )
 
+const addImportRating = `-- name: AddImportRating :execrows
+INSERT INTO user_ratings (user_id, item_id, rating, updated_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id, item_id) DO NOTHING
+`
+
+type AddImportRatingParams struct {
+	UserID    uuid.UUID
+	ItemID    uuid.UUID
+	Rating    int16
+	UpdatedAt int64
+}
+
+// A thumb only where the person has none (one given meanwhile stays).
+func (q *Queries) AddImportRating(ctx context.Context, arg AddImportRatingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addImportRating,
+		arg.UserID,
+		arg.ItemID,
+		arg.Rating,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countImportLinks = `-- name: CountImportLinks :one
 SELECT COUNT(*) FROM import_links WHERE source_key = $1
 `
@@ -106,7 +133,7 @@ func (q *Queries) ImportCatalogExternalIDs(ctx context.Context) ([]ItemExternalI
 }
 
 const importCatalogItems = `-- name: ImportCatalogItems :many
-SELECT id, kind, title, original_title, year, show_id, parent_index_number, index_number, index_number_end
+SELECT id, kind, title, original_title, year, show_id, parent_index_number, index_number, index_number_end, runtime_ms
 FROM items WHERE kind IN ('movie', 'show', 'episode', 'track')
 ORDER BY id
 `
@@ -121,6 +148,7 @@ type ImportCatalogItemsRow struct {
 	ParentIndexNumber *int32
 	IndexNumber       *int32
 	IndexNumberEnd    *int32
+	RuntimeMs         *int64
 }
 
 // Every movie, show, episode and song, for matching imported titles.
@@ -143,6 +171,7 @@ func (q *Queries) ImportCatalogItems(ctx context.Context) ([]ImportCatalogItemsR
 			&i.ParentIndexNumber,
 			&i.IndexNumber,
 			&i.IndexNumberEnd,
+			&i.RuntimeMs,
 		); err != nil {
 			return nil, err
 		}
@@ -185,6 +214,66 @@ func (q *Queries) ImportCatalogPaths(ctx context.Context) ([]ImportCatalogPathsR
 		return nil, err
 	}
 	return items, nil
+}
+
+const importUserItemData = `-- name: ImportUserItemData :execrows
+INSERT INTO user_item_data (user_id, item_id, played, play_count, position_ms, last_played_at, is_favorite, updated_at)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8)
+ON CONFLICT (user_id, item_id) DO UPDATE
+SET played = excluded.played, play_count = excluded.play_count, position_ms = excluded.position_ms,
+    last_played_at = excluded.last_played_at, is_favorite = excluded.is_favorite, updated_at = excluded.updated_at
+WHERE user_item_data.updated_at = CAST($9 AS BIGINT)
+  AND user_item_data.played = $10
+  AND user_item_data.play_count = CAST($11 AS BIGINT)
+  AND user_item_data.position_ms = CAST($12 AS BIGINT)
+  AND COALESCE(user_item_data.last_played_at, -1) = CAST($13 AS BIGINT)
+  AND user_item_data.is_favorite = $14
+`
+
+type ImportUserItemDataParams struct {
+	UserID           uuid.UUID
+	ItemID           uuid.UUID
+	Played           bool
+	PlayCount        int32
+	PositionMs       int64
+	LastPlayedAt     *int64
+	IsFavorite       bool
+	UpdatedAt        int64
+	SeenUpdatedAt    int64
+	SeenPlayed       bool
+	SeenPlayCount    int64
+	SeenPositionMs   int64
+	SeenLastPlayedAt int64
+	SeenFavorite     bool
+}
+
+// (PostgreSQL only: the SQLite repository compares in Go, inside its one
+// writing transaction at a time.)
+// Writes merged watch state only if the row is still as it was read (no
+// row: seen_updated_at -1), so a write that came in between is never
+// overwritten; the caller reads again and merges anew.
+func (q *Queries) ImportUserItemData(ctx context.Context, arg ImportUserItemDataParams) (int64, error) {
+	result, err := q.db.Exec(ctx, importUserItemData,
+		arg.UserID,
+		arg.ItemID,
+		arg.Played,
+		arg.PlayCount,
+		arg.PositionMs,
+		arg.LastPlayedAt,
+		arg.IsFavorite,
+		arg.UpdatedAt,
+		arg.SeenUpdatedAt,
+		arg.SeenPlayed,
+		arg.SeenPlayCount,
+		arg.SeenPositionMs,
+		arg.SeenLastPlayedAt,
+		arg.SeenFavorite,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertImportRun = `-- name: InsertImportRun :exec
@@ -230,6 +319,44 @@ func (q *Queries) InsertImportRun(ctx context.Context, arg InsertImportRunParams
 	return err
 }
 
+const listBusyImportRuns = `-- name: ListBusyImportRuns :many
+SELECT id, source_kind, source_key, label, settings, state, report, error, job_id, created_by, created_at, updated_at, finished_at FROM import_runs WHERE state IN ('previewing', 'applying') ORDER BY created_at, id
+`
+
+func (q *Queries) ListBusyImportRuns(ctx context.Context) ([]ImportRun, error) {
+	rows, err := q.db.Query(ctx, listBusyImportRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ImportRun{}
+	for rows.Next() {
+		var i ImportRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.SourceKind,
+			&i.SourceKey,
+			&i.Label,
+			&i.Settings,
+			&i.State,
+			&i.Report,
+			&i.Error,
+			&i.JobID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listImportRuns = `-- name: ListImportRuns :many
 SELECT id, source_kind, source_key, label, settings, state, report, error, job_id, created_by, created_at, updated_at, finished_at FROM import_runs ORDER BY created_at DESC, id DESC LIMIT $1
 `
@@ -266,6 +393,25 @@ func (q *Queries) ListImportRuns(ctx context.Context, lim int32) ([]ImportRun, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const setImportRunJob = `-- name: SetImportRunJob :execrows
+UPDATE import_runs SET job_id = $1
+WHERE id = $2 AND state IN ('previewing', 'applying')
+`
+
+type SetImportRunJobParams struct {
+	JobID string
+	ID    uuid.UUID
+}
+
+// Only while the run waits for its job: a job that already ended keeps its result.
+func (q *Queries) SetImportRunJob(ctx context.Context, arg SetImportRunJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setImportRunJob, arg.JobID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateImportRun = `-- name: UpdateImportRun :execrows
