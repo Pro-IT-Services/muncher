@@ -7,10 +7,12 @@ Jellyfin-compatible one.
 | Module | What it is |
 |---|---|
 | `core` | API client and models, the device profile sent to the server, default track choice, subtitle look, text formats. No UI; unit-tested on the JVM. |
-| `tv` | The Android TV, Google TV and Fire TV (Fire OS) app: Compose for TV, ExoPlayer. App ID `tv.muncher.app`. |
-| `phone` | Not started: phones and tablets, sharing `core`. |
+| `tv` | The one Muncher app for Android TV, Google TV, Fire TV (Fire OS), phones and tablets: Compose, ExoPlayer. App ID `tv.muncher.app`. It picks its layout from the device (`ui/Adapt.kt`): the remote layout on a TV, touch layouts on phones (upright or on their side) and tablets. The module keeps its old name. |
 
-## What the TV app does today
+## What the app does today
+
+Everything below works on TVs, phones and tablets; on a touch screen a tap stands for OK and a
+long touch for holding OK.
 
 - Sign in with a code shown on the TV and approved at `<server>/link` (or by scanning its QR
   code, which opens `/link?code=…`), or with a user name and password. Accounts with two-factor
@@ -64,7 +66,7 @@ Needs the Android SDK with platform 37.1 and a JDK 17 or newer (Android Studio's
 On Windows:
 
 ```powershell
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"   # Android Studio's own JDK
 .\gradlew.bat :core:testDebugUnitTest :tv:assembleDebug
 ```
 
@@ -72,9 +74,9 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 The APK is `tv/build/outputs/apk/debug/tv-debug.apk`; install it with
 `adb install -r tv/build/outputs/apk/debug/tv-debug.apk`.
 
-In an emulator the development server on the host is `10.0.2.2:<port>`. Any emulator image works
-(the app runs in landscape and takes arrow keys and Enter as the remote); an Android TV image
-shows the TV launcher banner too.
+In an emulator the development server on the host is `10.0.2.2:<port>`. A phone or tablet image
+shows the touch layouts; an Android TV image shows the remote layout and the TV launcher banner.
+Publishing on Google Play: `docs/google-play.md`.
 
 ## Dependencies
 

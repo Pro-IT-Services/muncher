@@ -60,6 +60,13 @@ a program, or an `ffmpeg` folder beside it, that other users could replace.
 
 `muncher service uninstall` removes the service again; the data is kept.
 
+## Apps
+
+Muncher's own apps are in [`apps/`](apps/): [Android](apps/android/README.md) (TV, phone and
+tablet in one app), [Samsung TVs](apps/tizen) and [Apple TV, iPhone and iPad](apps/apple).
+They are not in the app stores yet. Until then, use the web app, the Jellyfin apps (switch
+them on under *Server → Apps*) or Chromecast.
+
 ## Signing in
 
 Administrators turn on **two-factor sign-in** (an authenticator app such as Aegis,
