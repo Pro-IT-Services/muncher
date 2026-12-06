@@ -3,7 +3,7 @@
 What changed in each release. The release workflow publishes a version's section as its
 release notes and stops if the tag has no section here, so add one before tagging.
 
-## v0.5.0 (2026-12-06)
+## v0.5.1 (2026-12-06)
 
 ### Project
 
@@ -118,6 +118,8 @@ release notes and stops if the tag has no section here, so add one before taggin
 - Database migrations 00019 to 00027 run at start (with the usual automatic backup first).
 - Single sign-on client secrets and channel secrets are encrypted with `secret.key`: keep a
   copy of it with your backups.
+
+(v0.5.0 was tagged but not published.)
 
 ## v0.4.0 (2026-12-03)
 
