@@ -79,9 +79,22 @@ release notes and stops if the tag has no section here, so add one before taggin
 - App passwords need your account password (and two-factor code) to create; changing or
   resetting the account password revokes them all. Admins can list and revoke them.
 
+### Moving from Plex, Jellyfin or Emby
+
+- Import watched titles, play counts, resume positions, favourites, thumbs and song playlists
+  into existing accounts, under *Server → Import* (owner only).
+- Jellyfin and Emby are read over their API with an admin API key, which is never stored.
+  Plex is read from a copy of its database file.
+- A preview shows what was found and matched for each person before anything changes.
+- Titles match by TMDB, IMDb, TVDB or MusicBrainz id, then by file path (with folder
+  rewrites), then by title and year or by show and episode number when only one title fits.
+- Your progress in Muncher is never lowered, favourites are only added, thumbs only filled in,
+  and titles a person may not see are skipped. Running it again is safe: playlists made earlier
+  are added to, not duplicated.
+
 ### Upgrading
 
-- Database migrations 00019 to 00026 run at start (with the usual automatic backup first).
+- Database migrations 00019 to 00027 run at start (with the usual automatic backup first).
 - Single sign-on client secrets and channel secrets are encrypted with `secret.key`: keep a
   copy of it with your backups.
 
