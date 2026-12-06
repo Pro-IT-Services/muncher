@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -115,7 +116,8 @@ func fetchPlex(path string) (*Snapshot, error) {
 }
 
 // A file whose read tables are views (which could compute endless or huge
-// rows), have computed columns or are missing is refused before it is read.
+// rows), have computed columns or indexes on expressions, or that lacks a
+// required table, is refused before it is read.
 func TestPlexSchemaRefused(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -125,7 +127,9 @@ func TestPlexSchemaRefused(t *testing.T) {
 			(SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i AS id, printf('%.*c', 1000000, 'x') AS name FROM n`}},
 		{"generated column", []string{`DROP TABLE tags`, `CREATE TABLE tags (id INTEGER PRIMARY KEY, metadata_item_id INTEGER,
 			tag VARCHAR(255), tag_type INTEGER, big TEXT GENERATED ALWAYS AS (printf('%.*c', 1000, 'x')) VIRTUAL)`}},
-		{"missing", []string{`DROP TABLE taggings`}},
+		{"expression index", []string{`CREATE INDEX capped_titles ON metadata_items (substr(title, 1, 400))`}},
+		{"missing watch state", []string{`DROP TABLE metadata_item_settings`}},
+		{"missing titles", []string{`DROP TABLE metadata_items`}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			path := makePlexDB(t)
@@ -161,15 +165,15 @@ func TestPlexLongValues(t *testing.T) {
 	}
 }
 
-// Playlists count against the run's budget, those without an owner too.
+// Playlists count against the run's budget, empty ones too.
 func TestPlexPlaylistsCounted(t *testing.T) {
 	path := makePlexDB(t)
 	alterPlex(t, path, fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 1000 UNION ALL SELECT i + 1 FROM n WHERE i < 2499)
 		INSERT INTO metadata_items (id, metadata_type, title) SELECT i, %d, 'p' FROM n`, plexPlaylist))
 	snap, err := fetchPlex(path)
 	must(t, err)
-	if snap.Ownerless != 1501 {
-		t.Fatalf("ownerless: %d", snap.Ownerless)
+	if snap.Ownerless != 1 || len(snap.Playlists["1"]) != 2 {
+		t.Fatalf("ownerless %d, the owner's %+v", snap.Ownerless, snap.Playlists["1"])
 	}
 	defer func(n int) { maxItems = n }(maxItems)
 	maxItems = 1000
@@ -178,6 +182,157 @@ func TestPlexPlaylistsCounted(t *testing.T) {
 	}
 	if _, err := fetchPlex(makePlexDB(t)); err != nil {
 		t.Fatalf("the file without them: %v", err)
+	}
+}
+
+// makeLargePlex writes a Plex file of a household of 4 people: titles
+// films, each with 4 ids on other sites and a file, of which each person
+// watched watched.
+func makeLargePlex(t *testing.T, titles, watched int) string {
+	t.Helper()
+	registerCollations()
+	path := filepath.Join(t.TempDir(), "large.db")
+	alterPlex(t, path, plexSchema,
+		`INSERT INTO accounts (id, name) VALUES (1, 'plexadmin'), (2, 'Ann'), (3, 'Bob'), (4, 'Cat')`,
+		fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+			INSERT INTO metadata_items (id, metadata_type, guid, title, year) SELECT i, %d, 'plex://movie/' || i, 'Film ' || i, 2000 FROM n`,
+			titles, plexMovie),
+		fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d),
+			k(k) AS (VALUES (0), (1), (2), (3))
+			INSERT INTO tags (id, tag, tag_type) SELECT i * 4 + k, CASE k WHEN 0 THEN 'tmdb://' WHEN 1 THEN 'imdb://tt'
+				WHEN 2 THEN 'tvdb://' ELSE 'mbid://' END || i, %d FROM n, k`, titles, plexGUIDTag),
+		`INSERT INTO taggings (metadata_item_id, tag_id) SELECT id / 4, id FROM tags`,
+		`INSERT INTO media_items (id, metadata_item_id) SELECT id, id FROM metadata_items`,
+		`INSERT INTO media_parts (media_item_id, file) SELECT id, '/data/movies/Film ' || id || '.mkv' FROM media_items`,
+		fmt.Sprintf(`INSERT INTO metadata_item_settings (account_id, guid, view_count, last_viewed_at)
+			SELECT a.id, m.guid, 1, 1700000000 FROM accounts a, metadata_items m WHERE (m.id + a.id * 97) %% %d < %d`,
+			titles, watched),
+	)
+	return path
+}
+
+// The run's limit counts titles and watch records, not each title's ids
+// and files: a large household fits. Scaled down 40 times (and the limit
+// with it), this is 4 people who watched 40,000 titles each out of 50,000,
+// each title with 4 ids and a file.
+func TestPlexLargeHousehold(t *testing.T) {
+	defer func(n int) { maxItems = n }(maxItems)
+	maxItems = MaxItems / 40
+	snap, err := fetchPlex(makeLargePlex(t, 1250, 1000))
+	must(t, err)
+	if len(snap.Items) != 1250 || len(snap.States["2"]) != 1000 || len(snap.Items["7"].IDs) < 2 || len(snap.Items["7"].Paths) != 1 {
+		t.Fatalf("items %d, ann's states %d, ids %v, paths %v", len(snap.Items), len(snap.States["2"]),
+			snap.Items["7"].IDs, snap.Items["7"].Paths)
+	}
+	// More watch records than the limit still end the run.
+	if _, err := fetchPlex(makeLargePlex(t, 3200, 3200)); !errors.Is(err, ErrTooMany) {
+		t.Fatalf("over the limit: %v", err)
+	}
+}
+
+// The raw guids and titles held while reading count against the text
+// budget, beside the titles made from them.
+func TestPlexRawText(t *testing.T) {
+	base, err := fetchPlex(makePlexDB(t))
+	must(t, err)
+	path := makePlexDB(t)
+	long := "plex://movie/" + strings.Repeat("x", 400)
+	alterPlex(t, path, `UPDATE metadata_items SET title = printf('%.*c', 400, 'x'), guid = '`+long+`' WHERE id = 13`,
+		`UPDATE metadata_item_settings SET guid = '`+long+`' WHERE guid = 'plex://movie/twins'`)
+	snap, err := fetchPlex(path)
+	must(t, err)
+	// Raw title +395, its cleaned title +195, the guid read with the title
+	// and with the watch state +395 each.
+	if d := snap.bytes - base.bytes; d < 395+195+395+395 {
+		t.Fatalf("text counted: %d more", d)
+	}
+}
+
+// Only the titles and the watch state are required: without the other
+// tables, the people are the accounts the watch state names, and there are
+// no ids, files or playlists.
+func TestPlexOptionalTables(t *testing.T) {
+	path := makePlexDB(t)
+	alterPlex(t, path, `DROP TABLE accounts`, `DROP TABLE library_sections`, `DROP TABLE tags`, `DROP TABLE taggings`,
+		`DROP TABLE media_items`, `DROP TABLE media_parts`, `DROP TABLE metadata_item_accounts`, `DROP TABLE play_queue_generators`)
+	snap, err := fetchPlex(path)
+	must(t, err)
+	names := map[string]string{}
+	for _, u := range snap.Users {
+		names[u.ID] = u.Name
+	}
+	if snap.SourceKey != "plex" || len(names) != 3 || names["2"] != "Plex account 2" || names["99"] == "" {
+		t.Fatalf("source %q, people %v", snap.SourceKey, names)
+	}
+	if len(snap.States["2"]) == 0 || len(snap.Playlists) != 0 || len(snap.Items["10"].IDs) != 0 || len(snap.Items["11"].Paths) != 0 {
+		t.Fatalf("states %d, playlists %v, heat %+v, alien %+v", len(snap.States["2"]), snap.Playlists, snap.Items["10"], snap.Items["11"])
+	}
+}
+
+// Without owner rows every playlist is the server owner's (account 1).
+func TestPlexPlaylistsWithoutOwnerRows(t *testing.T) {
+	path := makePlexDB(t)
+	alterPlex(t, path, `DROP TABLE metadata_item_accounts`)
+	snap, err := fetchPlex(path)
+	must(t, err)
+	if snap.Ownerless != 0 || len(snap.Playlists["1"]) != 4 || len(snap.Playlists["2"]) != 0 {
+		t.Fatalf("ownerless %d, playlists %+v", snap.Ownerless, snap.Playlists)
+	}
+}
+
+// noJobIDs is a store that cannot store a run's job id.
+type noJobIDs struct{ db.Store }
+
+func (s noJobIDs) Imports() db.ImportRepo { return noJobIDRepo{s.Store.Imports()} }
+
+type noJobIDRepo struct{ db.ImportRepo }
+
+func (noJobIDRepo) SetJob(context.Context, string, string) error {
+	return errors.New("the disk is full")
+}
+
+// A run whose job id could not be stored does not stay busy without a job
+// (which, after a while, would let a second import start beside it): its
+// job is stopped and the run fails.
+func TestJobIDNotStored(t *testing.T) {
+	e := newEnv(t, false)
+	f := newFake(t, domain.ImportJellyfin, testKey)
+	mediaFixture(f)
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
+	f.handle = func(w http.ResponseWriter, r *http.Request) bool {
+		select {
+		case <-block:
+		case <-r.Context().Done():
+		}
+		return false
+	}
+	e.svc.Store = noJobIDs{e.store}
+	if _, err := e.svc.Preview(bg, e.owner.ID, Request{Source: domain.ImportJellyfin, Address: f.srv.URL, APIKey: testKey}); err == nil {
+		t.Fatal("no error")
+	}
+	runs, err := e.store.Imports().ListRuns(bg, 10)
+	must(t, err)
+	if len(runs) != 1 {
+		t.Fatalf("runs: %+v", runs)
+	}
+	run := e.wait(runs[0].ID, domain.ImportPreviewing)
+	if run.State != domain.ImportFailed {
+		t.Fatalf("run: %+v", run)
+	}
+	jobsList, err := e.store.Jobs().List(bg, 10)
+	must(t, err)
+	if len(jobsList) != 1 {
+		t.Fatalf("jobs: %+v", jobsList)
+	}
+	if j := e.waitJob(jobsList[0].ID); j.State != domain.JobCancelled && j.State != domain.JobFailed {
+		t.Fatalf("job: %+v", j)
+	}
+	e.svc.mu.Lock()
+	held := len(e.svc.keys)
+	e.svc.mu.Unlock()
+	if held != 0 {
+		t.Fatal("the key is still held")
 	}
 }
 

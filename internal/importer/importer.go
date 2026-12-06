@@ -125,8 +125,8 @@ type Snapshot struct {
 	// States and Playlists are by source user id.
 	States    map[string][]State
 	Playlists map[string][]Playlist
-	// Ownerless counts playlists left out because whose they are is not
-	// known (Plex).
+	// Ownerless counts playlists left out because their owner is not a
+	// known account (Plex).
 	Ownerless int
 	rows      int
 	bytes     int

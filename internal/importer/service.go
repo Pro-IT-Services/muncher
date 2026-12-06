@@ -300,12 +300,37 @@ func (s *Service) start(ctx context.Context, run *domain.ImportRun, kind, by, ke
 		s.mu.Unlock()
 	}
 	// Only the job id, and only while the run waits: a quick job may
-	// already have stored how it ended.
-	if err := s.Store.Imports().SetJob(ctx, run.ID, job.ID); err != nil {
+	// already have stored how it ended. The job is queued now, so this is
+	// done even if the request goes away meanwhile.
+	keep := context.WithoutCancel(ctx)
+	if err := s.Store.Imports().SetJob(keep, run.ID, job.ID); err != nil {
+		s.abandon(keep, run, job.ID, kind == KindApply, err)
 		return nil, err
 	}
 	run.JobID = job.ID
 	return run, nil
+}
+
+// abandon stops a run whose job id could not be stored. Without it the run
+// would look jobless and, after a while, let another import start while
+// its job still runs. A queued job is cancelled and the run failed here; a
+// running one is cancelled and fails the run itself as it stops; one that
+// ended has stored how already.
+func (s *Service) abandon(ctx context.Context, run *domain.ImportRun, jobID string, apply bool, cause error) {
+	job, err := s.Store.Jobs().Get(ctx, jobID)
+	queued := err == nil && job.State == domain.JobQueued
+	if err := s.Runner.Cancel(ctx, jobID); err != nil {
+		return // ended already
+	}
+	if !queued {
+		return // running: its handler ends the run
+	}
+	s.takeKey(run.ID)
+	cur, err := s.Store.Imports().GetRun(ctx, run.ID)
+	if err != nil || (cur.State != domain.ImportPreviewing && cur.State != domain.ImportApplying) {
+		return
+	}
+	s.finish(cur, nil, fmt.Errorf("the import's task could not be recorded: %w", cause), apply)
 }
 
 func (s *Service) takeKey(runID string) string {

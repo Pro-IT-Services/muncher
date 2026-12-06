@@ -20,8 +20,8 @@ type Report struct {
 	UnmatchedTotal int         `json:"unmatchedTotal"`
 	// Rules counts matched titles by the rule that matched them.
 	Rules map[string]int `json:"rules"`
-	// PlaylistsWithoutOwner counts source playlists left out because whose
-	// they are is not known.
+	// PlaylistsWithoutOwner counts source playlists left out because their
+	// owner is not a known account.
 	PlaylistsWithoutOwner int `json:"playlistsWithoutOwner,omitempty"`
 }
 
