@@ -34,7 +34,7 @@
 <article class="doc">
   <div class="wrap">
     <h1>Privacy policy</h1>
-    <p class="updated">Last updated 3 December 2026</p>
+    <p class="updated">Last updated 6 December 2026</p>
 
     <div class="summary">
       <p><strong>In short:</strong> Muncher is software you run yourself. We, Pro IT Services, do not run a service for it, have no accounts, and receive no data from your server or apps. This website sets no cookies and loads nothing from other sites.</p>
@@ -54,14 +54,14 @@
     </ol>
 
     <h2 id="who">1. Who we are</h2>
-    <p>Muncher is made by Pro IT Services ("we"). This policy covers this website, the Muncher server software, the Muncher web app it serves, and the Muncher apps for TVs and phones. You can reach us through the <a href="https://github.com/Pro-IT-Services/muncher/issues">issue tracker</a>, or privately through <a href="https://github.com/Pro-IT-Services/muncher/security/advisories/new">a private report</a> for anything sensitive.</p>
+    <p>Muncher is made by Pro IT Services ("we"). This policy covers this website, the Muncher server software, the Muncher web app it serves, and the Muncher apps for TVs, phones and tablets. You can reach us through the <a href="https://github.com/Pro-IT-Services/muncher/issues">issue tracker</a>, or privately through <a href="https://github.com/Pro-IT-Services/muncher/security/advisories/new">a private report</a> for anything sensitive.</p>
 
     <h2 id="website">2. This website</h2>
     <p>This website is hosted by GitHub Pages. We do not use cookies, analytics, advertising, tracking pixels, web fonts or scripts from other sites. We do not receive any information about your visit.</p>
     <p>GitHub, as the host, processes technical data such as your IP address to deliver the pages and keep them secure. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub General Privacy Statement</a>.</p>
 
     <h2 id="server">3. The Muncher server</h2>
-    <p>The Muncher server runs on a computer chosen by its owner: at home, in an office or on a rented server. Everything it stores stays on that computer: accounts, passwords (stored only as secure hashes), watch history, ratings, requests, settings and the artwork cache.</p>
+    <p>The Muncher server runs on a computer chosen by its owner: at home, in an office or on a rented server. Everything it stores stays on that computer: accounts, passwords (stored only as secure hashes), watch history, ratings, thumbs, watchlists, reading positions, requests, the e-mail addresses people confirm for notifications, settings and the artwork cache. Two-factor keys and the secrets of notification channels and sign-in providers are encrypted with a key kept on the server.</p>
     <ul>
       <li><strong>Nothing is sent to us.</strong> No telemetry, usage statistics, crash reports or update checks. Muncher works without an internet connection once a library is matched.</li>
       <li><strong>The server's owner is responsible</strong> for the data of the people they invite, and decides who may use the server and what it keeps. If you use someone else's Muncher server, ask its owner about your data.</li>
@@ -82,23 +82,33 @@
       </tbody>
     </table>
     <p>Place names for photos come from a list built into Muncher; photo locations are not sent anywhere.</p>
+    <p>These are used only when the server's owner or an admin sets them up, and contact only the services they choose:</p>
+    <table>
+      <thead><tr><th>What</th><th>What is sent</th><th>When</th></tr></thead>
+      <tbody>
+        <tr><td>Notification channels: e-mail (through the owner's mail server), ntfy, Gotify, Discord or a webhook</td><td>The notification's title and text, for example that a title arrived or a task failed. Requests and reported problems go only to admins' own e-mail or ntfy, never to shared channels.</td><td>When an admin has set up a channel and a person chooses it for an event. An e-mail address is confirmed with a code before notifications go to it.</td></tr>
+        <tr><td>Single sign-on (an OpenID Connect provider such as Authelia, Authentik or Keycloak)</td><td>Your browser signs in at the provider, which tells the server who you are: an identifier, your name, user name, e-mail address and groups.</td><td>Only when the owner has set up a provider and you sign in with it</td></tr>
+        <tr><td>Importing from Plex, Jellyfin or Emby</td><td>The server reads watched titles, resume positions, favourites, thumbs and playlists from the Jellyfin or Emby server the owner names, with an API key that is not stored. Plex is read from a copy of its database, with no connection.</td><td>Only when the owner runs an import</td></tr>
+      </tbody>
+    </table>
 
     <h2 id="apps">5. Muncher apps</h2>
-    <p>The Muncher apps for Android TV, Google TV, Fire TV and phones talk only to the Muncher server you sign in to. They contain no advertising, analytics or crash-reporting libraries and do not use the advertising ID.</p>
+    <p>The Muncher apps for Android (TV, Google TV, Fire TV, phones and tablets), Samsung TVs, and Apple TV, iPhone and iPad talk only to the Muncher server you sign in to. They contain no advertising, analytics or crash-reporting libraries and do not use the advertising ID.</p>
     <table>
       <thead><tr><th>Data</th><th>Why</th><th>Where it goes</th></tr></thead>
       <tbody>
         <tr><td>The server address you enter</td><td>To connect</td><td>Stored on the device only</td></tr>
         <tr><td>Your user name and password, or a sign-in code</td><td>To sign in</td><td>Sent only to your server</td></tr>
-        <tr><td>A sign-in token</td><td>To stay signed in</td><td>Stored on the device; removed when you sign out or uninstall</td></tr>
+        <tr><td>A sign-in token</td><td>To stay signed in</td><td>Stored on the device (on Apple devices in the Keychain); removed when you sign out</td></tr>
         <tr><td>What you watch and how far you got</td><td>Continue watching, watched marks</td><td>Sent only to your server</td></tr>
+        <tr><td>Your watchlist, favourites and thumbs</td><td>When you change them in the app</td><td>Sent only to your server</td></tr>
         <tr><td>The device's name and what it can play</td><td>So the server sends a stream the device can play</td><td>Sent only to your server</td></tr>
       </tbody>
     </table>
-    <p>Use HTTPS when you connect from outside your home network. Signing out or uninstalling removes everything the app stored on the device.</p>
+    <p>Use HTTPS when you connect from outside your home network. Signing out removes the sign-in from the device, and uninstalling removes everything else the app stored. On Apple devices the system may keep a Keychain entry after the app is removed, so sign out first if you want it gone.</p>
 
     <h2 id="other-apps">6. Other apps you connect</h2>
-    <p>Muncher also works with apps made by others, such as the Jellyfin apps. Those apps are covered by their makers' own privacy policies.</p>
+    <p>Muncher also works with apps made by others, such as the Jellyfin apps, e-reader apps that read its OPDS catalogue, and KOReader's progress sync. Those apps are covered by their makers' own privacy policies; what they send to Muncher stays on your server.</p>
 
     <h2 id="github">7. GitHub</h2>
     <p>Downloads, the source code, issues and discussions are hosted on GitHub. What you post there is public and processed by GitHub under its own privacy statement. Release downloads are counted by GitHub; we see only the totals.</p>
