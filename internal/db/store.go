@@ -89,6 +89,7 @@ type Repos interface {
 	Audio() AudioRepo
 	AppPasswords() AppPasswordRepo
 	BookSync() BookSyncRepo
+	Imports() ImportRepo
 }
 
 // WatchlistRepo stores what people want to watch. Every call is for one
@@ -180,6 +181,37 @@ type AppPasswordRepo interface {
 	Delete(ctx context.Context, id, userID string) error
 	// DeleteByUser removes all of a person's app passwords and says how many.
 	DeleteByUser(ctx context.Context, userID string) (int64, error)
+}
+
+// ImportRepo stores imports from other media servers and the playlists they
+// made, and reads the catalogue that imported titles are matched against.
+type ImportRepo interface {
+	InsertRun(ctx context.Context, r *domain.ImportRun) error
+	GetRun(ctx context.Context, id string) (*domain.ImportRun, error)
+	// ListRuns lists runs, newest first.
+	ListRuns(ctx context.Context, limit int) ([]*domain.ImportRun, error)
+	// UpdateRun stores everything but the kind, maker and creation time.
+	UpdateRun(ctx context.Context, r *domain.ImportRun) error
+	DeleteRun(ctx context.Context, id string) error
+	// Link returns the playlist an import from a source made for a person
+	// from a source playlist; ErrNotFound when there is none (or the person
+	// deleted it).
+	Link(ctx context.Context, sourceKey, sourcePlaylist, userID string) (string, error)
+	SetLink(ctx context.Context, l *domain.ImportLink) error
+	CountLinks(ctx context.Context, sourceKey string) (int64, error)
+	// SetJob stores the job of a run that still waits for it (a run whose
+	// job already ended is left as it is).
+	SetJob(ctx context.Context, id, jobID string) error
+	// BusyRuns lists the runs being previewed or applied.
+	BusyRuns(ctx context.Context) ([]*domain.ImportRun, error)
+	// WriteUserData stores merged watch state if the person's row is still
+	// as seen (seen nil: there was none); false when it changed meanwhile.
+	WriteUserData(ctx context.Context, next, seen *domain.UserItemData) (bool, error)
+	// AddRating gives a thumb where the person has none; false when they have one.
+	AddRating(ctx context.Context, userID, itemID string, rating int, at time.Time) (bool, error)
+	// Catalog reads every movie, show, episode and song with its ids on
+	// other sites and its files.
+	Catalog(ctx context.Context) (*domain.ImportCatalog, error)
 }
 
 // BookSyncRepo stores KOReader's document ids of book files and the places

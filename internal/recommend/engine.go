@@ -389,6 +389,16 @@ func (e *Engine) SetRating(ctx context.Context, userID, itemID string, rating in
 	return nil
 }
 
+// Forget drops what the engine keeps about a person, after their watch state
+// or ratings changed behind its back (an import), and marks the catalogue
+// changed so the shared signals are rebuilt too.
+func (e *Engine) Forget(userID string) {
+	e.mu.Lock()
+	delete(e.users, userID)
+	e.mu.Unlock()
+	e.Changed()
+}
+
 // Rating returns a person's thumbs on a title, 0 when none.
 func (e *Engine) Rating(ctx context.Context, userID, itemID string) (int, error) {
 	return e.store.Recommend().Rating(ctx, userID, itemID)

@@ -32,6 +32,7 @@ import (
 	"muncher/internal/events"
 	"muncher/internal/forwarded"
 	"muncher/internal/images"
+	"muncher/internal/importer"
 	"muncher/internal/jobs"
 	"muncher/internal/library"
 	"muncher/internal/manager"
@@ -411,6 +412,11 @@ func (a *App) enterNormal(store db.Store) {
 	dls := &downloads.Service{Store: store, FFmpeg: ffmpegPath, Dir: filepath.Join(a.paths.CacheDir, "downloads"), Log: a.log,
 		Bus: bus, Runner: runner}
 	dls.Register(runner, sched)
+	// Personal recommendations (started below); an import drops what they
+	// keep about a person whose watching it changed.
+	rec := recommend.New(store, a.log)
+	imp := &importer.Service{Store: store, Runner: runner, Activity: act, Log: a.log, Forget: rec.Forget}
+	imp.Register(runner)
 	tog := &together.Service{Bus: bus}
 	go func() {
 		t := time.NewTicker(15 * time.Second)
@@ -478,13 +484,12 @@ func (a *App) enterNormal(store db.Store) {
 	a.mu.Unlock()
 	// Personal recommendations: the index is built in the background and
 	// rebuilt after library changes.
-	rec := recommend.New(store, a.log)
 	rec.Start(a.ctx, bus)
 	deps := api.Deps{
 		Store: store, Auth: authSvc, Version: buildinfo.Version, Log: a.log, WebUI: webui.Handler(),
 		Bus: bus, Runner: runner, Scheduler: sched, Activity: act, BackupDir: backupDir,
 		Closing: a.closing, BackupKind: KindBackup, Library: libs, Metadata: refresher, Images: imgs, Playback: pb, Manager: mgr,
-		Requests: reqs, Downloads: dls, Together: tog, Recommend: rec, Notify: notifier,
+		Requests: reqs, Downloads: dls, Together: tog, Recommend: rec, Notify: notifier, Import: imp,
 	}
 	if ffmpegPath != "" {
 		deps.Photos = photos.NewRenderer(ffmpegPath, filepath.Join(a.paths.CacheDir, "photos"))

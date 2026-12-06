@@ -18,6 +18,7 @@ import (
 	"muncher/internal/events"
 	"muncher/internal/forwarded"
 	"muncher/internal/images"
+	"muncher/internal/importer"
 	"muncher/internal/jobs"
 	"muncher/internal/lang"
 	"muncher/internal/library"
@@ -70,6 +71,8 @@ type Deps struct {
 	Recommend *recommend.Engine
 	// SSO keeps single sign-on in flight (one is made when nil).
 	SSO *sso.Service
+	// Import brings watch state from Plex, Jellyfin and Emby (nil: off).
+	Import *importer.Service
 }
 
 // JellyfinSettings are whether the Jellyfin-compatible API runs, and where.
@@ -128,6 +131,12 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/admin/backups", s.admin(s.listBackups)},
 		{"POST", "/api/v1/admin/backups", s.admin(s.createBackup)},
 		{"GET", "/api/v1/admin/backups/{name}", s.owner(s.downloadBackup)},
+		// Imports from other media servers: the owner only.
+		{"GET", "/api/v1/admin/import/runs", s.owner(s.listImportRuns)},
+		{"POST", "/api/v1/admin/import/runs", s.owner(s.previewImport)},
+		{"GET", "/api/v1/admin/import/runs/{id}", s.owner(s.getImportRun)},
+		{"DELETE", "/api/v1/admin/import/runs/{id}", s.owner(s.deleteImportRun)},
+		{"POST", "/api/v1/admin/import/runs/{id}/apply", s.owner(s.applyImport)},
 
 		{"GET", "/api/v1/libraries", s.authed(s.listLibraries)},
 		{"GET", "/api/v1/libraries/{id}/items", s.authed(s.libraryScoped(s.libraryItems))},

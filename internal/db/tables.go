@@ -298,6 +298,16 @@ var BackupTables = []Table{
 	{Name: "user_rights", OrderBy: "user_id", Columns: []Column{
 		{"user_id", ColID}, {"can_download", ColBool}, {"require_2fa", ColBool}, {"updated_at", ColInt},
 	}},
+	// Imports from other media servers (never their API keys).
+	{Name: "import_runs", OrderBy: "id", Columns: []Column{
+		{"id", ColID}, {"source_kind", ColText}, {"source_key", ColText}, {"label", ColText}, {"settings", ColText},
+		{"state", ColText}, {"report", ColText}, {"error", ColText}, {"job_id", ColText}, {"created_by", ColID},
+		{"created_at", ColInt}, {"updated_at", ColInt}, {"finished_at", ColInt},
+	}},
+	{Name: "import_links", OrderBy: "source_key, source_playlist, user_id", Columns: []Column{
+		{"source_key", ColText}, {"source_playlist", ColText}, {"user_id", ColID}, {"playlist_id", ColID},
+		{"updated_at", ColInt},
+	}},
 }
 
 // NotBackedUp lists tables deliberately left out of backups.

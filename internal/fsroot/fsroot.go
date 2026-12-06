@@ -44,6 +44,25 @@ func OpenRegularIn(roots []string, p string) (*os.File, string, error) {
 	return fh, real, nil
 }
 
+// OpenRegular opens a file named by an absolute path for reading, without
+// waiting on a named pipe, and checks on the handle that it is an ordinary
+// file. It is for files an administrator names outside the library
+// folders (a database to import from).
+func OpenRegular(p string) (*os.File, error) {
+	if !filepath.IsAbs(p) {
+		return nil, ErrMissing
+	}
+	fh, err := os.OpenFile(p, os.O_RDONLY|nonBlock, 0)
+	if err != nil {
+		return nil, ErrMissing
+	}
+	if fi, err := fh.Stat(); err != nil || !fi.Mode().IsRegular() {
+		fh.Close()
+		return nil, ErrNotRegular
+	}
+	return fh, nil
+}
+
 func openIn(roots []string, p string, flag int) (*os.File, string, error) {
 	real, err := filepath.EvalSymlinks(p)
 	if err != nil {

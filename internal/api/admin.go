@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"muncher/internal/backup"
 	"muncher/internal/db"
+	"muncher/internal/domain"
 	"muncher/internal/jobs"
 )
 
@@ -32,13 +34,23 @@ func (s *server) listJobs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) cancelJob(w http.ResponseWriter, r *http.Request) {
-	err := s.Runner.Cancel(r.Context(), r.PathValue("id"))
+	id := r.PathValue("id")
+	// Imports are the owner's: other admins see their tasks but cannot stop them.
+	if j, err := s.Store.Jobs().Get(r.Context(), id); err == nil && strings.HasPrefix(j.Kind, "import.") &&
+		principal(r).User.Role != domain.RoleOwner {
+		writeError(w, http.StatusForbidden, "forbidden", "only the owner can stop an import")
+		return
+	}
+	err := s.Runner.Cancel(r.Context(), id)
 	switch {
 	case errors.Is(err, db.ErrNotFound):
 		writeError(w, http.StatusConflict, "not_cancellable", "the task is not queued or running")
 	case err != nil:
 		s.internalError(w, "cancel job", err)
 	default:
+		if s.Import != nil {
+			s.Import.JobCancelled(id)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

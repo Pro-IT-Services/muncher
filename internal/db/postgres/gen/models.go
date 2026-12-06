@@ -166,6 +166,30 @@ type Image struct {
 	CreatedAt    int64
 }
 
+type ImportLink struct {
+	SourceKey      string
+	SourcePlaylist string
+	UserID         uuid.UUID
+	PlaylistID     uuid.UUID
+	UpdatedAt      int64
+}
+
+type ImportRun struct {
+	ID         uuid.UUID
+	SourceKind string
+	SourceKey  string
+	Label      string
+	Settings   string
+	State      string
+	Report     string
+	Error      string
+	JobID      string
+	CreatedBy  *uuid.UUID
+	CreatedAt  int64
+	UpdatedAt  int64
+	FinishedAt *int64
+}
+
 type Invite struct {
 	ID           uuid.UUID
 	CodeHash     string

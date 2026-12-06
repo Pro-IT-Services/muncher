@@ -1638,5 +1638,75 @@
   "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "オンになるまで、本人は2段階認証の設定しかできません。すぐに有効になり、開いているセッションは次のリクエスト時に切断されます。",
   "Thumbs up": "好き",
   "Thumbs down": "好きではない",
-  "Not rated": "未評価"
+  "Not rated": "未評価",
+  "{matched} of {total} titles found here": "{matched} / {total} 作品がここで見つかりました",
+  "{n} account": {
+    "other": "{n}件のアカウント"
+  },
+  "{n} favourite": {
+    "other": "お気に入り {n}件"
+  },
+  "{n} playlist": {
+    "other": "プレイリスト {n}件"
+  },
+  "{n} thumb": {
+    "other": "評価 {n}件"
+  },
+  "{n} title in progress": {
+    "other": "視聴中の作品 {n}件"
+  },
+  "{n} watched title": {
+    "other": "視聴済みの作品 {n}件"
+  },
+  "a kind Muncher does not import": "Muncher がインポートしない種類",
+  "Add a folder": "フォルダーを追加",
+  "Bring watch history, favourites, thumbs and playlists over from Plex, Jellyfin or Emby.": "視聴履歴、お気に入り、評価、プレイリストを Plex、Jellyfin、Emby から引き継ぎます。",
+  "Brings watched titles, play counts, resume positions, favourites, thumbs and playlists into existing accounts. First Muncher reads the other server and shows what it found; nothing changes until you import. Muncher's own progress is never lowered, and files are not touched.": "視聴済みの作品、再生回数、再開位置、お気に入り、評価、プレイリストを既存のアカウントに取り込みます。まず Muncher が相手のサーバーを読み取り、見つかった内容を表示します。インポートするまで何も変わりません。Muncher 側の進捗が下がることはなく、ファイルにも触れません。",
+  "by file": "ファイル別",
+  "by id": "ID 別",
+  "by title and year": "タイトルと年別",
+  "Copy of the Plex database": "Plex データベースのコピー",
+  "Delete this import from the list? What it imported stays.": "このインポートを一覧から削除しますか？インポートした内容は残ります。",
+  "Different folders": "異なるフォルダー",
+  "disabled there": "向こうでは無効",
+  "For example http://192.168.1.10:8096": "例：http://192.168.1.10:8096",
+  "Found": "見つかった数",
+  "Found here": "ここで見つかった数",
+  "Choose an account for at least one person.": "少なくとも1人にアカウントを選んでください。",
+  "Import": "インポート",
+  "Import {name} into": "{name} のインポート先",
+  "Import from": "インポート元",
+  "Import from another media server": "別のメディアサーバーからインポート",
+  "Import into": "インポート先",
+  "Import into {accounts}? Watched titles, positions, favourites, thumbs and playlists are added; nothing already in Muncher is lowered or removed.": "{accounts} にインポートしますか？視聴済みの作品、位置、お気に入り、評価、プレイリストが追加されます。Muncher にすでにあるものが減ったり削除されたりすることはありません。",
+  "Imported": "インポート済み",
+  "Imported into {account}: {played} watched, {positions} positions, {favorites} favourites, {ratings} thumbs, {playlists} playlists, {hidden} not visible to the account": "{account} にインポートしました：視聴済み {played}、位置 {positions}、お気に入り {favorites}、評価 {ratings}、プレイリスト {playlists}、アカウントに表示されないもの {hidden}",
+  "Importing…": "インポート中…",
+  "Imports": "インポート",
+  "its show is not in the library": "番組がライブラリにありません",
+  "Make one in the other server's dashboard under API keys. Muncher keeps it only until the import has read the server.": "もう一方のサーバーのダッシュボードの「API キー」で作成してください。Muncher はインポートがサーバーを読み取るまでの間だけ保持します。",
+  "Matched {how}": "{how}で一致",
+  "more than one title fits": "複数の作品が該当します",
+  "Needed again: Muncher does not keep it.": "再度必要です：Muncher は保存しません。",
+  "Not found here": "ここで見つからなかった作品",
+  "not in the library": "ライブラリにありません",
+  "Nothing imported yet.": "まだインポートはありません。",
+  "On the other server": "もう一方のサーバー",
+  "Path here": "ここでのパス",
+  "Path there": "向こうでのパス",
+  "Preview an import": "インポートのプレビュー",
+  "Reading the other server…": "もう一方のサーバーを読み込み中…",
+  "Ready to import": "インポートの準備ができました",
+  "Review and import": "確認してインポート",
+  "same name": "同じ名前",
+  "Server address": "サーバーのアドレス",
+  "Show the report": "レポートを表示",
+  "Skip": "スキップ",
+  "started {when}": "{when}に開始",
+  "Starting…": "開始中…",
+  "The first {n} are listed.": "先頭の {n} 件を表示しています。",
+  "The full path on this server of a copy of com.plexapp.plugins.library.db, made while Plex was stopped. Muncher only reads it.": "Plex を停止した状態で作成した com.plexapp.plugins.library.db のコピーの、このサーバー上でのフルパスです。Muncher は読み取りのみ行います。",
+  "The other server has no people with anything to import.": "もう一方のサーバーに、インポートできるデータを持つ人がいません。",
+  "There": "向こう",
+  "When the other server sees the media under other paths, say how they map to this server's.": "もう一方のサーバーがメディアを別のパスで認識している場合は、このサーバーのパスとの対応を指定してください。"
 }

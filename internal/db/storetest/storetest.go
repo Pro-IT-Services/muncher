@@ -75,6 +75,7 @@ func Run(t *testing.T, open Opener) {
 		{"SmartUnicode", testSmartUnicode},
 		{"AppPasswords", testAppPasswords},
 		{"BookSync", testBookSync},
+		{"Imports", testImports},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

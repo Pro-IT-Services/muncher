@@ -48,3 +48,42 @@ func TestOpenRegularIn(t *testing.T) {
 		t.Fatalf("outside: %v", err)
 	}
 }
+
+// OpenRegular opens an ordinary file by its absolute path and refuses a
+// named pipe at once, a folder and a relative path.
+func TestOpenRegular(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "library.db")
+	os.WriteFile(file, []byte("SQLite format 3\x00"), 0o644)
+	pipe := filepath.Join(dir, "pipe.db")
+	if err := syscall.Mkfifo(pipe, 0o644); err != nil {
+		t.Skip("no named pipes here:", err)
+	}
+	fh, err := OpenRegular(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fh.Close()
+	done := make(chan error, 1)
+	go func() {
+		_, err := OpenRegular(pipe)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrNotRegular) {
+			t.Fatalf("pipe: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("opening a named pipe waited")
+	}
+	if _, err := OpenRegular(dir); !errors.Is(err, ErrNotRegular) {
+		t.Fatalf("folder: %v", err)
+	}
+	if _, err := OpenRegular("library.db"); !errors.Is(err, ErrMissing) {
+		t.Fatalf("relative: %v", err)
+	}
+	if _, err := OpenRegular(filepath.Join(dir, "none.db")); !errors.Is(err, ErrMissing) {
+		t.Fatalf("missing: %v", err)
+	}
+}

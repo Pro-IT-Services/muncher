@@ -55,6 +55,8 @@ const KIND_NAMES: Record<string, string> = {
   "downloads.convert": N_("Make a download copy"),
   "downloads.cleanup": N_("Remove expired download copies"),
   "manager.apply": N_("Rename and organise files"),
+  "import.preview": N_("Preview an import"),
+  "import.apply": N_("Import from another media server"),
 };
 
 export const kindName = (kind: string) => (KIND_NAMES[kind] ? t(KIND_NAMES[kind]) : kind);
