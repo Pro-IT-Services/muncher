@@ -1664,5 +1664,81 @@
   "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Açılana kadar kişi yalnızca iki adımlı oturum açmayı kurabilir. Hemen geçerli olur: açık oturumlar bir sonraki istekte kesilir.",
   "Thumbs up": "Beğendim",
   "Thumbs down": "Beğenmedim",
-  "Not rated": "Puanlanmadı"
+  "Not rated": "Puanlanmadı",
+  "{matched} of {total} titles found here": "{total} yapımdan {matched} tanesi burada bulundu",
+  "{n} account": {
+    "one": "{n} hesap",
+    "other": "{n} hesap"
+  },
+  "{n} favourite": {
+    "one": "{n} favori",
+    "other": "{n} favori"
+  },
+  "{n} playlist": {
+    "one": "{n} çalma listesi",
+    "other": "{n} çalma listesi"
+  },
+  "{n} thumb": {
+    "one": "{n} beğeni",
+    "other": "{n} beğeni"
+  },
+  "{n} title in progress": {
+    "one": "{n} yarım kalmış yapım",
+    "other": "{n} yarım kalmış yapım"
+  },
+  "{n} watched title": {
+    "one": "{n} izlenmiş yapım",
+    "other": "{n} izlenmiş yapım"
+  },
+  "a kind Muncher does not import": "Muncher'ın içe aktarmadığı bir tür",
+  "Add a folder": "Klasör ekle",
+  "Bring watch history, favourites, thumbs and playlists over from Plex, Jellyfin or Emby.": "İzleme geçmişini, favorileri, beğenileri ve çalma listelerini Plex, Jellyfin veya Emby'den taşıyın.",
+  "Brings watched titles, play counts, resume positions, favourites, thumbs and playlists into existing accounts. First Muncher reads the other server and shows what it found; nothing changes until you import. Muncher's own progress is never lowered, and files are not touched.": "İzlenen yapımları, oynatma sayılarını, kalınan yerleri, favorileri, beğenileri ve çalma listelerini mevcut hesaplara taşır. Muncher önce diğer sunucuyu okur ve bulduklarını gösterir; siz içe aktarana kadar hiçbir şey değişmez. Muncher'daki mevcut ilerleme asla düşürülmez, dosyalara dokunulmaz.",
+  "by file": "dosyaya göre",
+  "by id": "kimliğe göre",
+  "by title and year": "ada ve yıla göre",
+  "Copy of the Plex database": "Plex veritabanının kopyası",
+  "Delete this import from the list? What it imported stays.": "Bu içe aktarma listeden silinsin mi? İçe aktarılanlar kalır.",
+  "Different folders": "Farklı klasörler",
+  "disabled there": "orada devre dışı",
+  "For example http://192.168.1.10:8096": "Örneğin http://192.168.1.10:8096",
+  "Found": "Bulunan",
+  "Found here": "Burada bulunan",
+  "Choose an account for at least one person.": "En az bir kişi için bir hesap seçin.",
+  "Import": "İçe aktar",
+  "Import {name} into": "{name} kişisini şuraya aktar",
+  "Import from": "Kaynak",
+  "Import from another media server": "Başka bir medya sunucusundan içe aktar",
+  "Import into": "Hedef hesap",
+  "Import into {accounts}? Watched titles, positions, favourites, thumbs and playlists are added; nothing already in Muncher is lowered or removed.": "{accounts} içine aktarılsın mı? İzlenen yapımlar, kalınan yerler, favoriler, beğeniler ve çalma listeleri eklenir; Muncher'da zaten olan hiçbir şey düşürülmez veya silinmez.",
+  "Imported": "İçe aktarıldı",
+  "Imported into {account}: {played} watched, {positions} positions, {favorites} favourites, {ratings} thumbs, {playlists} playlists, {hidden} not visible to the account": "{account} hesabına aktarıldı: {played} izlenen, {positions} kalınan yer, {favorites} favori, {ratings} beğeni, {playlists} çalma listesi, {hidden} hesapta görünmeyen",
+  "Importing…": "İçe aktarılıyor…",
+  "Imports": "İçe aktarmalar",
+  "its show is not in the library": "dizisi kütüphanede yok",
+  "Make one in the other server's dashboard under API keys. Muncher keeps it only until the import has read the server.": "Diğer sunucunun panelinde API anahtarları bölümünden bir tane oluşturun. Muncher onu yalnızca içe aktarma sunucuyu okuyana kadar tutar.",
+  "Matched {how}": "Eşleşme: {how}",
+  "more than one title fits": "birden fazla yapım uyuyor",
+  "Needed again: Muncher does not keep it.": "Yeniden gerekli: Muncher onu saklamaz.",
+  "Not found here": "Burada bulunamadı",
+  "not in the library": "kütüphanede yok",
+  "Nothing imported yet.": "Henüz içe aktarılan bir şey yok.",
+  "On the other server": "Diğer sunucuda",
+  "Path here": "Buradaki yol",
+  "Path there": "Oradaki yol",
+  "Preview an import": "İçe aktarmayı önizle",
+  "Reading the other server…": "Diğer sunucu okunuyor…",
+  "Ready to import": "İçe aktarmaya hazır",
+  "Review and import": "İncele ve içe aktar",
+  "same name": "aynı ad",
+  "Server address": "Sunucu adresi",
+  "Show the report": "Raporu göster",
+  "Skip": "Atla",
+  "started {when}": "{when} başladı",
+  "Starting…": "Başlatılıyor…",
+  "The first {n} are listed.": "İlk {n} tanesi listeleniyor.",
+  "The full path on this server of a copy of com.plexapp.plugins.library.db, made while Plex was stopped. Muncher only reads it.": "Plex durdurulmuşken alınmış com.plexapp.plugins.library.db kopyasının bu sunucudaki tam yolu. Muncher onu yalnızca okur.",
+  "The other server has no people with anything to import.": "Diğer sunucuda içe aktarılacak bir şeyi olan kişi yok.",
+  "There": "Orada",
+  "When the other server sees the media under other paths, say how they map to this server's.": "Diğer sunucu medyayı başka yollar altında görüyorsa, bunların bu sunucudaki karşılığını belirtin."
 }

@@ -1664,5 +1664,81 @@
   "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "Amíg nincs bekapcsolva, a személy csak beállítani tudja a kétlépcsős bejelentkezést. Azonnal érvénybe lép: a nyitott munkamenetek a következő kérésnél megszakadnak.",
   "Thumbs up": "Tetszik",
   "Thumbs down": "Nem tetszik",
-  "Not rated": "Nincs értékelve"
+  "Not rated": "Nincs értékelve",
+  "{matched} of {total} titles found here": "{matched} / {total} cím megtalálva itt",
+  "{n} account": {
+    "one": "{n} fiók",
+    "other": "{n} fiók"
+  },
+  "{n} favourite": {
+    "one": "{n} kedvenc",
+    "other": "{n} kedvenc"
+  },
+  "{n} playlist": {
+    "one": "{n} lejátszási lista",
+    "other": "{n} lejátszási lista"
+  },
+  "{n} thumb": {
+    "one": "{n} értékelés",
+    "other": "{n} értékelés"
+  },
+  "{n} title in progress": {
+    "one": "{n} folyamatban lévő cím",
+    "other": "{n} folyamatban lévő cím"
+  },
+  "{n} watched title": {
+    "one": "{n} megnézett cím",
+    "other": "{n} megnézett cím"
+  },
+  "a kind Muncher does not import": "olyan típus, amelyet a Muncher nem importál",
+  "Add a folder": "Mappa hozzáadása",
+  "Bring watch history, favourites, thumbs and playlists over from Plex, Jellyfin or Emby.": "Hozd át a megtekintési előzményeket, a kedvenceket, az értékeléseket és a lejátszási listákat Plexből, Jellyfinből vagy Emby-ből.",
+  "Brings watched titles, play counts, resume positions, favourites, thumbs and playlists into existing accounts. First Muncher reads the other server and shows what it found; nothing changes until you import. Muncher's own progress is never lowered, and files are not touched.": "Átemeli a megnézett címeket, a lejátszásszámokat, a folytatási pozíciókat, a kedvenceket, az értékeléseket és a lejátszási listákat a meglévő fiókokba. A Muncher először beolvassa a másik szervert, és megmutatja, mit talált; az importálásig semmi nem változik. A Muncher saját előrehaladását soha nem csökkenti, a fájlokhoz pedig nem nyúl.",
+  "by file": "fájl alapján",
+  "by id": "azonosító alapján",
+  "by title and year": "cím és év alapján",
+  "Copy of the Plex database": "A Plex-adatbázis másolata",
+  "Delete this import from the list? What it imported stays.": "Törlöd ezt az importálást a listáról? Ami importálva lett, az megmarad.",
+  "Different folders": "Eltérő mappák",
+  "disabled there": "itt le van tiltva",
+  "For example http://192.168.1.10:8096": "Például http://192.168.1.10:8096",
+  "Found": "Megtalálva",
+  "Found here": "Megtalálva itt",
+  "Choose an account for at least one person.": "Válassz fiókot legalább egy személyhez.",
+  "Import": "Importálás",
+  "Import {name} into": "{name} importálása ide",
+  "Import from": "Importálás innen",
+  "Import from another media server": "Importálás másik médiaszerverről",
+  "Import into": "Importálás ide",
+  "Import into {accounts}? Watched titles, positions, favourites, thumbs and playlists are added; nothing already in Muncher is lowered or removed.": "Importálod ide: {accounts}? A megnézett címek, pozíciók, kedvencek, értékelések és lejátszási listák hozzáadódnak; a Muncherben már meglévő semmi nem csökken vagy törlődik.",
+  "Imported": "Importálva",
+  "Imported into {account}: {played} watched, {positions} positions, {favorites} favourites, {ratings} thumbs, {playlists} playlists, {hidden} not visible to the account": "Importálva ide: {account}: {played} megnézett, {positions} pozíció, {favorites} kedvenc, {ratings} értékelés, {playlists} lejátszási lista, {hidden} nem látható a fióknak",
+  "Importing…": "Importálás…",
+  "Imports": "Importálások",
+  "its show is not in the library": "a sorozata nincs a médiatárban",
+  "Make one in the other server's dashboard under API keys. Muncher keeps it only until the import has read the server.": "Hozz létre egyet a másik szerver vezérlőpultján az API-kulcsok alatt. A Muncher csak addig tartja meg, amíg az importálás be nem olvasta a szervert.",
+  "Matched {how}": "Egyezés: {how}",
+  "more than one title fits": "több cím is illik rá",
+  "Needed again: Muncher does not keep it.": "Újra szükséges: a Muncher nem tárolja.",
+  "Not found here": "Itt nem található",
+  "not in the library": "nincs a médiatárban",
+  "Nothing imported yet.": "Még nem volt importálás.",
+  "On the other server": "A másik szerveren",
+  "Path here": "Elérési út itt",
+  "Path there": "Elérési út ott",
+  "Preview an import": "Importálás előnézete",
+  "Reading the other server…": "A másik szerver beolvasása…",
+  "Ready to import": "Készen áll az importálásra",
+  "Review and import": "Áttekintés és importálás",
+  "same name": "azonos név",
+  "Server address": "A másik szerver címe",
+  "Show the report": "Jelentés megjelenítése",
+  "Skip": "Kihagyás",
+  "started {when}": "indítva: {when}",
+  "Starting…": "Indítás…",
+  "The first {n} are listed.": "Az első {n} látható.",
+  "The full path on this server of a copy of com.plexapp.plugins.library.db, made while Plex was stopped. Muncher only reads it.": "A com.plexapp.plugins.library.db egy másolatának teljes elérési útja ezen a szerveren, amelyet a Plex leállított állapotában készítettél. A Muncher csak olvassa.",
+  "The other server has no people with anything to import.": "A másik szerveren nincs senki, akinél lenne importálható adat.",
+  "There": "Ott",
+  "When the other server sees the media under other paths, say how they map to this server's.": "Ha a másik szerver más elérési utakon látja a médiát, add meg, hogyan felelnek meg ennek a szervernek."
 }

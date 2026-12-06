@@ -1638,5 +1638,75 @@
   "Until it is on, they can only set up two-factor sign-in. It takes effect at once: open sessions are cut off at their next request.": "在开启之前，对方只能设置两步验证登录。立即生效：已打开的会话会在下一次请求时被切断。",
   "Thumbs up": "喜欢",
   "Thumbs down": "不喜欢",
-  "Not rated": "未评分"
+  "Not rated": "未评分",
+  "{matched} of {total} titles found here": "共 {total} 部作品，此处找到 {matched} 部",
+  "{n} account": {
+    "other": "{n} 个账号"
+  },
+  "{n} favourite": {
+    "other": "{n} 个收藏"
+  },
+  "{n} playlist": {
+    "other": "{n} 个播放列表"
+  },
+  "{n} thumb": {
+    "other": "{n} 个评价"
+  },
+  "{n} title in progress": {
+    "other": "{n} 部未看完的作品"
+  },
+  "{n} watched title": {
+    "other": "{n} 部已看的作品"
+  },
+  "a kind Muncher does not import": "Muncher 不导入的类型",
+  "Add a folder": "添加文件夹",
+  "Bring watch history, favourites, thumbs and playlists over from Plex, Jellyfin or Emby.": "从 Plex、Jellyfin 或 Emby 迁移观看记录、收藏、评价和播放列表。",
+  "Brings watched titles, play counts, resume positions, favourites, thumbs and playlists into existing accounts. First Muncher reads the other server and shows what it found; nothing changes until you import. Muncher's own progress is never lowered, and files are not touched.": "将已看作品、播放次数、续播位置、收藏、评价和播放列表导入现有账号。Muncher 会先读取另一台服务器并显示找到的内容；在你点击导入之前不会有任何改动。Muncher 中已有的进度不会被调低，文件也不会被改动。",
+  "by file": "按文件",
+  "by id": "按 ID",
+  "by title and year": "按标题和年份",
+  "Copy of the Plex database": "Plex 数据库的副本",
+  "Delete this import from the list? What it imported stays.": "要从列表中删除此导入记录吗？已导入的内容会保留。",
+  "Different folders": "不同的文件夹",
+  "disabled there": "在对方已停用",
+  "For example http://192.168.1.10:8096": "例如 http://192.168.1.10:8096",
+  "Found": "已找到",
+  "Found here": "此处已找到",
+  "Choose an account for at least one person.": "请至少为一个人选择账号。",
+  "Import": "导入",
+  "Import {name} into": "将 {name} 导入到",
+  "Import from": "导入来源",
+  "Import from another media server": "从其他媒体服务器导入",
+  "Import into": "导入到",
+  "Import into {accounts}? Watched titles, positions, favourites, thumbs and playlists are added; nothing already in Muncher is lowered or removed.": "要导入到 {accounts} 吗？已看作品、位置、收藏、评价和播放列表会被添加；Muncher 中已有的内容不会被调低或移除。",
+  "Imported": "已导入",
+  "Imported into {account}: {played} watched, {positions} positions, {favorites} favourites, {ratings} thumbs, {playlists} playlists, {hidden} not visible to the account": "已导入到 {account}：已看 {played}，续播位置 {positions}，收藏 {favorites}，评价 {ratings}，播放列表 {playlists}，该账号不可见 {hidden}",
+  "Importing…": "正在导入…",
+  "Imports": "导入记录",
+  "its show is not in the library": "所属剧集不在媒体库中",
+  "Make one in the other server's dashboard under API keys. Muncher keeps it only until the import has read the server.": "请在另一台服务器的控制台“API keys”中创建。Muncher 仅在导入读取服务器期间保留它。",
+  "Matched {how}": "匹配方式：{how}",
+  "more than one title fits": "有多部作品符合",
+  "Needed again: Muncher does not keep it.": "需要再次输入：Muncher 不会保存它。",
+  "Not found here": "此处未找到",
+  "not in the library": "不在媒体库中",
+  "Nothing imported yet.": "尚未导入任何内容。",
+  "On the other server": "在另一台服务器上",
+  "Path here": "此处的路径",
+  "Path there": "对方的路径",
+  "Preview an import": "预览导入",
+  "Reading the other server…": "正在读取另一台服务器…",
+  "Ready to import": "可以导入",
+  "Review and import": "查看并导入",
+  "same name": "同名",
+  "Server address": "服务器地址",
+  "Show the report": "显示报告",
+  "Skip": "跳过",
+  "started {when}": "{when}开始",
+  "Starting…": "正在启动…",
+  "The first {n} are listed.": "仅列出前 {n} 项。",
+  "The full path on this server of a copy of com.plexapp.plugins.library.db, made while Plex was stopped. Muncher only reads it.": "在 Plex 停止运行时复制的 com.plexapp.plugins.library.db 在本服务器上的完整路径。Muncher 只会读取它。",
+  "The other server has no people with anything to import.": "另一台服务器上没有可导入内容的成员。",
+  "There": "对方",
+  "When the other server sees the media under other paths, say how they map to this server's.": "如果另一台服务器看到的媒体路径不同，请说明它们对应本服务器上的哪些路径。"
 }
