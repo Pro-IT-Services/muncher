@@ -6,6 +6,12 @@ info:
     The Muncher server API. Browsers authenticate with the HttpOnly session
     cookie set by `POST /auth/login` with `useCookie: true`; other clients send
     `Authorization: Bearer <token>`. Errors always have the shape of `Error`.
+
+    Pages from another origin (apps that are web pages, such as the Samsung TV
+    app) may call the API: answers allow any origin, never with credentials.
+    Their unsafe requests must carry a bearer token, except device-code sign-in
+    and password sign-in without `useCookie`; a cookie session and setup are
+    never usable from another origin.
 servers:
   - url: /
 security:
@@ -450,7 +456,8 @@ paths:
       summary: Movies or shows in a library, with the caller's watch state
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
-        - { name: sort, in: query, schema: { type: string, enum: [title, added, year, rating], default: title } }
+        - { name: sort, in: query, description: "Newest added, newest year, highest rating, or A to Z first", schema: { type: string, enum: [title, added, year, rating], default: title } }
+        - { name: reverse, in: query, description: "true: the other way round (oldest, lowest, Z first)", schema: { type: boolean, default: false } }
         - { name: genre, in: query, description: Only titles with this genre, schema: { type: string } }
         - { name: type, in: query, description: "Mixed libraries (anime, documentaries): only movies or only shows", schema: { type: string, enum: [movie, show] } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
@@ -522,6 +529,38 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ItemDetail" }
         "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/items/summaries:
+    get:
+      summary: Header details of many titles at once (logo, tagline, story, genres, scores), for TV apps
+      description: Titles that do not exist or that the caller may not see are left out; the rest come in the order asked.
+      parameters:
+        - { name: ids, in: query, required: true, description: Up to 100 item ids, separated by commas, schema: { type: string } }
+      responses:
+        "200":
+          description: The titles' summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    kind: { type: string }
+                    title: { type: string }
+                    originalTitle: { type: string }
+                    tagline: { type: string }
+                    overview: { type: string }
+                    year: { type: integer }
+                    runtimeMs: { type: integer }
+                    contentRating: { type: string }
+                    communityRating: { type: number }
+                    ratings: { type: array, items: { type: object, properties: { source: { type: string }, value: { type: number } } } }
+                    logoId: { type: string }
+                    genres: { type: array, items: { type: string } }
+                    genreNames: { type: object, additionalProperties: { type: string } }
+        "400": { $ref: "#/components/responses/Error" }
 
   /api/v1/items/{id}/children:
     get:
@@ -766,6 +805,7 @@ paths:
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, maxLength: 200 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+        - { name: library, in: query, schema: { type: string }, description: "Only this library's own titles (no episodes, tracks or people): a library's search box" }
       responses:
         "200":
           description: Matches, best first
@@ -1088,7 +1128,11 @@ paths:
 
   /api/v1/playback/{id}/{name}:
     get:
-      summary: "HLS stream files of a session: master.m3u8, main.m3u8, init.mp4 and c<n>.m4s"
+      summary: "HLS stream files of a session: master.m3u8, main.m3u8, init.mp4 and c<n>.m4s; iframes.m3u8 and iframes.mp4 when the file has seek previews"
+      description: >-
+        Apple's players (User-Agent AppleCoreMedia) also find an I-frame stream in master.m3u8:
+        iframes.m3u8 lists the seek preview pictures as one H.264 keyframe each in iframes.mp4,
+        which they show while the viewer scrubs. Other players get the plain playlist.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
         - { name: name, in: path, required: true, schema: { type: string } }
@@ -5821,6 +5865,7 @@ components:
         rating: { type: integer, enum: [-1, 0, 1], description: "Movies, shows and episodes: the caller's thumbs, 0 for none" }
         hiddenFromContinue: { type: boolean, description: "Movies, shows, seasons and episodes: the title (an episode's or season's show) is hidden from Continue Watching and Next Up" }
         watchlist: { type: boolean, description: "Movies and shows: on the caller's watchlist" }
+        favorite: { type: boolean }
 
     RecommendationReason:
       type: object

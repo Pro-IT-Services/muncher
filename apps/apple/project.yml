@@ -1,0 +1,54 @@
+# The Xcode project is generated from this file: run `xcodegen` here (see README.md).
+name: Muncher
+options:
+  bundleIdPrefix: tv.muncher
+  deploymentTarget:
+    iOS: "18.0"
+    tvOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+packages:
+  MuncherKit:
+    path: MuncherKit
+targets:
+  Muncher:
+    type: application
+    platform: auto
+    supportedDestinations: [iOS, tvOS]
+    sources:
+      - App
+    dependencies:
+      - package: MuncherKit
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Muncher
+        CFBundleURLTypes:
+          - CFBundleURLName: tv.muncher.app
+            CFBundleURLSchemes: [muncher]
+        # Muncher servers usually run on the home network without HTTPS.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Muncher connects to your Muncher server on this network.
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [audio]
+        UIUserInterfaceStyle: Dark
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tv.muncher.app
+        PRODUCT_NAME: Muncher
+        TARGETED_DEVICE_FAMILY: "1,2,3"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        ENABLE_PREVIEWS: YES
+        CODE_SIGN_STYLE: Automatic
+        # The icons in App/Assets.xcassets (made by tools/make_icons.py): one set per platform.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        "ASSETCATALOG_COMPILER_APPICON_NAME[sdk=appletv*]": "App Icon & Top Shelf Image"

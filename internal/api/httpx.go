@@ -147,13 +147,29 @@ func Common(log *slog.Logger, next http.Handler) http.Handler {
 			"media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "+
 			"frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
-		// Cross-site request protection: a browser always sends Origin on
-		// cross-origin unsafe requests, and it must name this host.
-		if isUnsafe(r.Method) && strings.HasPrefix(r.URL.Path, "/api/") {
-			if o := r.Header.Get("Origin"); o != "" && !sameOrigin(o, r) {
-				writeError(rec, http.StatusForbidden, "cross_origin", "cross-origin request refused")
+		api := strings.HasPrefix(r.URL.Path, "/api/")
+		cross := crossOrigin(r)
+		// Apps that are web pages from another origin (the Samsung TV app runs
+		// from its own package) may read the API, but never with credentials:
+		// a cookie session is not usable from another origin, only a bearer
+		// token the app holds. Casts answer their own preflights.
+		if api && cross && !strings.HasPrefix(r.URL.Path, "/api/v1/cast/") {
+			h.Set("Access-Control-Allow-Origin", "*")
+			h.Set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, Retry-After")
+			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+				h.Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Range")
+				h.Set("Access-Control-Max-Age", "600")
+				rec.WriteHeader(http.StatusNoContent)
 				return
 			}
+		}
+		// Cross-site request protection: a browser always sends Origin on
+		// cross-origin unsafe requests, and it must name this host, unless the
+		// request cannot ride on a browser's session (see crossOriginAllowed).
+		if isUnsafe(r.Method) && api && cross && !crossOriginAllowed(r) {
+			writeError(rec, http.StatusForbidden, "cross_origin", "cross-origin request refused")
+			return
 		}
 		next.ServeHTTP(rec, r)
 	})
@@ -161,6 +177,36 @@ func Common(log *slog.Logger, next http.Handler) http.Handler {
 
 // providerImages may be shown directly (posters of match candidates).
 var providerImages = metadata.ImageOrigin()
+
+// crossOrigin reports a request a browser made for a page from another origin.
+func crossOrigin(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	return o != "" && !sameOrigin(o, r)
+}
+
+// crossOriginAllowed lists the unsafe requests another origin may make. A
+// bearer token in a header is something a hostile page cannot attach (only
+// an app that holds the token can), and when it is present the session
+// cookie is ignored (tokenFrom). Starting and polling a device code and
+// signing in with a password create no session in the browser: sign-in from
+// another origin gets the token in its answer, never a cookie (login).
+// Setup is never allowed from another origin: it needs no sign-in (and no
+// setup token from the server's own computer), so a made-up bearer header
+// proves nothing there. Any new route that skips sign-in must be listed
+// here the same way.
+func crossOriginAllowed(r *http.Request) bool {
+	if strings.HasPrefix(r.URL.Path, "/api/v1/setup/") {
+		return false
+	}
+	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		return true
+	}
+	switch r.URL.Path {
+	case "/api/v1/auth/device/start", "/api/v1/auth/device/poll", "/api/v1/auth/login":
+		return true
+	}
+	return false
+}
 
 func sameOrigin(origin string, r *http.Request) bool {
 	return strings.EqualFold(origin, forwarded.Scheme(r)+"://"+r.Host)

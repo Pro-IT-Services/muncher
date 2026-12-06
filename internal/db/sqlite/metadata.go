@@ -498,9 +498,26 @@ func ftsQuery(q string) string {
 }
 
 func (x metadataRepo) Search(ctx context.Context, userID, query string, limit int) ([]*domain.ItemCard, error) {
+	return x.search(ctx, userID, "", query, limit)
+}
+
+func (x metadataRepo) SearchLibrary(ctx context.Context, userID, libraryID, query string, limit int) ([]*domain.ItemCard, error) {
+	if libraryID == "" {
+		return []*domain.ItemCard{}, nil
+	}
+	return x.search(ctx, userID, libraryID, query, limit)
+}
+
+// search finds titles in every library, or in one library's own titles.
+func (x metadataRepo) search(ctx context.Context, userID, libraryID, query string, limit int) ([]*domain.ItemCard, error) {
 	fq := ftsQuery(query)
 	if fq == "" {
 		return []*domain.ItemCard{}, nil
+	}
+	where, args := "", []any{fq, userID}
+	if libraryID != "" {
+		where = "AND i.library_id = ? AND i.kind NOT IN ('episode', 'track')"
+		args = append(args, libraryID)
 	}
 	rows, err := x.raw.QueryContext(ctx, `
 		SELECT f.item_id FROM items_fts f JOIN items i ON i.id = f.item_id
@@ -512,8 +529,9 @@ func (x metadataRepo) Search(ctx context.Context, userID, query string, limit in
 		                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
 		             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
 		                    CASE WHEN v.block_unrated = 1 THEN 1000 ELSE 0 END) <= v.max_age))))
+		  `+where+`
 		ORDER BY CASE i.kind WHEN 'episode' THEN 1 WHEN 'track' THEN 1 ELSE 0 END, bm25(items_fts), i.sort_title
-		LIMIT ?`, fq, userID, limit)
+		LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, mapErr(err)
 	}

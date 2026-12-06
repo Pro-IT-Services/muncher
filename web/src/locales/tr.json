@@ -967,6 +967,7 @@
   "Only admins see it, e.g. who the link is for": "Yalnızca yöneticiler görür; örneğin bağlantının kimin için olduğu",
   "Only approve a device you are looking at. It will see what your account sees.": "Yalnızca şu an önünüzde olan bir cihazı onaylayın. Bu cihaz, hesabınızın gördüğü her şeyi görecek.",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "Yalnızca oturum açma gerektiren bir sunucu için. Şifrelenerek saklanır, bir daha gösterilmez.",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "Bu kod bir bağlantıdan geldi. Yalnızca {code}, şu anda önünüzdeki bir televizyonun ekranındaki kodsa oturum açın.",
   "Only forced (signs, foreign dialogue)": "Yalnızca zorunlu (tabelalar, yabancı dildeki konuşmalar)",
   "Only from": "Yalnızca şu saatten",
   "Only here: {episodes}": "Yalnızca burada: {episodes}",

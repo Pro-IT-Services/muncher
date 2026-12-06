@@ -1035,6 +1035,7 @@
   "Only admins see it, e.g. who the link is for": "Nur Admins sehen es, z. B. für wen der Link ist",
   "Only approve a device you are looking at. It will see what your account sees.": "Bestätige nur ein Gerät, das du gerade vor dir hast. Es sieht alles, was dein Konto sieht.",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "Nur für einen Server, der eine Anmeldung braucht. Verschlüsselt gespeichert, nie wieder angezeigt.",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "Dieser Code kam über einen Link. Melde das Gerät nur an, wenn {code} der Code auf dem Bildschirm eines Fernsehers ist, der gerade vor dir steht.",
   "Only forced (signs, foreign dialogue)": "Nur erzwungene (Schilder, fremdsprachige Dialoge)",
   "Only from": "Nur von",
   "Only here: {episodes}": "Nur hier: {episodes}",

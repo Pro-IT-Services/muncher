@@ -1099,6 +1099,7 @@
   "Only admins see it, e.g. who the link is for": "Vidí to jen správci, např. pro koho odkaz je",
   "Only approve a device you are looking at. It will see what your account sees.": "Schvalte jen zařízení, které máte před sebou. Uvidí totéž co váš účet.",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "Jen pro server, který vyžaduje přihlášení. Uloženo šifrovaně, už se nikdy nezobrazí.",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "Tento kód přišel z odkazu. Přihlaste se, jen pokud je {code} kód na obrazovce televizoru, který máte právě před sebou.",
   "Only forced (signs, foreign dialogue)": "Jen vynucené (nápisy, cizojazyčné dialogy)",
   "Only from": "Pouze od",
   "Only here: {episodes}": "Jen zde: {episodes}",

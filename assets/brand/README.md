@@ -65,5 +65,6 @@ Where they are used:
 | Web app | `web/src/assets/wordmark.svg` (the `Logo` component); `web/public/`: `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-maskable-*.png`, `og-image.png`, listed in `web/index.html` and `web/public/manifest.json` |
 | Windows | `packaging/windows/muncher.ico`: the MSI's Add/Remove Programs entry and Start menu shortcut, and, through `cmd/muncher/rsrc_windows_amd64.syso` (made by `scripts/winres`), the icon of `muncher.exe` |
 | Linux | `packaging/linux/icons/hicolor/`: installed to `/usr/share/icons/hicolor` with the `muncher.desktop` menu entry (`packaging/linux/nfpm.yaml`) |
+| Apple TV, iPhone, iPad | `apps/apple/App/Assets.xcassets`: the iPhone icon, Apple TV's layered icon and its Top Shelf pictures, made from the mark and `svg/wordmark.svg` by `apps/apple/tools/make_icons.py` (run it after `build.py`) |
 | README | `svg/wordmark.svg` and `svg/wordmark-light.svg` (dark and light GitHub themes) |
 | GitHub | `png/social-preview.png`: upload it under the repository's Settings → General → Social preview |

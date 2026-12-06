@@ -287,6 +287,16 @@ func testSearch(t *testing.T, s db.Store) {
 			t.Errorf("search %q: top %s", c.q, got[0].Title)
 		}
 	}
+	// A library's search box: only that library's own titles.
+	other := newLibrary(t, s, domain.LibraryMovies, "/other")
+	if got, _ := md.SearchLibrary(ctx(), user.ID, lib.ID, "blade", 10); len(got) != 2 {
+		t.Errorf("library search: %d", len(got))
+	}
+	for _, id := range []string{other.ID, "not-an-id", ""} {
+		if got, err := md.SearchLibrary(ctx(), user.ID, id, "blade", 10); err != nil || len(got) != 0 {
+			t.Errorf("search in %q: %d, %v", id, len(got), err)
+		}
+	}
 	// Renaming updates the index.
 	amelie.Title, amelie.SearchText = "Amelia", naming.SearchText("Amelia")
 	must(t, s.Items().UpdateNaming(ctx(), amelie))

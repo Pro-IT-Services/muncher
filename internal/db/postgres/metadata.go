@@ -644,6 +644,19 @@ func tsQuery(q string) string {
 }
 
 func (x metadataRepo) Search(ctx context.Context, userID, query string, limit int) ([]*domain.ItemCard, error) {
+	return x.search(ctx, userID, nil, query, limit)
+}
+
+func (x metadataRepo) SearchLibrary(ctx context.Context, userID, libraryID, query string, limit int) ([]*domain.ItemCard, error) {
+	lib, ok := pid(libraryID)
+	if !ok {
+		return []*domain.ItemCard{}, nil
+	}
+	return x.search(ctx, userID, &lib, query, limit)
+}
+
+// search finds titles in every library, or in one library's own titles.
+func (x metadataRepo) search(ctx context.Context, userID string, library *uuid.UUID, query string, limit int) ([]*domain.ItemCard, error) {
 	tq := tsQuery(query)
 	if tq == "" {
 		return []*domain.ItemCard{}, nil
@@ -660,9 +673,10 @@ func (x metadataRepo) Search(ctx context.Context, userID, query string, limit in
 		                                                WHERE vl.user_id = v.id AND vl.library_id = i.library_id))
 		             AND (v.max_age IS NULL OR COALESCE((SELECT t.content_age FROM items t WHERE t.id = COALESCE(i.show_id, i.id)),
 		                    CASE WHEN v.block_unrated = TRUE THEN 1000 ELSE 0 END) <= v.max_age))))
+		  AND ($4::uuid IS NULL OR (i.library_id = $4 AND i.kind NOT IN ('episode', 'track')))
 		ORDER BY CASE i.kind WHEN 'episode' THEN 1 WHEN 'track' THEN 1 ELSE 0 END,
 		         ts_rank(to_tsvector('simple', i.search_text), to_tsquery('simple', $1)) DESC, i.sort_title
-		LIMIT $2`, tq, limit, uid)
+		LIMIT $2`, tq, limit, uid, library)
 	if err != nil {
 		return nil, mapErr(err)
 	}

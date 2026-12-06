@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.wgt
+.buildResult/
+.sign/
+# A developer's own settings, such as VITE_MUNCHER_SERVER for test builds.
+*.local

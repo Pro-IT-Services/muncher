@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -371,15 +372,29 @@ func (s *server) libraryItems(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "type must be movie or show")
 		return
 	}
-	cards, err := s.Store.Items().TopCardsOfKind(r.Context(), user, id, kind, sortBy, genre, limit, offset)
-	if err != nil {
-		s.internalError(w, "list items", err)
-		return
-	}
 	total, err := s.Store.Items().CountTopOfKind(r.Context(), user, id, kind, genre)
 	if err != nil {
 		s.internalError(w, "count items", err)
 		return
+	}
+	// reverse=true lists oldest, lowest or Z first: the same order read from
+	// its end, so a page of the reversed list is a page from the other side.
+	reverse := q.Get("reverse") == "true"
+	from, n := offset, limit
+	if reverse {
+		end := int(total) - offset
+		from, n = max(0, end-limit), min(limit, end)
+	}
+	cards := []*domain.ItemCard{}
+	if n > 0 {
+		cards, err = s.Store.Items().TopCardsOfKind(r.Context(), user, id, kind, sortBy, genre, n, from)
+		if err != nil {
+			s.internalError(w, "list items", err)
+			return
+		}
+	}
+	if reverse {
+		slices.Reverse(cards)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"total": total, "items": s.cards(r.Context(), principal(r).User, cards)})
 }

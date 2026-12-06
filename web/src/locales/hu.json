@@ -967,6 +967,7 @@
   "Only admins see it, e.g. who the link is for": "Csak az adminisztrátorok látják, pl. hogy kinek szól a link",
   "Only approve a device you are looking at. It will see what your account sees.": "Csak olyan eszközt hagyj jóvá, amely előtted van. Mindent látni fog, amit a fiókod lát.",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "Csak olyan szerverhez, amely bejelentkezést kér. Titkosítva tárolódik, többé nem jelenik meg.",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "Ez a kód egy hivatkozásból érkezett. Csak akkor jelentkeztesse be, ha a(z) {code} kód látható most az Ön előtt lévő tévé képernyőjén.",
   "Only forced (signs, foreign dialogue)": "Csak kényszerített (táblák, idegen nyelvű párbeszéd)",
   "Only from": "Csak ettől",
   "Only here: {episodes}": "Csak itt: {episodes}",

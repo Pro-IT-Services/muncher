@@ -941,6 +941,7 @@
   "Only admins see it, e.g. who the link is for": "仅管理员可见，例如这个链接是给谁的",
   "Only approve a device you are looking at. It will see what your account sees.": "只批准你眼前的设备。它将能看到你账号可见的所有内容。",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "仅用于需要登录的服务器。加密保存，之后不再显示。",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "此代码来自一个链接。只有当 {code} 正是您面前电视屏幕上显示的代码时才登录。",
   "Only forced (signs, foreign dialogue)": "仅强制字幕（标识、外语对白）",
   "Only from": "仅从",
   "Only here: {episodes}": "仅此处有：{episodes}",

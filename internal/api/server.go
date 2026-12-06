@@ -153,6 +153,7 @@ func (s *server) routes() []route {
 		{"GET", "/api/v1/watchlist", s.authed(s.myWatchlist)},
 		{"PUT", "/api/v1/watchlist/tmdb/{type}/{id}", s.authed(s.putTmdbWatchlist)},
 		{"DELETE", "/api/v1/watchlist/tmdb/{type}/{id}", s.authed(s.deleteTmdbWatchlist)},
+		{"GET", "/api/v1/items/summaries", s.authed(s.itemSummaries)},
 		{"GET", "/api/v1/items/{id}", s.authed(s.itemScoped(s.itemDetail))},
 		{"GET", "/api/v1/items/{id}/children", s.authed(s.itemScoped(s.itemChildren))},
 		{"POST", "/api/v1/items/{id}/progress", s.authed(s.itemScoped(s.reportProgress))},
@@ -612,6 +613,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		Code string `json:"code"`
 	}
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+	// A page from another origin may sign in (TV apps), but only to get a
+	// token in the answer: it must not set this server's session cookie in
+	// the browser (login cross-site request forgery).
+	if req.UseCookie && crossOrigin(r) {
+		writeError(w, http.StatusForbidden, "cross_origin", "cross-origin request refused")
 		return
 	}
 	raw, p, err := s.Auth.Login(r.Context(), req.Username, req.Password, req.Code, req.Device, clientIP(r))

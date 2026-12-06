@@ -142,6 +142,15 @@ type Item struct {
 	ContentAge          *int   // minimum age from ContentRating; nil when unrated
 }
 
+// ItemSummary is what a title's header shows besides the item itself: its logo
+// (a season's or episode's falls back to its show's), genres and outside scores.
+type ItemSummary struct {
+	Item    *Item
+	LogoID  string
+	Genres  []string
+	Ratings []Rating
+}
+
 // ItemCard is an item as shown in lists, with the viewer's watch state.
 type ItemCard struct {
 	ID                string

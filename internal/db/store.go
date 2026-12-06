@@ -467,6 +467,9 @@ type MetadataRepo interface {
 	// Search finds available movies, shows and episodes whose title words
 	// start with every word of query, best matches first.
 	Search(ctx context.Context, userID, query string, limit int) ([]*domain.ItemCard, error)
+	// SearchLibrary is Search within one library's own titles (movies,
+	// shows, books …; no episodes or tracks), for its search box.
+	SearchLibrary(ctx context.Context, userID, libraryID, query string, limit int) ([]*domain.ItemCard, error)
 }
 
 // LibraryRepo stores libraries and their folders.
@@ -537,6 +540,9 @@ type ItemRepo interface {
 	// Cards returns the cards of available items the user may see, in the
 	// order of ids (others are left out).
 	Cards(ctx context.Context, userID string, ids []string) ([]*domain.ItemCard, error)
+	// Summaries returns the header details of the items among ids the user may
+	// see, in the order of ids: three queries however many ids there are.
+	Summaries(ctx context.Context, userID string, ids []string) ([]*domain.ItemSummary, error)
 }
 
 // MediaRepo stores versions, files, streams and chapters.

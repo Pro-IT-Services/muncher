@@ -1090,6 +1090,7 @@
   "Only admins see it, e.g. who the link is for": "Видно только администраторам, например кому адресована ссылка",
   "Only approve a device you are looking at. It will see what your account sees.": "Подтверждайте только устройство, которое у вас перед глазами. Ему будет доступно всё, что видит ваш аккаунт.",
   "Only for a server that needs a sign-in. Stored encrypted, never shown again.": "Только для сервера, которому нужен вход. Хранится в зашифрованном виде, больше не показывается.",
+  "This code came from a link. Sign in only if {code} is the code on the screen of a TV in front of you right now.": "Этот код пришёл по ссылке. Входите, только если {code} — это код на экране телевизора, который сейчас перед вами.",
   "Only forced (signs, foreign dialogue)": "Только форсированные (надписи, иноязычные диалоги)",
   "Only from": "Только с",
   "Only here: {episodes}": "Только здесь: {episodes}",
