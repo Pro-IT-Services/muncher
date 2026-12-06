@@ -121,6 +121,10 @@ func newEnv(t *testing.T, postgres bool) *env {
 		if year > 0 {
 			it.Year = &year
 		}
+		if name == "alien" {
+			rt := int64(alienRuntime)
+			it.RuntimeMs = &rt
+		}
 		must(t, s.Items().Insert(bg, it))
 		if len(ids) > 0 {
 			must(t, s.Metadata().SetExternalIDs(bg, it.ID, ids))
@@ -282,6 +286,9 @@ func mediaFixture(f *fakeServer) {
 }
 
 const testKey = "5f0c7e1d9a3b4c2e8f6a1b0d7c9e3f21"
+
+// alienRuntime is how long Alien runs in the catalogue (117 minutes).
+const alienRuntime = 117 * 60 * 1000
 
 var rewrites = []Rewrite{{From: "/data/movies", To: "/media/movies"}, {From: "/data/music/", To: "/media/music"}}
 
@@ -649,6 +656,9 @@ func TestClean(t *testing.T) {
 	if got := clean("ok\xffok"); got != "ok\uFFFDok" {
 		t.Errorf("utf8: %q", got)
 	}
+	if got := clean("evil‮gnp.exe⁦x‏y"); got != "evilgnp.exexy" {
+		t.Errorf("bidi: %q", got)
+	}
 }
 
 // Matching: each rule, ambiguous ids fall through to the next rule, and
@@ -734,5 +744,45 @@ func TestEndedJob(t *testing.T) {
 	must(t, err)
 	if len(list) != 1 || list[0].State != domain.ImportFailed || list[0].Error == "" || list[0].FinishedAt == nil {
 		t.Fatalf("list: %+v", list)
+	}
+}
+
+// Episodes whose "show" is another episode, pointing back, end matching
+// instead of recursing until the stack runs out.
+func TestMatcherCycle(t *testing.T) {
+	y := func(n int) *int { return &n }
+	cat := &domain.ImportCatalog{Items: []domain.ImportCatalogItem{
+		{ID: "sh", Kind: domain.ItemShow, Title: "Show", Year: y(2010)},
+		{ID: "e1", Kind: domain.ItemEpisode, ShowID: "sh", Season: y(1), Episode: y(1)},
+	}}
+	m := NewMatcher(cat, nil)
+	items := map[string]*Item{
+		"a": {ID: "a", Kind: domain.ItemEpisode, SeriesID: "b", Season: 1, Episode: 1, HasNumbers: true},
+		"b": {ID: "b", Kind: domain.ItemEpisode, SeriesID: "a", Season: 1, Episode: 1, HasNumbers: true},
+		// A show whose own "series" is an episode of it.
+		"s": {ID: "s", Kind: domain.ItemShow, SeriesID: "c"},
+		"c": {ID: "c", Kind: domain.ItemEpisode, SeriesID: "s", Season: 1, Episode: 1, HasNumbers: true},
+	}
+	for _, id := range []string{"a", "b", "c", "s"} {
+		if r := m.Match(items[id], items); r.ItemID != "" {
+			t.Fatalf("%s matched %+v", id, r)
+		}
+	}
+}
+
+// A server answering two episodes that name each other as their show
+// fails nothing and crashes nothing: the preview completes.
+func TestEpisodeCycleFromServer(t *testing.T) {
+	e := newEnv(t, false)
+	f := newFake(t, domain.ImportJellyfin, testKey)
+	f.users = []map[string]any{{"Id": "u1", "Name": "ann"}}
+	played := &mbUserData{Played: true, PlayCount: 1}
+	f.items["u1"] = []mbItem{
+		{ID: "a", Type: "Episode", SeriesID: "b", ParentIndexNumber: iptr(1), IndexNumber: iptr(1), UserData: played},
+		{ID: "b", Type: "Episode", SeriesID: "a", ParentIndexNumber: iptr(1), IndexNumber: iptr(1), UserData: played},
+	}
+	_, rep := e.preview(Request{Source: domain.ImportJellyfin, Address: f.srv.URL, APIKey: testKey})
+	if u := rep.user("ann"); u == nil || u.Found.Matched != 0 || u.Found.Unmatched != 2 {
+		t.Fatalf("report: %+v", rep.Users)
 	}
 }

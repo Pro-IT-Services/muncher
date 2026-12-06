@@ -29,10 +29,16 @@ const (
 // jobTimeout limits one preview or apply.
 const jobTimeout = 6 * time.Hour
 
+// jobless is how long a run may wait without a job before it is taken as
+// lost (the server stopped between storing the run and queuing its job).
+const jobless = 2 * time.Minute
+
 // Errors the API turns into answers.
 var (
 	// ErrBusy: the run is being previewed or applied.
 	ErrBusy = errors.New("this import is running; wait for it to finish")
+	// ErrAnotherRunning: one import runs at a time.
+	ErrAnotherRunning = errors.New("another import is running; wait for it to finish")
 	// ErrNotPreviewed: apply needs a preview that read the source's people.
 	ErrNotPreviewed = errors.New("preview this import first")
 	// errNoKey: the key went with a restart of the server.
@@ -81,9 +87,13 @@ type Service struct {
 	// which may reach the local network but not link-local addresses).
 	Client func() *http.Client
 
-	mu   sync.Mutex
-	keys map[string]string // run id → API key, until its job starts
-	now  func() time.Time
+	// starting makes starting a run and checking that no other runs one step.
+	starting sync.Mutex
+
+	mu      sync.Mutex
+	keys    map[string]string // run id → API key, until its job starts
+	jobRuns map[string]string // job id → run id, for keys still held
+	now     func() time.Time
 }
 
 type payload struct {
@@ -166,6 +176,11 @@ func (s *Service) Preview(ctx context.Context, by string, req Request) (*domain.
 	if err != nil {
 		return nil, err
 	}
+	s.starting.Lock()
+	defer s.starting.Unlock()
+	if err := s.idle(ctx); err != nil {
+		return nil, err
+	}
 	raw, _ := json.Marshal(st)
 	now := s.clock()
 	run := &domain.ImportRun{ID: db.NewID(), SourceKind: req.Source, Label: label(req.Source, st), Settings: string(raw),
@@ -176,16 +191,41 @@ func (s *Service) Preview(ctx context.Context, by string, req Request) (*domain.
 	return s.start(ctx, run, KindPreview, by, req.APIKey)
 }
 
+// idle fails while any run is being previewed or applied: one import runs
+// at a time (each holds a whole catalogue and source in memory, and two
+// writing into one account would race).
+func (s *Service) idle(ctx context.Context) error {
+	busy, err := s.Store.Imports().BusyRuns(ctx)
+	if err != nil {
+		return err
+	}
+	for _, run := range busy {
+		run, err := s.settle(ctx, run)
+		if err != nil {
+			return err
+		}
+		if run.State == domain.ImportPreviewing || run.State == domain.ImportApplying {
+			return ErrAnotherRunning
+		}
+	}
+	return nil
+}
+
 // Apply runs an import that was previewed: a job reads the source again
 // with the same settings and writes each person's records into the account
 // chosen for them (users: source person id → account id).
 func (s *Service) Apply(ctx context.Context, by, runID, key string, users map[string]string) (*domain.ImportRun, error) {
+	s.starting.Lock()
+	defer s.starting.Unlock()
 	run, err := s.Get(ctx, runID)
 	if err != nil {
 		return nil, err
 	}
 	if run.State == domain.ImportPreviewing || run.State == domain.ImportApplying {
 		return nil, ErrBusy
+	}
+	if err := s.idle(ctx); err != nil {
+		return nil, err
 	}
 	var rep Report
 	if run.Report == "" || json.Unmarshal([]byte(run.Report), &rep) != nil || run.SourceKey == "" {
@@ -223,15 +263,16 @@ func (s *Service) Apply(ctx context.Context, by, runID, key string, users map[st
 	}
 	st.Users = mapping
 	raw, _ := json.Marshal(st)
-	run.Settings, run.State, run.Error, run.UpdatedAt = string(raw), domain.ImportApplying, "", s.clock()
+	// The preview's job id goes: settle would take its end for this run's.
+	run.Settings, run.State, run.Error, run.JobID, run.UpdatedAt = string(raw), domain.ImportApplying, "", "", s.clock()
 	if err := s.Store.Imports().UpdateRun(ctx, run); err != nil {
 		return nil, err
 	}
 	return s.start(ctx, run, KindApply, by, key)
 }
 
-// start queues a run's job. The key is held in memory for the job, which
-// takes it as it starts.
+// start queues a run's job; the run is stored in its waiting state first.
+// The key is held in memory for the job, which takes it as it starts.
 func (s *Service) start(ctx context.Context, run *domain.ImportRun, kind, by, key string) (*domain.ImportRun, error) {
 	if run.SourceKind != domain.ImportPlex {
 		s.mu.Lock()
@@ -245,14 +286,25 @@ func (s *Service) start(ctx context.Context, run *domain.ImportRun, kind, by, ke
 		jobs.Options{MaxAttempts: 1, DedupeKey: "import:" + run.ID})
 	if err != nil {
 		s.takeKey(run.ID)
-		s.finish(run, nil, err)
+		s.finish(run, nil, err, kind == KindApply)
+		return nil, err
+	}
+	if run.SourceKind != domain.ImportPlex {
+		s.mu.Lock()
+		if _, held := s.keys[run.ID]; held {
+			if s.jobRuns == nil {
+				s.jobRuns = map[string]string{}
+			}
+			s.jobRuns[job.ID] = run.ID
+		}
+		s.mu.Unlock()
+	}
+	// Only the job id, and only while the run waits: a quick job may
+	// already have stored how it ended.
+	if err := s.Store.Imports().SetJob(ctx, run.ID, job.ID); err != nil {
 		return nil, err
 	}
 	run.JobID = job.ID
-	run.UpdatedAt = s.clock()
-	if err := s.Store.Imports().UpdateRun(ctx, run); err != nil {
-		return nil, err
-	}
 	return run, nil
 }
 
@@ -261,7 +313,23 @@ func (s *Service) takeKey(runID string) string {
 	defer s.mu.Unlock()
 	k := s.keys[runID]
 	delete(s.keys, runID)
+	for job, run := range s.jobRuns {
+		if run == runID {
+			delete(s.jobRuns, job)
+		}
+	}
 	return k
+}
+
+// JobCancelled drops the key held for an import job cancelled before it
+// started.
+func (s *Service) JobCancelled(jobID string) {
+	s.mu.Lock()
+	runID, ok := s.jobRuns[jobID]
+	s.mu.Unlock()
+	if ok {
+		s.takeKey(runID)
+	}
 }
 
 // Delete removes a run that is not running. The playlists it made stay,
@@ -307,12 +375,22 @@ func (s *Service) handler(apply bool) jobs.Handler {
 		if err != nil {
 			return jobs.Permanent(err)
 		}
+		want := domain.ImportPreviewing
+		if apply {
+			want = domain.ImportApplying
+		}
+		if run.State != want {
+			// A task brought back after a restart, for a run that ended
+			// since (it was marked failed as the server stopped).
+			return jobs.Permanent(errors.New("this import no longer waits for this task; start it again"))
+		}
 		rep, err := s.run(ctx, run, key, apply, p.Set)
 		// The activity entry first: once the run shows as ended, its entry is there.
 		s.note(run, rep, err, apply, pl.UserID)
-		s.finish(run, rep, err)
+		s.finish(run, rep, err, apply)
 		if err != nil {
-			return jobs.Permanent(err)
+			// Shown to admins with the task: cleaned like the run's error.
+			return jobs.Permanent(errors.New(clean(errorText(err))))
 		}
 		return nil
 	}
@@ -336,6 +414,7 @@ func (s *Service) run(ctx context.Context, run *domain.ImportRun, key string, ap
 	if err != nil {
 		return nil, err
 	}
+	snap.tidy(s.clock())
 	if apply && snap.SourceKey != run.SourceKey {
 		return nil, errOtherServer
 	}
@@ -384,7 +463,7 @@ func (s *Service) run(ctx context.Context, run *domain.ImportRun, key string, ap
 }
 
 // finish stores how a run ended.
-func (s *Service) finish(run *domain.ImportRun, rep *Report, err error) {
+func (s *Service) finish(run *domain.ImportRun, rep *Report, err error, apply bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	now := s.clock()
@@ -392,7 +471,7 @@ func (s *Service) finish(run *domain.ImportRun, rep *Report, err error) {
 	switch {
 	case err != nil:
 		run.State, run.Error = domain.ImportFailed, clean(errorText(err))
-	case run.State == domain.ImportApplying:
+	case apply:
 		run.State, run.Error = domain.ImportApplied, ""
 	default:
 		run.State, run.Error = domain.ImportPreviewed, ""
@@ -427,9 +506,11 @@ func (s *Service) note(run *domain.ImportRun, rep *Report, err error, apply bool
 	defer cancel()
 	data := map[string]any{"run": run.ID, "source": run.SourceKind, "label": run.Label}
 	if err != nil {
-		s.log().Warn("import failed", "run", run.ID, "kind", kind, "err", errorText(err))
+		// The source's text is cleaned before it is logged or shown.
+		reason := clean(errorText(err))
+		s.log().Warn("import failed", "run", run.ID, "kind", kind, "err", reason)
 		if s.Activity != nil {
-			s.Activity.Add(ctx, by, "warn", kind, fmt.Sprintf("%s from %s failed: %s", verb, run.Label, errorText(err)), data)
+			s.Activity.Add(ctx, by, "warn", kind, fmt.Sprintf("%s from %s failed: %s", verb, run.Label, reason), data)
 		}
 		return
 	}
@@ -486,15 +567,23 @@ func (s *Service) List(ctx context.Context, limit int) ([]*domain.ImportRun, err
 // only after the run's result is stored, so a busy run with an ended job
 // will never finish.
 func (s *Service) settle(ctx context.Context, run *domain.ImportRun) (*domain.ImportRun, error) {
-	if (run.State != domain.ImportPreviewing && run.State != domain.ImportApplying) || run.JobID == "" {
+	if run.State != domain.ImportPreviewing && run.State != domain.ImportApplying {
 		return run, nil
 	}
-	job, err := s.Store.Jobs().Get(ctx, run.JobID)
-	if err != nil && !errors.Is(err, db.ErrNotFound) {
-		return nil, err
-	}
-	if job != nil && !job.State.Finished() {
-		return run, nil
+	if run.JobID == "" {
+		// Between storing the run and queuing its job, unless the server
+		// stopped in between: then it never gets one.
+		if s.clock().Sub(run.UpdatedAt) < jobless {
+			return run, nil
+		}
+	} else {
+		job, err := s.Store.Jobs().Get(ctx, run.JobID)
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
+			return nil, err
+		}
+		if job != nil && !job.State.Finished() {
+			return run, nil
+		}
 	}
 	// Read again: the job may have stored the result in between.
 	again, err := s.Store.Imports().GetRun(ctx, run.ID)

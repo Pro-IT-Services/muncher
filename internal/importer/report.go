@@ -20,6 +20,9 @@ type Report struct {
 	UnmatchedTotal int         `json:"unmatchedTotal"`
 	// Rules counts matched titles by the rule that matched them.
 	Rules map[string]int `json:"rules"`
+	// PlaylistsWithoutOwner counts source playlists left out because whose
+	// they are is not known.
+	PlaylistsWithoutOwner int `json:"playlistsWithoutOwner,omitempty"`
 }
 
 // TypeCount is how many titles of a kind there were and were matched.
@@ -87,6 +90,7 @@ type account struct{ ID, Username string }
 func preview(kind string, snap *Snapshot, m *Matcher, accounts []account) *Report {
 	r := &Report{Source: kind, Label: snap.Label, Types: map[string]*TypeCount{}, Rules: map[string]int{},
 		Unmatched: []Unmatched{}, Users: []*UserReport{}}
+	r.PlaylistsWithoutOwner = snap.Ownerless
 	byName := map[string]string{}
 	for _, a := range accounts {
 		byName[domain.NormalizeUsername(a.Username)] = a.ID

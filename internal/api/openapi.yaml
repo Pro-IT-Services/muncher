@@ -244,10 +244,12 @@ paths:
   /api/v1/admin/jobs/{id}/cancel:
     post:
       summary: Cancel a queued or running task (admins)
+      description: Import tasks are the owner's; other admins get 403.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         "204": { description: Cancellation requested }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
   /api/v1/admin/tasks:
@@ -355,7 +357,8 @@ paths:
         API with an admin API key, Plex from a copy of its database file on
         this server), matches its titles to the library and reports what it
         found, per person. Nothing is changed. The API key is kept in memory
-        only until the job starts.
+        only until the job starts. One import runs at a time: while another
+        is previewing or applying, the answer is 409.
       requestBody:
         required: true
         content:
@@ -368,6 +371,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ImportRun" }
         "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
 
   /api/v1/admin/import/runs/{id}:

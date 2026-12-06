@@ -43,6 +43,7 @@ type Matcher struct {
 	episode  map[string][]string
 	rewrites []Rewrite
 	cache    map[string]Result
+	runtime  map[string]int64 // ms, where known
 }
 
 func key(parts ...string) string { return strings.Join(parts, "\x00") }
@@ -50,9 +51,12 @@ func key(parts ...string) string { return strings.Join(parts, "\x00") }
 // NewMatcher indexes the catalogue.
 func NewMatcher(cat *domain.ImportCatalog, rewrites []Rewrite) *Matcher {
 	m := &Matcher{kinds: map[string]domain.ItemKind{}, ext: map[string][]string{}, path: map[string][]string{},
-		title: map[string][]string{}, episode: map[string][]string{}, cache: map[string]Result{}}
+		title: map[string][]string{}, episode: map[string][]string{}, cache: map[string]Result{}, runtime: map[string]int64{}}
 	for _, it := range cat.Items {
 		m.kinds[it.ID] = it.Kind
+		if it.RuntimeMs != nil && *it.RuntimeMs > 0 {
+			m.runtime[it.ID] = *it.RuntimeMs
+		}
 		switch it.Kind {
 		case domain.ItemMovie, domain.ItemShow:
 			if it.Year == nil {
@@ -113,6 +117,9 @@ func appendOnce(list []string, id string) []string {
 // Kind returns the kind of a catalogue title.
 func (m *Matcher) Kind(itemID string) domain.ItemKind { return m.kinds[itemID] }
 
+// Runtime returns a catalogue title's length in milliseconds, 0 when not known.
+func (m *Matcher) Runtime(itemID string) int64 { return m.runtime[itemID] }
+
 // normPath compares paths with forward slashes, whatever system wrote them.
 func normPath(p string) string { return strings.ReplaceAll(p, `\`, "/") }
 
@@ -161,6 +168,9 @@ func (m *Matcher) Match(it *Item, items map[string]*Item) Result {
 	if r, ok := m.cache[it.ID]; ok {
 		return r
 	}
+	// Taken while matching, so a title reached again through itself (a
+	// source whose shows point back at their episodes) ends there.
+	m.cache[it.ID] = Result{Reason: ReasonNoMatch}
 	r := m.match(it, items)
 	m.cache[it.ID] = r
 	return r
@@ -204,7 +214,7 @@ func (m *Matcher) match(it *Item, items map[string]*Item) Result {
 			break
 		}
 		show := ""
-		if s := items[it.SeriesID]; s != nil && it.SeriesID != it.ID {
+		if s := items[it.SeriesID]; s != nil && s.Kind == domain.ItemShow && it.SeriesID != it.ID {
 			show = m.Match(s, items).ItemID
 		}
 		if show == "" && len(it.ShowIDs) > 0 {

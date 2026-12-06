@@ -41,6 +41,10 @@ const (
 	maxText = 200
 	// maxPlaylistsPerUser caps the playlists read per person.
 	maxPlaylistsPerUser = domain.MaxPlaylists
+	// MaxText is the most text (names, titles, paths, ids) one run keeps.
+	MaxText = 256 << 20
+	// maxPath is the longest file path kept.
+	maxPath = 4096
 )
 
 // The limits as the code uses them (tests lower them).
@@ -48,10 +52,15 @@ var (
 	maxItems          = MaxItems
 	maxPage     int64 = MaxPage
 	maxPlexFile int64 = MaxPlexFile
+	maxSnapText       = MaxText
 )
 
 // ErrTooMany means the source holds more than one run reads.
 var ErrTooMany = errors.New("the source has more than 500,000 titles and watch records; this is more than one import reads")
+
+// ErrTooMuchText means the source's names, titles and paths are more than
+// one run keeps.
+var ErrTooMuchText = errors.New("the source's names, titles and file paths take more than 256 MiB; this is more than one import reads")
 
 // Rewrite turns the start of a path on the source server into the start of
 // the same path on this server ("/data/movies" → "/mnt/media/movies").
@@ -116,7 +125,11 @@ type Snapshot struct {
 	// States and Playlists are by source user id.
 	States    map[string][]State
 	Playlists map[string][]Playlist
+	// Ownerless counts playlists left out because whose they are is not
+	// known (Plex).
+	Ownerless int
 	rows      int
+	bytes     int
 }
 
 func newSnapshot() *Snapshot {
@@ -132,6 +145,15 @@ func (s *Snapshot) count(n int) error {
 	return nil
 }
 
+// text adds n bytes of kept text and fails once a run keeps too much.
+func (s *Snapshot) text(n int) error {
+	s.bytes += n
+	if s.bytes > maxSnapText {
+		return ErrTooMuchText
+	}
+	return nil
+}
+
 // addItem keeps a title (the first version of it read).
 func (s *Snapshot) addItem(it *Item) error {
 	if _, ok := s.Items[it.ID]; ok {
@@ -140,18 +162,40 @@ func (s *Snapshot) addItem(it *Item) error {
 	if err := s.count(1); err != nil {
 		return err
 	}
+	if err := s.text(itemText(it)); err != nil {
+		return err
+	}
 	s.Items[it.ID] = it
 	return nil
 }
 
+// itemText is how much text a title keeps.
+func itemText(it *Item) int {
+	n := len(it.ID) + len(it.Title) + len(it.SeriesID) + len(it.SeriesName)
+	for _, p := range it.Paths {
+		n += len(p)
+	}
+	for k, v := range it.IDs {
+		n += len(k) + len(v)
+	}
+	for k, v := range it.ShowIDs {
+		n += len(k) + len(v)
+	}
+	return n
+}
+
 // clean makes imported text safe to keep and show: control characters
-// stripped, invalid UTF-8 replaced, at most maxText characters.
+// replaced, bidi controls (U+202E and the like) dropped, invalid UTF-8
+// replaced, at most maxText characters.
 func clean(s string) string {
 	s = strings.ToValidUTF8(s, "�")
 	var b strings.Builder
 	n := 0
 	for _, r := range s {
-		if unicode.IsControl(r) || r == ' ' || r == ' ' {
+		switch {
+		case unicode.Is(unicode.Bidi_Control, r):
+			continue // would reorder how the text around it is shown
+		case unicode.IsControl(r) || r == ' ' || r == ' ':
 			r = ' '
 		}
 		b.WriteRune(r)
@@ -188,4 +232,35 @@ func providerValue(provider, v string) string {
 // ratable reports whether people can give the kind thumbs.
 func ratable(k domain.ItemKind) bool {
 	return k == domain.ItemMovie || k == domain.ItemShow || k == domain.ItemEpisode || k == domain.ItemTrack
+}
+
+// Bounds on imported watch state.
+const (
+	// maxPlayCount is the highest play count kept (a larger one is taken as
+	// this, on both databases alike).
+	maxPlayCount = 100_000
+	// maxPositionMs is the longest resume position kept: a week.
+	maxPositionMs = 7 * 24 * 60 * 60 * 1000
+	// clockSkew is how far in the future a last-played time may be (the
+	// source's clock may run ahead a little); later ones are dropped.
+	clockSkew = 24 * time.Hour
+)
+
+// tidy bounds what the source says: play counts within reason, resume
+// positions only of sensible lengths, no last-played times in the future
+// (which would win every later merge).
+func (s *Snapshot) tidy(now time.Time) {
+	latest := now.Add(clockSkew)
+	for _, list := range s.States {
+		for i := range list {
+			st := &list[i]
+			st.PlayCount = min(max(st.PlayCount, 0), maxPlayCount)
+			if st.PositionMs < 0 || st.PositionMs > maxPositionMs {
+				st.PositionMs = 0
+			}
+			if st.LastPlayed != nil && st.LastPlayed.After(latest) {
+				st.LastPlayed = nil
+			}
+		}
+	}
 }

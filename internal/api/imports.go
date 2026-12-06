@@ -81,7 +81,7 @@ func (s *server) importError(w http.ResponseWriter, what string, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid", input.Msg)
 	case errors.Is(err, db.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "no such import")
-	case errors.Is(err, importer.ErrBusy), errors.Is(err, importer.ErrNotPreviewed):
+	case errors.Is(err, importer.ErrBusy), errors.Is(err, importer.ErrNotPreviewed), errors.Is(err, importer.ErrAnotherRunning):
 		writeError(w, http.StatusConflict, "wrong_state", err.Error())
 	case errors.Is(err, db.ErrConflict):
 		writeError(w, http.StatusConflict, "wrong_state", importer.ErrBusy.Error())

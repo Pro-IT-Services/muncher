@@ -104,6 +104,7 @@ func makePlexDB(t *testing.T) string {
 	item(40, plexPlaylist, nil, "", "Road trip", nil, nil)
 	item(41, plexPlaylist, nil, "", "Smart one", nil, nil)
 	item(42, plexPlaylist, nil, "", "Admin mix", nil, nil)
+	item(43, plexPlaylist, nil, "", "Whose is this", nil, nil)
 	item(50, 12, nil, "plex://clip/c", "A trailer", nil, nil)
 	exec(`INSERT INTO tags (id, tag, tag_type) VALUES (1, 'tmdb://949', 314), (2, 'tvdb://100', 314),
 		(3, 'mbid://1f8b8e0c-aaaa-4bbb-8ccc-000000000001', 314), (4, 'Drama', 1), (5, 'imdb://tt0113277', 314)`)
@@ -125,11 +126,11 @@ func makePlexDB(t *testing.T) string {
 	setting(2, "plex://show/abc", 4.0, 0, 0, nil)
 	setting(1, heatGUID, 6.0, 5000, 0, 1600000000)
 	setting(99, heatGUID, 10.0, 0, 5, nil)
-	exec(`INSERT INTO metadata_item_accounts (account_id, metadata_item_id) VALUES (2, 40), (2, 41)`)
+	exec(`INSERT INTO metadata_item_accounts (account_id, metadata_item_id) VALUES (2, 40), (2, 41), (1, 42)`)
 	exec(`INSERT INTO play_queue_generators (playlist_id, metadata_item_id, uri, "order", created_at, updated_at) VALUES
 		(40, 31, NULL, 2.0, 0, 0), (40, 30, NULL, 1.0, 0, 0), (40, 10, NULL, 3.0, 0, 0), (40, 50, NULL, 4.0, 0, 0),
 		(41, NULL, 'library://x/directory/%2Flibrary%2Fsections%2F1%2Fall', 1.0, 0, 0),
-		(42, 31, NULL, 1.0, 0, 0)`)
+		(42, 31, NULL, 1.0, 0, 0), (43, 30, NULL, 1.0, 0, 0)`)
 	return path
 }
 
@@ -160,6 +161,10 @@ func runPlex(t *testing.T, postgres bool) {
 	if ann.Found.Played != 6 || ann.Found.InProgress != 1 || ann.Found.Ratings != 4 || ann.Found.Unmatched != 1 ||
 		ann.Found.Playlists != 1 || ann.Found.Entries != 4 {
 		t.Fatalf("ann found: %+v", ann.Found)
+	}
+	// A playlist without a known owner is given to no one, and counted.
+	if rep.PlaylistsWithoutOwner != 1 {
+		t.Fatalf("playlists without an owner: %d", rep.PlaylistsWithoutOwner)
 	}
 	if rep.Types["episode"].Matched != 2 || rep.Types["movie"].Total != 4 || rep.Types["movie"].Matched != 3 {
 		t.Fatalf("types: %+v %+v", rep.Types["episode"], rep.Types["movie"])

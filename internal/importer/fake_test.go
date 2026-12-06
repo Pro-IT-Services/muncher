@@ -28,6 +28,8 @@ type fakeServer struct {
 	listed map[string][]mbItem // by playlist id: entries
 	// pageMax makes the server answer fewer titles than asked for.
 	pageMax int
+	// handle, when set, answers first (true: it answered).
+	handle func(http.ResponseWriter, *http.Request) bool
 
 	mu   sync.Mutex
 	seen []*http.Request
@@ -68,6 +70,9 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.seen = append(f.seen, r.Clone(r.Context()))
 	f.mu.Unlock()
+	if f.handle != nil && f.handle(w, r) {
+		return
+	}
 	if r.URL.Path == "/System/Info/Public" {
 		json.NewEncoder(w).Encode(map[string]any{"Id": f.id, "ServerName": "Den"})
 		return

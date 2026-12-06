@@ -130,34 +130,26 @@ func (s *Service) applyUser(ctx context.Context, snap *Snapshot, m *Matcher, sou
 					continue
 				}
 				kind := m.Kind(id)
-				cur, err := tx.UserData().Get(ctx, userID, id)
-				if errors.Is(err, db.ErrNotFound) {
-					cur = &domain.UserItemData{UserID: userID, ItemID: id}
-				} else if err != nil {
+				if rt := m.Runtime(id); rt > 0 && st.PositionMs > rt {
+					st.PositionMs = 0 // past the end of the title here: not a place to resume
+				}
+				d, wrote, err := writeMerged(ctx, tx, userID, id, st, kind, now)
+				if err != nil {
 					return err
 				}
-				next, d := merge(*cur, st, kind)
-				wrote := false
-				if changed(*cur, next) {
-					next.UpdatedAt = now
-					if err := tx.UserData().Upsert(ctx, &next); err != nil {
-						return err
-					}
-					wrote = true
+				if wrote {
 					c.Played += d.Played
 					c.PlayCounts += d.PlayCounts
 					c.Positions += d.Positions
 					c.Favorites += d.Favorites
 				}
 				if st.Rating != 0 && ratable(kind) {
-					r, err := tx.Recommend().Rating(ctx, userID, id)
+					// Only where the person has none, in the write itself.
+					added, err := tx.Imports().AddRating(ctx, userID, id, st.Rating, now)
 					if err != nil {
 						return err
 					}
-					if r == 0 {
-						if err := tx.Recommend().SetRating(ctx, userID, id, st.Rating, now); err != nil {
-							return err
-						}
+					if added {
 						c.Ratings++
 						wrote = true
 					}
@@ -177,6 +169,39 @@ func (s *Service) applyUser(ctx context.Context, snap *Snapshot, m *Matcher, sou
 		return nil, err
 	}
 	return total, nil
+}
+
+// mergeTries is how often a title's watch state is read and merged again
+// when it changed between reading and writing (a player saving a place).
+const mergeTries = 5
+
+// writeMerged merges a source record into the person's watch state of one
+// title and writes it if it changed. The write only lands on the row as it
+// was read; if something else wrote in between, it reads and merges again,
+// so a newer place saved meanwhile is never lowered.
+func writeMerged(ctx context.Context, tx db.Repos, userID, itemID string, st State, kind domain.ItemKind, now time.Time) (AppliedCount, bool, error) {
+	for range mergeTries {
+		cur, err := tx.UserData().Get(ctx, userID, itemID)
+		seen := cur
+		if errors.Is(err, db.ErrNotFound) {
+			cur, seen = &domain.UserItemData{UserID: userID, ItemID: itemID}, nil
+		} else if err != nil {
+			return AppliedCount{}, false, err
+		}
+		next, d := merge(*cur, st, kind)
+		if !changed(*cur, next) {
+			return d, false, nil
+		}
+		next.UpdatedAt = now
+		ok, err := tx.Imports().WriteUserData(ctx, &next, seen)
+		if err != nil {
+			return AppliedCount{}, false, err
+		}
+		if ok {
+			return d, true, nil
+		}
+	}
+	return AppliedCount{}, false, errors.New("a title's watch state kept changing while it was imported; try again")
 }
 
 func (c *AppliedCount) add(o AppliedCount) {

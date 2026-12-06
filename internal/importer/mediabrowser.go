@@ -58,14 +58,15 @@ func (l *limited) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s *mediaBrowser) get(ctx context.Context, path string, q url.Values, out any) error {
+// open asks the server and returns the answer's body, limited to maxPage.
+func (s *mediaBrowser) open(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
 	u := s.base + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if s.kind == domain.ImportJellyfin {
@@ -78,26 +79,84 @@ func (s *mediaBrowser) get(ctx context.Context, path string, q url.Values, out a
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			// The address and the reason; the request's headers are not in it.
-			return fmt.Errorf("%s: %w", path, ue.Err)
+			return nil, fmt.Errorf("%s: %w", path, ue.Err)
 		}
-		return err
+		return nil, err
 	}
-	defer resp.Body.Close()
+	fail := func(err error) (io.ReadCloser, error) {
+		resp.Body.Close()
+		return nil, err
+	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return errKeyRefused
+		return fail(errKeyRefused)
 	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("%s: the server answered %d", path, resp.StatusCode)
+		return fail(fmt.Errorf("%s: the server answered %d", path, resp.StatusCode))
 	case resp.ContentLength > maxPage:
+		return fail(ErrTooLarge)
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{&limited{r: resp.Body, left: maxPage}, resp.Body}, nil
+}
+
+// unreadable is the error of an answer that could not be decoded.
+func unreadable(path string, err error) error {
+	if errors.Is(err, ErrTooLarge) {
 		return ErrTooLarge
 	}
-	if err := json.NewDecoder(&limited{r: resp.Body, left: maxPage}).Decode(out); err != nil {
-		if errors.Is(err, ErrTooLarge) {
-			return ErrTooLarge
-		}
-		return fmt.Errorf("%s: the answer could not be read: %w", path, err)
+	return fmt.Errorf("%s: the answer could not be read: %w", path, err)
+}
+
+// get reads a small answer whole.
+func (s *mediaBrowser) get(ctx context.Context, path string, q url.Values, out any) error {
+	body, err := s.open(ctx, path, q)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	if err := json.NewDecoder(body).Decode(out); err != nil {
+		return unreadable(path, err)
 	}
 	return nil
+}
+
+// errBadID means the server listed something without a usable id, which a
+// real Jellyfin or Emby server never does.
+var errBadID = errors.New("the server listed entries without valid ids")
+
+// expect reads the opening of an object or a list.
+func expect(dec *json.Decoder, want json.Delim) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if d, ok := tok.(json.Delim); !ok || d != want {
+		return fmt.Errorf("%q expected", string(want))
+	}
+	return nil
+}
+
+// skip reads past one value without keeping it.
+func skip(dec *json.Decoder) error {
+	depth := 0
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if d, ok := tok.(json.Delim); ok {
+			if d == '[' || d == '{' {
+				depth++
+			} else {
+				depth--
+			}
+		}
+		if depth == 0 {
+			return nil
+		}
+	}
 }
 
 type mbUserData struct {
@@ -121,11 +180,6 @@ type mbItem struct {
 	Path              string
 	ProviderIDs       map[string]string `json:"ProviderIds"`
 	UserData          *mbUserData
-}
-
-type mbPage struct {
-	Items            []mbItem
-	TotalRecordCount int
 }
 
 // The kinds imported, as the API names them.
@@ -187,7 +241,7 @@ func mbIDs(kind domain.ItemKind, in map[string]string) map[string]string {
 func (it mbItem) item() *Item {
 	kind := mbKind(it.Type)
 	out := &Item{ID: it.ID, Kind: kind, Title: clean(it.Name), Year: it.ProductionYear, IDs: mbIDs(kind, it.ProviderIDs)}
-	if it.Path != "" && len(it.Path) <= 4096 {
+	if it.Path != "" && len(it.Path) <= maxPath {
 		out.Paths = []string{it.Path}
 	}
 	if kind == domain.ItemEpisode {
@@ -243,28 +297,96 @@ func (s *mediaBrowser) itemsPath(userID string) (string, url.Values) {
 	return "/Users/" + userID + "/Items", url.Values{}
 }
 
-// pages reads a list page by page.
+// page reads one page of a list ({"Items": [...], "TotalRecordCount": n})
+// one element at a time, so only one is held while it is decoded. Each is
+// counted against the run's budget as it is read, and reading stops after
+// limit elements whatever the server sends. It returns how many elements
+// were read and the total the server named (-1: none before reading stopped).
+func (s *mediaBrowser) page(ctx context.Context, snap *Snapshot, path string, q url.Values, limit int, each func(mbItem) error) (int, int, error) {
+	body, err := s.open(ctx, path, q)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer body.Close()
+	dec := json.NewDecoder(body)
+	n, total, valid := 0, -1, 0
+	bad := func(err error) (int, int, error) { return n, total, unreadable(path, err) }
+	if err := expect(dec, '{'); err != nil {
+		return bad(err)
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return bad(err)
+		}
+		switch tok {
+		case "Items":
+			if err := expect(dec, '['); err != nil {
+				return bad(err)
+			}
+			for dec.More() {
+				if n >= limit {
+					// More than asked for: the rest is not read.
+					return n, total, onlyBad(n, valid)
+				}
+				var it mbItem
+				if err := dec.Decode(&it); err != nil {
+					return bad(err)
+				}
+				n++
+				if err := snap.count(1); err != nil {
+					return n, total, err
+				}
+				if !sourceID.MatchString(it.ID) {
+					continue // never put in a request path; left out
+				}
+				valid++
+				if err := each(it); err != nil {
+					return n, total, err
+				}
+			}
+			if _, err := dec.Token(); err != nil {
+				return bad(err)
+			}
+			if err := onlyBad(n, valid); err != nil {
+				return n, total, err
+			}
+		case "TotalRecordCount":
+			if err := dec.Decode(&total); err != nil {
+				return bad(err)
+			}
+		default:
+			if err := skip(dec); err != nil {
+				return bad(err)
+			}
+		}
+	}
+	return n, total, nil
+}
+
+// onlyBad fails a page whose entries all lack a usable id: a real server
+// sends none of those, and a page full of them ({}, {}, …) ends the run at
+// once instead of being paged through.
+func onlyBad(n, valid int) error {
+	if n > 0 && valid == 0 {
+		return errBadID
+	}
+	return nil
+}
+
+// pages reads a list page by page, at most limit elements in all.
 func (s *mediaBrowser) pages(ctx context.Context, snap *Snapshot, path string, q url.Values, limit int, each func(mbItem) error) error {
 	for start := 0; start < limit; {
+		asked := min(PageSize, limit-start)
 		q.Set("StartIndex", strconv.Itoa(start))
-		q.Set("Limit", strconv.Itoa(min(PageSize, limit-start)))
-		var page mbPage
-		if err := s.get(ctx, path, q, &page); err != nil {
+		q.Set("Limit", strconv.Itoa(asked))
+		n, total, err := s.page(ctx, snap, path, q, asked, each)
+		if err != nil {
 			return err
 		}
-		if err := snap.count(len(page.Items)); err != nil {
-			return err
-		}
-		for _, it := range page.Items {
-			if !sourceID.MatchString(it.ID) {
-				continue
-			}
-			if err := each(it); err != nil {
-				return err
-			}
-		}
-		start += len(page.Items)
-		if len(page.Items) == 0 || start >= page.TotalRecordCount {
+		start += n
+		// A short page ends the list unless the server said there is more.
+		if n == 0 || (total >= 0 && start >= total) || (total < 0 && n < asked) {
 			break
 		}
 	}
@@ -288,22 +410,8 @@ func (s *mediaBrowser) Fetch(ctx context.Context, progress func(float64)) (*Snap
 	if id := cleanID(info.ID); id != "" {
 		snap.SourceKey = s.kind + ":" + id
 	}
-	var users []struct {
-		ID     string `json:"Id"`
-		Name   string
-		Policy struct{ IsDisabled bool }
-	}
-	if err := s.get(ctx, "/Users", nil, &users); err != nil {
+	if err := s.users(ctx, snap); err != nil {
 		return nil, err
-	}
-	for _, u := range users {
-		if !sourceID.MatchString(u.ID) {
-			continue
-		}
-		if len(snap.Users) >= MaxUsers {
-			break
-		}
-		snap.Users = append(snap.Users, User{ID: u.ID, Name: clean(u.Name), Disabled: u.Policy.IsDisabled})
 	}
 	for i, u := range snap.Users {
 		if err := s.fetchUser(ctx, snap, u.ID); err != nil {
@@ -383,16 +491,14 @@ func (s *mediaBrowser) fetchShows(ctx context.Context, snap *Snapshot, userID st
 		q := cloneValues(base)
 		q.Set("Ids", strings.Join(missing[start:min(start+40, len(missing))], ","))
 		q.Set("Fields", "ProviderIds,Path")
-		var page mbPage
-		if err := s.get(ctx, path, q, &page); err != nil {
-			return err
-		}
-		for _, it := range page.Items {
-			if it.Type == "Series" && sourceID.MatchString(it.ID) {
-				if err := snap.addItem(it.item()); err != nil {
-					return err
-				}
+		_, _, err := s.page(ctx, snap, path, q, 40, func(it mbItem) error {
+			if it.Type != "Series" {
+				return nil
 			}
+			return snap.addItem(it.item())
+		})
+		if err != nil {
+			return err
 		}
 	}
 	return nil
@@ -406,8 +512,9 @@ func (s *mediaBrowser) fetchPlaylists(ctx context.Context, snap *Snapshot, userI
 	q.Set("SortBy", "SortName")
 	var lists []Playlist
 	err := s.pages(ctx, snap, path, q, maxPlaylistsPerUser, func(it mbItem) error {
-		lists = append(lists, Playlist{ID: it.ID, Name: clean(it.Name)})
-		return nil
+		name := clean(it.Name)
+		lists = append(lists, Playlist{ID: it.ID, Name: name})
+		return snap.text(len(it.ID) + len(name))
 	})
 	if err != nil {
 		return err
@@ -420,12 +527,50 @@ func (s *mediaBrowser) fetchPlaylists(ctx context.Context, snap *Snapshot, userI
 				return err
 			}
 			lists[i].Items = append(lists[i].Items, it.ID)
-			return nil
+			return snap.text(len(it.ID))
 		})
 		if err != nil {
 			return err
 		}
 	}
 	snap.Playlists[userID] = append(snap.Playlists[userID], lists...)
+	return nil
+}
+
+// users reads the server's people one at a time, at most MaxUsers.
+func (s *mediaBrowser) users(ctx context.Context, snap *Snapshot) error {
+	body, err := s.open(ctx, "/Users", nil)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	dec := json.NewDecoder(body)
+	if err := expect(dec, '['); err != nil {
+		return unreadable("/Users", err)
+	}
+	bad := 0
+	for dec.More() && len(snap.Users) < MaxUsers {
+		var u struct {
+			ID     string `json:"Id"`
+			Name   string
+			Policy struct{ IsDisabled bool }
+		}
+		if err := dec.Decode(&u); err != nil {
+			return unreadable("/Users", err)
+		}
+		if !sourceID.MatchString(u.ID) {
+			// Never put in a request path: left out, and a list of
+			// nothing else ends the run.
+			if bad++; bad > MaxUsers {
+				return errBadID
+			}
+			continue
+		}
+		name := clean(u.Name)
+		if err := snap.text(len(name)); err != nil {
+			return err
+		}
+		snap.Users = append(snap.Users, User{ID: u.ID, Name: name, Disabled: u.Policy.IsDisabled})
+	}
 	return nil
 }

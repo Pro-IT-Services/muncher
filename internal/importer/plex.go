@@ -16,6 +16,7 @@ import (
 	"time"
 
 	msqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"muncher/internal/domain"
 	"muncher/internal/fsroot"
@@ -82,6 +83,9 @@ func checkPlexFile(path string) (*os.File, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.ContainsAny(path, "?#%") || strings.ContainsFunc(path, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return nil, ErrPlexFile
 	}
+	if runtime.GOOS == "windows" && networkPath(path) {
+		return nil, ErrPlexFile
+	}
 	fh, err := fsroot.OpenRegular(path)
 	if err != nil {
 		return nil, ErrPlexFile
@@ -99,30 +103,103 @@ func checkPlexFile(path string) (*os.File, error) {
 	return fh, nil
 }
 
+// networkPath reports whether a Windows path names a share on another
+// computer or a device (\\host\share, \\?\UNC\…, \\.\…), which are refused:
+// opening them would reach out over the network or to a device.
+func networkPath(p string) bool {
+	return strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, `//`) || strings.HasPrefix(p, `\/`) || strings.HasPrefix(p, `/\`)
+}
+
+// plexTables are the tables read. Each must be an ordinary table: a view
+// (or a virtual table) could compute rows of any size and number.
+var plexTables = []string{"accounts", "library_sections", "metadata_items", "metadata_item_settings", "media_items",
+	"media_parts", "tags", "taggings", "metadata_item_accounts", "play_queue_generators"}
+
+// plexMaxValue is the longest text or blob SQLite produces on the
+// connection (its default is 1 GB): a longer value is an error.
+const plexMaxValue = 1 << 20
+
 // plex reads a Plex database file.
 type plex struct {
 	path string
 }
 
-func (p *plex) open() (*sql.DB, *os.File, error) {
+// open opens the checked file in SQLite, read-only and immutable, and
+// returns one connection to it with its limits set and its tables checked.
+func (p *plex) open(ctx context.Context) (*sql.DB, *sql.Conn, *os.File, error) {
 	fh, err := checkPlexFile(p.path)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	name := p.path
-	if runtime.GOOS == "linux" {
+	switch runtime.GOOS {
+	case "linux":
 		// The file that was checked, not whatever the path names by now.
 		name = fmt.Sprintf("/proc/self/fd/%d", fh.Fd())
+	case "darwin":
+		name = fmt.Sprintf("/dev/fd/%d", fh.Fd())
 	}
 	registerCollations()
-	dsn := "file:" + name + "?mode=ro&immutable=1&_pragma=query_only(1)&_pragma=trusted_schema(0)"
+	dsn := "file:" + name + "?mode=ro&immutable=1&_defensive=1&_pragma=query_only(1)&_pragma=trusted_schema(0)"
 	d, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		fh.Close()
-		return nil, nil, ErrPlexFile
+		return nil, nil, nil, ErrPlexFile
 	}
 	d.SetMaxOpenConns(1)
-	return d, fh, nil
+	c, err := d.Conn(ctx)
+	if err == nil {
+		_, err = msqlite.Limit(c, sqlite3.SQLITE_LIMIT_LENGTH, plexMaxValue)
+		if err == nil {
+			err = checkPlexTables(ctx, c)
+		}
+		if err == nil && name == p.path {
+			// Opened by its path again (Windows): it must still be the file
+			// that was checked. Windows keeps an open file from being
+			// renamed or replaced, so the checked handle, open until the
+			// end, holds it in place.
+			err = sameFile(fh, p.path)
+		}
+		if err != nil {
+			c.Close()
+		}
+	}
+	if err != nil {
+		d.Close()
+		fh.Close()
+		return nil, nil, nil, err
+	}
+	return d, c, fh, nil
+}
+
+// sameFile checks that path still names the open file fh, unchanged.
+func sameFile(fh *os.File, path string) error {
+	a, err1 := fh.Stat()
+	b, err2 := os.Stat(path)
+	if err1 != nil || err2 != nil || !os.SameFile(a, b) || a.Size() != b.Size() || !a.ModTime().Equal(b.ModTime()) {
+		return ErrPlexFile
+	}
+	return nil
+}
+
+// errPlexSchema means the file is not shaped like Plex's database.
+var errPlexSchema = errors.New("the file is not a Plex library database: a table Muncher reads is missing or is not an ordinary table")
+
+// checkPlexTables refuses a file whose read tables are views, virtual
+// tables or have computed (generated) columns.
+func checkPlexTables(ctx context.Context, c *sql.Conn) error {
+	for _, name := range plexTables {
+		var typ, ddl string
+		err := c.QueryRowContext(ctx, `SELECT type, COALESCE(sql, '') FROM sqlite_schema WHERE name = ? COLLATE NOCASE AND type IN ('table', 'view')`, name).Scan(&typ, &ddl)
+		if err != nil || typ != "table" || !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(ddl)), "CREATE TABLE") {
+			return errPlexSchema
+		}
+		var computed int
+		if err := c.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_xinfo(?) WHERE hidden <> 0`, name).Scan(&computed); err != nil || computed > 0 {
+			return errPlexSchema
+		}
+	}
+	return nil
 }
 
 // plexTime reads Plex's times: epoch seconds (or, in old files, text).
@@ -245,17 +322,18 @@ type plexRow struct {
 
 // Fetch reads every person's watch state and playlists from the file.
 func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, error) {
-	d, fh, err := p.open()
+	d, c, fh, err := p.open(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer fh.Close()
 	defer d.Close()
+	defer c.Close()
 	snap := newSnapshot()
 	snap.Label = clean(filepath.Base(p.path))
 	snap.SourceKey = "plex"
 	var section string
-	if err := d.QueryRowContext(ctx, `SELECT COALESCE(uuid, '') FROM library_sections ORDER BY id LIMIT 1`).Scan(&section); err == nil {
+	if err := c.QueryRowContext(ctx, `SELECT substr(COALESCE(uuid, ''), 1, 64) FROM library_sections ORDER BY id LIMIT 1`).Scan(&section); err == nil {
 		if section = cleanID(section); section != "" {
 			snap.SourceKey = "plex:" + section
 		}
@@ -272,11 +350,10 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 
 	// People.
 	accounts := map[int64]string{}
-	rows, err := d.QueryContext(ctx, `SELECT id, COALESCE(name, '') FROM accounts ORDER BY id LIMIT ?`, MaxUsers)
+	rows, err := c.QueryContext(ctx, `SELECT id, substr(COALESCE(name, ''), 1, 400) FROM accounts ORDER BY id LIMIT ?`, MaxUsers)
 	if err != nil {
 		return nil, fail("accounts", err)
 	}
-	firstAccount := int64(-1)
 	for rows.Next() {
 		var id int64
 		var name string
@@ -287,10 +364,11 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 		if name = clean(name); name == "" {
 			name = "Plex account " + strconv.FormatInt(id, 10)
 		}
-		accounts[id] = name
-		if id > 0 && (firstAccount < 0 || id < firstAccount) {
-			firstAccount = id
+		if err := snap.text(len(name)); err != nil {
+			rows.Close()
+			return nil, err
 		}
+		accounts[id] = name
 		snap.Users = append(snap.Users, User{ID: strconv.FormatInt(id, 10), Name: name})
 	}
 	rows.Close()
@@ -310,9 +388,10 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 		hasRating bool
 	}
 	var settings []setting
-	rows, err = d.QueryContext(ctx, `SELECT account_id, guid, rating, COALESCE(view_offset, 0), COALESCE(view_count, 0), last_viewed_at
+	rows, err = c.QueryContext(ctx, `SELECT account_id, guid, rating, COALESCE(view_offset, 0), COALESCE(view_count, 0),
+			CASE WHEN length(last_viewed_at) <= 32 THEN last_viewed_at END
 		FROM metadata_item_settings
-		WHERE guid IS NOT NULL AND guid <> '' AND (view_count > 0 OR view_offset > 0 OR rating > 0)
+		WHERE guid IS NOT NULL AND guid <> '' AND length(guid) <= 512 AND (view_count > 0 OR view_offset > 0 OR rating > 0)
 		LIMIT ?`, maxItems+1)
 	if err != nil {
 		return nil, fail("watch state", err)
@@ -370,8 +449,9 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 		}
 		return rows.Err()
 	}
-	const cols = `SELECT id, metadata_type, parent_id, guid, title, year, "index" FROM metadata_items`
-	rows, err = d.QueryContext(ctx, cols+` WHERE metadata_type IN (1, 2, 4, 10) AND guid IN (
+	const cols = `SELECT id, metadata_type, parent_id, CASE WHEN length(guid) <= 512 THEN guid END, substr(title, 1, 400), year, "index"
+		FROM metadata_items`
+	rows, err = c.QueryContext(ctx, cols+` WHERE metadata_type IN (1, 2, 4, 10) AND guid IN (
 		SELECT guid FROM metadata_item_settings WHERE guid IS NOT NULL AND (view_count > 0 OR view_offset > 0 OR rating > 0))
 		LIMIT ?`, maxItems+1)
 	if err != nil {
@@ -380,7 +460,7 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 	if err := scan(rows); err != nil {
 		return nil, fail("titles", err)
 	}
-	rows, err = d.QueryContext(ctx, cols+` WHERE id IN (SELECT metadata_item_id FROM play_queue_generators WHERE metadata_item_id > 0)
+	rows, err = c.QueryContext(ctx, cols+` WHERE id IN (SELECT metadata_item_id FROM play_queue_generators WHERE metadata_item_id > 0)
 		LIMIT ?`, maxItems+1)
 	if err != nil {
 		return nil, fail("playlist titles", err)
@@ -397,7 +477,7 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 			}
 		}
 		err := inBatches(parents, func(ph string, args []any) error {
-			rows, err := d.QueryContext(ctx, cols+` WHERE id IN (`+ph+`)`, args...)
+			rows, err := c.QueryContext(ctx, cols+` WHERE id IN (`+ph+`)`, args...)
 			if err != nil {
 				return err
 			}
@@ -418,8 +498,8 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 	}
 	tags := map[int64][]string{}
 	err = inBatches(ids, func(ph string, args []any) error {
-		rows, err := d.QueryContext(ctx, `SELECT tg.metadata_item_id, t.tag FROM taggings tg JOIN tags t ON t.id = tg.tag_id
-			WHERE t.tag_type = `+strconv.Itoa(plexGUIDTag)+` AND tg.metadata_item_id IN (`+ph+`) LIMIT 20000`, args...)
+		rows, err := c.QueryContext(ctx, `SELECT tg.metadata_item_id, t.tag FROM taggings tg JOIN tags t ON t.id = tg.tag_id
+			WHERE t.tag_type = `+strconv.Itoa(plexGUIDTag)+` AND tg.metadata_item_id IN (`+ph+`) AND length(t.tag) <= 512 LIMIT 20000`, args...)
 		if err != nil {
 			return err
 		}
@@ -430,7 +510,13 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 			if err := rows.Scan(&id, &tag); err != nil {
 				return err
 			}
+			if err := snap.count(1); err != nil {
+				return err
+			}
 			if len(tags[id]) < 10 && tag.String != "" {
+				if err := snap.text(len(tag.String)); err != nil {
+					return err
+				}
 				tags[id] = append(tags[id], tag.String)
 			}
 		}
@@ -441,9 +527,9 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 	}
 	files := map[int64][]string{}
 	err = inBatches(ids, func(ph string, args []any) error {
-		rows, err := d.QueryContext(ctx, `SELECT mi.metadata_item_id, mp.file FROM media_parts mp
+		rows, err := c.QueryContext(ctx, `SELECT mi.metadata_item_id, mp.file FROM media_parts mp
 			JOIN media_items mi ON mi.id = mp.media_item_id
-			WHERE mi.metadata_item_id IN (`+ph+`) AND mp.file IS NOT NULL AND mp.file <> '' LIMIT 20000`, args...)
+			WHERE mi.metadata_item_id IN (`+ph+`) AND mp.file IS NOT NULL AND mp.file <> '' AND length(mp.file) <= 4096 LIMIT 20000`, args...)
 		if err != nil {
 			return err
 		}
@@ -454,7 +540,13 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 			if err := rows.Scan(&id, &file); err != nil {
 				return err
 			}
-			if len(files[id]) < 10 && len(file) <= 4096 {
+			if err := snap.count(1); err != nil {
+				return err
+			}
+			if len(files[id]) < 10 && len(file) <= maxPath {
+				if err := snap.text(len(file)); err != nil {
+					return err
+				}
 				files[id] = append(files[id], file)
 			}
 		}
@@ -490,6 +582,9 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 				it.ShowIDs = show
 			}
 		}
+		if err := snap.text(itemText(it)); err != nil {
+			return nil, err
+		}
 		snap.Items[it.ID] = it
 	}
 	for _, s := range settings {
@@ -505,6 +600,9 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 		uid := str(s.account)
 		for _, id := range byGUID[s.guid] {
 			if it := snap.Items[str(id)]; it != nil {
+				if err := snap.count(1); err != nil {
+					return nil, err
+				}
 				st.ItemID = it.ID
 				snap.States[uid] = append(snap.States[uid], st)
 			}
@@ -519,7 +617,7 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 		owner int64
 	}
 	var lists []list
-	rows, err = d.QueryContext(ctx, `SELECT p.id, COALESCE(p.title, ''),
+	rows, err = c.QueryContext(ctx, `SELECT p.id, substr(COALESCE(p.title, ''), 1, 400),
 			COALESCE((SELECT a.account_id FROM metadata_item_accounts a WHERE a.metadata_item_id = p.id ORDER BY a.id LIMIT 1), -1)
 		FROM metadata_items p WHERE p.metadata_type = ? ORDER BY p.id LIMIT ?`, plexPlaylist, MaxUsers*maxPlaylistsPerUser)
 	if err != nil {
@@ -531,13 +629,16 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 			rows.Close()
 			return nil, fail("playlists", err)
 		}
+		if err := snap.count(1); err != nil {
+			rows.Close()
+			return nil, err
+		}
 		if _, ok := accounts[l.owner]; !ok {
-			// Playlists without an owner row are the server owner's.
-			l.owner = firstAccount
+			// Whose it is is not known: it is given to no one.
+			snap.Ownerless++
+			continue
 		}
-		if _, ok := accounts[l.owner]; ok {
-			lists = append(lists, l)
-		}
+		lists = append(lists, l)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -549,7 +650,10 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 			continue
 		}
 		pl := Playlist{ID: str(l.id), Name: clean(l.name)}
-		rows, err := d.QueryContext(ctx, `SELECT metadata_item_id FROM play_queue_generators
+		if err := snap.text(len(pl.ID) + len(pl.Name)); err != nil {
+			return nil, err
+		}
+		rows, err := c.QueryContext(ctx, `SELECT metadata_item_id FROM play_queue_generators
 			WHERE playlist_id = ? AND metadata_item_id > 0 ORDER BY "order", id LIMIT ?`, l.id, domain.MaxPlaylistEntries)
 		if err != nil {
 			return nil, fail("playlist entries", err)
@@ -561,6 +665,10 @@ func (p *plex) Fetch(ctx context.Context, progress func(float64)) (*Snapshot, er
 				return nil, fail("playlist entries", err)
 			}
 			if err := snap.count(1); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if err := snap.text(len(str(id))); err != nil {
 				rows.Close()
 				return nil, err
 			}

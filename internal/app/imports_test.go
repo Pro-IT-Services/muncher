@@ -92,6 +92,14 @@ func TestImportRoutes(t *testing.T) {
 	if run["state"] != "previewed" {
 		t.Fatalf("preview: %v", run)
 	}
+	// An import's task is the owner's to stop: an admin is refused in the
+	// generic task routes too.
+	jobID, _ := run["jobId"].(string)
+	if jobID == "" {
+		t.Fatalf("no job id: %v", run)
+	}
+	adm.do("POST", "/api/v1/admin/jobs/"+jobID+"/cancel", nil, 403)
+	owner.do("POST", "/api/v1/admin/jobs/"+jobID+"/cancel", nil, 409) // ended already
 	users := run["report"].(map[string]any)["users"].([]any)
 	if len(users) != 1 || users[0].(map[string]any)["suggestedUserId"] != dadID {
 		t.Fatalf("people: %v", users)
