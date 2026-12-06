@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -73,15 +78,52 @@ fun SignInScreen(onSignedIn: () -> Unit) {
     val graph = LocalContext.current.graph
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<Step>(Step.Server) }
-    var error by remember { mutableStateOf("") }
+    // Sent back here because the account must turn on two-factor sign-in first: say so.
+    var error by remember { mutableStateOf(if (graph.twoFactorSetupNeeded.value) TWO_FACTOR_SETUP else "") }
+    LaunchedEffect(Unit) { graph.twoFactorSetupNeeded.value = false }
+    /** The account has two-factor sign-in: the password step asks for its code too. */
+    var needCode by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { address = graph.lastServer().removeSuffix("/") }
+    val adapt = LocalAdapt.current
+    val device = if (adapt.tv) "TV" else "device"
 
-    suspend fun finish(server: HttpUrl, signed: SignedIn) {
+    /**
+     * Keeps the sign-in, unless the account must turn on two-factor sign-in first: then nothing
+     * would work, so it signs out again and says what to do. False then.
+     */
+    suspend fun finish(server: HttpUrl, signed: SignedIn): Boolean {
+        val client = graph.client(server, signed.token)
+        val mustSetUp = signed.needsTwoFactorSetup || try {
+            client.me().mustSetUpTwoFactor
+        } catch (e: ApiException) {
+            e.code == "2fa_setup_required"
+        } catch (_: IOException) {
+            false
+        }
+        graph.twoFactorSetupNeeded.value = false
+        if (mustSetUp) {
+            runCatching { client.signOut() }
+            error = TWO_FACTOR_SETUP
+            return false
+        }
         val user = signed.user
         graph.saveSession(Session(server, signed.token, user?.displayName?.ifEmpty { user.username } ?: ""))
         onSignedIn()
+        return true
+    }
+
+    fun startCode(server: HttpUrl) {
+        scope.launch {
+            try {
+                step = Step.Code(server, graph.client(server).startDeviceSignIn(graph.deviceInfo()))
+                error = ""
+                needCode = false
+            } catch (e: IOException) {
+                error = "Can't reach Muncher. Check the network."
+            }
+        }
     }
 
     fun connect() {
@@ -102,34 +144,43 @@ fun SignInScreen(onSignedIn: () -> Unit) {
                     step = Step.Code(server, client.startDeviceSignIn(graph.deviceInfo()))
                 }
             } catch (e: IOException) {
-                error = "Can't reach Muncher at ${server.host}:${server.port}. Check the address and that this TV is on the same network."
+                error = "Can't reach Muncher at ${server.host}:${server.port}. Check the address and that this $device is on the same network."
             } finally {
                 busy = false
             }
         }
     }
 
-    Box(Modifier.fillMaxSize().background(M.Ground).padding(horizontal = 88.dp, vertical = 56.dp)) {
+    val frame = if (adapt.tv) Modifier.padding(horizontal = 88.dp, vertical = 56.dp)
+        else Modifier.verticalScroll(rememberScrollState()).padding(horizontal = if (adapt.compact) 24.dp else 56.dp, vertical = 24.dp)
+    Box(Modifier.fillMaxSize().background(M.Ground).then(frame)) {
         when (val s = step) {
             Step.Server -> ServerStep(address, { address = it }, busy, error, ::connect)
             is Step.Code -> CodeStep(
                 s.server, s.code, error,
                 onNewCode = { scope.launch { runCatching { step = Step.Code(s.server, graph.client(s.server).startDeviceSignIn(graph.deviceInfo())) } } },
-                onApproved = { scope.launch { finish(s.server, it) } },
+                onApproved = { scope.launch { if (!finish(s.server, it)) step = Step.Server } },
                 onDeclined = { error = it; step = Step.Server },
-                onPassword = { error = ""; step = Step.Password(s.server) },
+                onPassword = { error = ""; needCode = false; step = Step.Password(s.server) },
                 onChangeServer = { error = ""; step = Step.Server },
             )
             is Step.Password -> PasswordStep(
-                error, busy,
-                onSubmit = { user, pass ->
+                error, busy, needCode,
+                onSubmit = { user, pass, code ->
                     busy = true
                     error = ""
                     scope.launch {
                         try {
-                            finish(s.server, graph.client(s.server).signIn(user, pass, graph.deviceInfo()))
+                            finish(s.server, graph.client(s.server).signIn(user, pass, graph.deviceInfo(), code.takeIf { needCode }))
                         } catch (e: ApiException) {
-                            error = if (e.status == 401) "The user name or password is wrong." else e.message ?: "Signing in failed."
+                            error = when (e.code) {
+                                // Name and password were right: ask for the second factor, keeping them.
+                                "totp_required" -> { needCode = true; "" }
+                                "totp_invalid" -> "That code is wrong or was used already."
+                                "totp_unreadable" -> e.message ?: "Signing in failed."
+                                "2fa_setup_required" -> TWO_FACTOR_SETUP
+                                else -> if (e.status == 401) "The user name or password is wrong." else e.message ?: "Signing in failed."
+                            }
                         } catch (e: IOException) {
                             error = "Can't reach Muncher. Check the network."
                         } finally {
@@ -137,11 +188,14 @@ fun SignInScreen(onSignedIn: () -> Unit) {
                         }
                     }
                 },
-                onBack = { error = ""; step = Step.Server },
+                onUseCode = { startCode(s.server) },
+                onBack = { error = ""; needCode = false; step = Step.Server },
             )
         }
     }
 }
+
+private const val TWO_FACTOR_SETUP = "This account needs two-factor sign-in. Turn it on in Muncher's web app, then sign in again."
 
 @Composable
 private fun Logo() {
@@ -152,7 +206,7 @@ private fun Logo() {
 private fun ServerStep(address: String, onChange: (String) -> Unit, busy: Boolean, error: String, onConnect: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(Modifier.width(520.dp).padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.widthIn(max = 520.dp).padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Logo()
         Text("Sign in to Muncher", style = Type.title.copy(fontSize = 36.sp, lineHeight = 40.sp))
         Text("Type the address you open Muncher with in a browser.", style = Type.body)
@@ -196,59 +250,83 @@ private fun CodeStep(
     }
     val linkHost = server.toString().removeSuffix("/").removePrefix("http://").removePrefix("https://")
     val qr = remember(code.userCode) { qrBitmap(server.resolve("${code.verificationPath}?code=${code.userCode}")?.toString() ?: server.toString()) }
+    val adapt = LocalAdapt.current
 
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Column(Modifier.width(470.dp).padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    // Side by side on a TV; one under the other on a phone held upright.
+    val stacked = adapt.compact
+    val layout: @Composable (@Composable () -> Unit) -> Unit = { parts ->
+        if (stacked) Column(verticalArrangement = Arrangement.spacedBy(24.dp)) { parts() }
+        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { parts() }
+    }
+    layout {
+        Column(Modifier.widthIn(max = 470.dp).padding(top = if (stacked) 8.dp else 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Logo()
             Text("Sign in to Muncher", style = Type.title.copy(fontSize = 36.sp, lineHeight = 40.sp))
-            Text("1  On your phone or computer, open $linkHost${code.verificationPath}", style = Type.body)
+            Text("1  On ${if (adapt.tv) "your phone or computer" else "another device, or in a browser here"}, open $linkHost${code.verificationPath}", style = Type.body)
             Text("2  Sign in there if you are asked to", style = Type.body)
             Text("3  Enter this code", style = Type.body)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The boxes share the width, at most 44 dp each, so all eight fit on a narrow phone.
+            Row(Modifier.widthIn(max = 404.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 code.userCode.forEach { ch ->
                     if (ch == '-') {
                         Spacer(Modifier.width(10.dp))
                     } else {
                         Box(
-                            Modifier.size(44.dp, 56.dp).clip(RoundedCornerShape(9.dp)).background(M.Surface).border(1.dp, M.Line, RoundedCornerShape(9.dp)),
+                            Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(9.dp)).background(M.Surface).border(1.dp, M.Line, RoundedCornerShape(9.dp)),
                             contentAlignment = Alignment.Center,
                         ) { Text(ch.toString(), style = Type.title.copy(fontSize = 30.sp, lineHeight = 32.sp, color = M.Amber)) }
                     }
                 }
             }
-            Text("This TV signs in by itself once you approve it.", style = Type.caption)
+            Text("This ${if (adapt.tv) "TV" else "device"} signs in by itself once you approve it.", style = Type.caption)
             if (error.isNotEmpty()) Text(error, style = Type.body.copy(color = M.Error))
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MButton("Use a password instead", onPassword)
                 MButton("Change server", onChangeServer)
             }
         }
-        Column(Modifier.padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(top = if (stacked) 0.dp else 70.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(210.dp).clip(RoundedCornerShape(14.dp)).background(M.Paper).padding(14.dp)) {
                 Image(qr.asImageBitmap(), contentDescription = "QR code that opens the sign-in page with this code", modifier = Modifier.fillMaxSize())
             }
-            Text("Or scan this with your phone.", style = Type.body)
+            Text(if (adapt.tv) "Or scan this with your phone." else "Or scan this with another phone.", style = Type.body)
         }
     }
 }
 
 @Composable
-private fun PasswordStep(error: String, busy: Boolean, onSubmit: (String, String) -> Unit, onBack: () -> Unit) {
+private fun PasswordStep(
+    error: String,
+    busy: Boolean,
+    needCode: Boolean,
+    onSubmit: (user: String, pass: String, code: String) -> Unit,
+    onUseCode: () -> Unit,
+    onBack: () -> Unit,
+) {
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
+    val codeFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(Modifier.width(520.dp).padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    // Asked for the second factor: the name and password stay, the code field takes focus.
+    LaunchedEffect(needCode) { if (needCode) { code = ""; runCatching { codeFocus.requestFocus() } } }
+    Column(Modifier.widthIn(max = 520.dp).padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Logo()
         Text("Sign in with a password", style = Type.title.copy(fontSize = 36.sp, lineHeight = 40.sp))
         Field(user, { user = it }, "User name", Modifier.focusRequester(focus))
-        Field(pass, { pass = it }, "Password", secret = true, onDone = { onSubmit(user, pass) })
+        Field(pass, { pass = it }, "Password", secret = true, onDone = { onSubmit(user, pass, code) })
+        if (needCode) {
+            Text("Code from your authenticator app, or a recovery code", style = Type.body)
+            Field(code, { code = it }, "123456", Modifier.focusRequester(codeFocus), keyboard = KeyboardType.Ascii, onDone = { onSubmit(user, pass, code) })
+        }
         if (error.isNotEmpty()) Text(error, style = Type.body.copy(color = M.Error))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MButton(if (busy) "Signing in…" else "Sign in", { onSubmit(user, pass) }, large = true)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MButton(if (busy) "Signing in…" else "Sign in", { onSubmit(user, pass, code) }, large = true)
             MButton("Back", onBack, large = true)
         }
+        if (needCode) MButton("Or sign in with a code from another device instead", onUseCode)
     }
 }
 
@@ -275,7 +353,7 @@ private fun Field(
         modifier = modifier.onFocusChanged { focused = it.isFocused },
         decorationBox = { inner ->
             Box(
-                Modifier.width(460.dp).clip(RoundedCornerShape(10.dp)).background(M.Raised)
+                Modifier.widthIn(max = 460.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(M.Raised)
                     .border(if (focused) 2.dp else 1.dp, if (focused) M.Amber else M.Line, RoundedCornerShape(10.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {

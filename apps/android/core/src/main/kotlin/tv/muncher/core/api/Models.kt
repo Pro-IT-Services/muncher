@@ -28,6 +28,8 @@ data class User(
     val displayName: String = "",
     val role: String = "user",
     val language: String = "",
+    /** The account must turn on two-factor sign-in (in the web app) before it can do anything else. */
+    val mustSetUpTwoFactor: Boolean = false,
 )
 
 @Serializable
@@ -35,7 +37,11 @@ data class SignedIn(
     val token: String = "",
     val user: User? = null,
     val deviceId: String = "",
-)
+    val mustSetUpTwoFactor: Boolean = false,
+) {
+    /** Signed in, but the account may do nothing until two-factor sign-in is turned on. */
+    val needsTwoFactorSetup: Boolean get() = mustSetUpTwoFactor || user?.mustSetUpTwoFactor == true
+}
 
 @Serializable
 data class DeviceCode(
@@ -70,6 +76,10 @@ data class Card(
     val unplayedCount: Int? = null,
     val posterId: String? = null,
     val backdropId: String? = null,
+    /** Home: the next episode of a show being watched, not started yet. */
+    val nextUp: Boolean = false,
+    /** An unwatched episode whose title was held back ("Episode N", no still): show its picture blurred. */
+    val spoiler: Boolean = false,
 )
 
 @Serializable
@@ -84,11 +94,52 @@ data class ItemPage(
     val items: List<Card> = emptyList(),
 )
 
+/** Titles, episodes and people that match a search (people only when searching everywhere). */
+@Serializable
+data class SearchResult(
+    val items: List<Card> = emptyList(),
+    val people: List<PersonHit> = emptyList(),
+)
+
+@Serializable
+data class PersonHit(
+    val id: String,
+    val name: String = "",
+    val imageId: String? = null,
+    /** How many titles here they are credited in. */
+    val credits: Int = 0,
+)
+
+/** A person and the titles here they appear in. */
+@Serializable
+data class Person(
+    val id: String,
+    val name: String = "",
+    val birthday: String? = null,
+    val biography: String? = null,
+    val imageId: String? = null,
+    val items: List<Card> = emptyList(),
+)
+
 @Serializable
 data class UserData(
     val played: Boolean = false,
     val playCount: Int = 0,
     val positionMs: Long = 0,
+    val favorite: Boolean = false,
+    /** Thumbs: 1 up, -1 down, 0 none (movies, shows and episodes). */
+    val rating: Int = 0,
+    /** On the person's watchlist (movies and shows). */
+    val watchlist: Boolean = false,
+    /** Hidden from Continue watching (an episode's or season's show). */
+    val hiddenFromContinue: Boolean = false,
+)
+
+/** The show an episode or season belongs to. */
+@Serializable
+data class ItemRef(
+    val id: String = "",
+    val title: String = "",
 )
 
 @Serializable
@@ -116,6 +167,7 @@ data class Stream(
     val height: Int = 0,
     val hdrFormat: String = "",
     val channels: Int = 0,
+    val channelLayout: String = "",
 )
 
 @Serializable
@@ -143,11 +195,26 @@ data class Version(
 )
 
 @Serializable
+data class Rating(
+    /** imdb (0-10), rotten_tomatoes or metacritic (0-100) */
+    val source: String = "",
+    val value: Double = 0.0,
+)
+
+@Serializable
 data class ItemDetail(
     val id: String,
     val kind: String,
     val libraryId: String = "",
     val title: String = "",
+    val originalTitle: String = "",
+    val premiereDate: String = "",
+    val communityRating: Double? = null,
+    val ratings: List<Rating> = emptyList(),
+    val studios: List<String> = emptyList(),
+    val networks: List<String> = emptyList(),
+    /** Genres in the viewer's language, by their stored name. */
+    val genreNames: Map<String, String> = emptyMap(),
     val year: Int? = null,
     val indexNumber: Int? = null,
     val parentIndexNumber: Int? = null,
@@ -166,6 +233,10 @@ data class ItemDetail(
     val children: List<Card> = emptyList(),
     val nextUp: Card? = null,
     val versions: List<Version> = emptyList(),
+    /** An episode's or season's show. */
+    val show: ItemRef? = null,
+    /** An unwatched episode shown without spoilers (title, story and still held back). */
+    val spoiler: Boolean = false,
 )
 
 /** What a client plays. Codec names are ffprobe's (h264, hevc, av1, aac, ac3 …). */
@@ -203,6 +274,14 @@ data class PlaybackRequest(
     val startMs: Long = 0,
     val profile: DeviceProfile? = null,
     val profileName: String? = null,
+    /**
+     * A quality level (original, 1080p, 720p, 720p-low, 480p); null starts at the person's
+     * default for this connection. The server holds the admin's ceiling either way.
+     */
+    val quality: String? = null,
+    /** Older servers' limits; Muncher's own apps send [quality] instead. */
+    val maxBitrate: Long? = null,
+    val maxWidth: Int? = null,
 )
 
 @Serializable
@@ -248,6 +327,8 @@ data class PlaybackStart(
     val subtitle: PlaybackSubtitle? = null,
     val markers: List<Marker> = emptyList(),
     val trickplay: Trickplay? = null,
+    /** The quality level the stream started at, after the ceiling; empty from older servers. */
+    val quality: String = "",
 )
 
 @Serializable
@@ -273,6 +354,22 @@ data class Prefs(
     val subtitleMode: String = "",
     val subtitleStyle: SubtitleStyle? = null,
     val serverSubtitleStyle: SubtitleStyle? = null,
+    /** Unwatched episodes come with only their number and a blurred picture. */
+    val hideSpoilers: Boolean = false,
+    /** Show and season pages list aired episodes the library lacks. */
+    val showMissingEpisodes: Boolean = false,
+    /** Episodes in a row without input before "Are you still watching?"; 0 never asks. */
+    val stillWatchingAfter: Int = 3,
+    /** Lengths of the player's skip back and skip forward, in seconds (5 to 60). */
+    val skipBackSeconds: Int = 10,
+    val skipForwardSeconds: Int = 10,
+    /** Quality level ids; "" is original (defaults) or none (ceilings). */
+    val defaultQualityHome: String = "",
+    val defaultQualityAway: String = "",
+    val maxQualityHome: String = "",
+    val maxQualityAway: String = "",
+    /** This connection counts as the home network. */
+    val homeNetwork: Boolean = false,
 ) {
     /** The look to draw subtitles in: the person's own, else the server's, else the default. */
     val effectiveSubtitleStyle: SubtitleStyle
@@ -290,3 +387,43 @@ internal data class ErrorBody(val error: ErrorDetail? = null)
 
 @Serializable
 internal data class ErrorDetail(val code: String = "", val message: String = "")
+
+/** An entry of the person's watchlist: a library title ([card]) or one still waiting for the library. */
+@Serializable
+data class WatchlistEntry(
+    val id: String,
+    val kind: String = "",
+    val title: String = "",
+    val itemId: String? = null,
+    val card: Card? = null,
+    val tmdbId: Int? = null,
+    val year: Int? = null,
+    /** An absolute address (TMDb); load it without the sign-in header. */
+    val posterUrl: String? = null,
+    val addedAt: String = "",
+    /** It was waiting for the library and has come. */
+    val arrived: Boolean = false,
+)
+
+@Serializable
+data class Watchlist(val items: List<WatchlistEntry> = emptyList())
+
+/** Aired episodes of a show or season that the library lacks. */
+@Serializable
+data class MissingEpisodes(
+    /** False unless the person switched showMissingEpisodes on. */
+    val enabled: Boolean = false,
+    /** TMDb could not be asked. */
+    val unavailable: Boolean = false,
+    val seasons: List<MissingSeason> = emptyList(),
+)
+
+@Serializable
+data class MissingSeason(val season: Int = 0, val episodes: List<MissingEpisode> = emptyList())
+
+@Serializable
+data class MissingEpisode(val number: Int = 0, val title: String? = null, val airDate: String? = null)
+
+/** A message an admin sent, shown over the player. */
+@Serializable
+data class Announcement(val id: String = "", val title: String = "", val body: String? = null)

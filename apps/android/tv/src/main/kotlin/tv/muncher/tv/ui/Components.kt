@@ -3,7 +3,9 @@ package tv.muncher.tv.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -18,13 +20,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -35,7 +40,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,6 +54,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import tv.muncher.core.Format
 import tv.muncher.core.api.Card
+import tv.muncher.tv.graph
 
 /**
  * Muncher's focus style: the focused thing lifts, gets an amber ring and a bite out of its top
@@ -76,25 +85,49 @@ fun Modifier.muncherFocus(focused: Boolean, corner: Dp = 8.dp, scale: Float = 1.
         }
 }
 
-/** A focusable, clickable box that reports focus to its content. */
+/**
+ * A focusable, clickable box that reports focus to its content. The focus look shows only while
+ * a remote or keyboard is in use: on a touch screen focus is invisible (taps press, not focus).
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Focusable(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onFocus: () -> Unit = {},
+    /** Holding OK (or a long touch); null for none. */
+    onLongClick: (() -> Unit)? = null,
     content: @Composable (focused: Boolean) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val keys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     LaunchedEffect(focused) { if (focused) onFocus() }
-    Box(modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)) {
-        content(focused)
+    val click = if (onLongClick != null) {
+        Modifier.combinedClickable(interactionSource = interaction, indication = null, onLongClick = onLongClick, onClick = onClick)
+    } else {
+        Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+    }
+    Box(modifier.then(click)) {
+        content(focused && keys)
     }
 }
 
 @Composable
 private fun animatedScale(focused: Boolean, to: Float) =
     animateFloatAsState(if (focused) to else 1f, tween(150), label = "scale").value
+
+/**
+ * A title's header details from the batch cache: null until they arrive. Screens load all their
+ * titles at once with [tv.muncher.core.api.SummaryCache.load]; this asks for one only if missed.
+ */
+@Composable
+fun rememberSummary(id: String?): tv.muncher.core.api.ItemDetail? {
+    val cache = androidx.compose.ui.platform.LocalContext.current.graph.summaries
+    cache.changes.collectAsState().value // redraw when details arrive
+    LaunchedEffect(id) { if (id != null && cache[id] == null) cache.load(listOf(id)) }
+    return cache[id]
+}
 
 /** Buttons: amber when focused, a light wash when not. */
 @Composable
@@ -104,6 +137,8 @@ fun MButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     large: Boolean = false,
+    /** The current choice among several, such as the sort in use: amber text on the wash. */
+    selected: Boolean = false,
 ) {
     Focusable(onClick, modifier) { focused ->
         val scale = animatedScale(focused, 1.05f)
@@ -111,23 +146,41 @@ fun MButton(
             Modifier
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (focused) M.Amber else M.Wash)
+                .background(if (focused) M.Amber else if (selected) M.Amber.copy(alpha = 0.14f) else M.Wash)
                 .height(if (large) 42.dp else 36.dp)
                 .padding(horizontal = if (large) 20.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val color = if (focused) M.Ink else M.Paper
+            val color = if (focused) M.Ink else if (selected) M.Amber else M.Paper
             if (icon != null) Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(if (large) 16.dp else 14.dp))
             Text(text, style = Type.button.copy(color = color, fontSize = if (large) 15.sp else 13.sp))
         }
     }
 }
 
-/** Artwork with a placeholder colour while it loads or when there is none. */
+/**
+ * Artwork with a placeholder colour while it loads or when there is none. [blurred] hides what
+ * it shows (spoilers): the picture is loaded tiny and stretched, and blurred too where Android
+ * can (12 and later), so nothing can be made out.
+ */
 @Composable
-fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, title: String? = null) {
+fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, title: String? = null, blurred: Boolean = false) {
     Box(modifier.clip(RoundedCornerShape(corner)).background(M.Raised)) {
+        if (blurred && url != null) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val request = remember(url) {
+                coil3.request.ImageRequest.Builder(context).data(url).size(24, 14).build()
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.15f; scaleY = 1.15f }.blur(18.dp),
+            )
+            return@Box
+        }
         if (url == null && !title.isNullOrEmpty()) {
             // No artwork: the title itself, so the card still says what it is.
             Text(
@@ -153,29 +206,53 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** A 2:3 poster with its title under it. */
+/** A 2:3 poster with its title under it, and a [note] under that (such as "Waiting for the library"). */
 @Composable
-fun PosterCard(card: Card, imageUrl: String?, onClick: () -> Unit, onFocus: () -> Unit = {}, width: Dp = 110.dp, modifier: Modifier = Modifier) {
-    Focusable(onClick, modifier.width(width), onFocus) { focused ->
+fun PosterCard(
+    card: Card,
+    imageUrl: String?,
+    onClick: () -> Unit,
+    onFocus: () -> Unit = {},
+    width: Dp? = 110.dp,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+) {
+    // No width: as wide as its place, such as a cell of a touch screen's grid.
+    Focusable(onClick, if (width != null) modifier.width(width) else modifier.fillMaxWidth(), onFocus) { focused ->
         Column {
             Box(Modifier.muncherFocus(focused, corner = 7.dp)) {
-                Artwork(imageUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f), corner = 7.dp, title = card.title)
+                Artwork(imageUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3f), corner = 7.dp, title = card.title, blurred = card.spoiler)
                 ProgressBar(Format.progress(card), Modifier.align(Alignment.BottomStart))
             }
             Spacer(Modifier.height(8.dp))
             Text(card.title, style = Type.cardTitle.copy(color = if (focused) M.Paper else M.PaperSoft), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Format.cardLine(card).takeIf { it.isNotEmpty() }?.let { Text(it, style = Type.caption, maxLines = 1) }
+            if (note != null) Text(note, style = Type.caption.copy(color = M.Amber), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** A 16:9 card for Continue watching, with how far through and what is left. */
+/** The small "Next up" label on a Continue watching card (the web's `.next-up`). */
 @Composable
-fun WideCard(card: Card, imageUrl: String?, onClick: () -> Unit, onFocus: () -> Unit = {}, modifier: Modifier = Modifier) {
-    Focusable(onClick, modifier.width(216.dp), onFocus) { focused ->
+fun NextUpLabel(modifier: Modifier = Modifier) {
+    Text(
+        "Next up",
+        style = Type.caption.copy(color = M.Ink, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+        modifier = modifier.padding(7.dp).clip(RoundedCornerShape(4.dp)).background(M.Amber).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+/**
+ * A 16:9 card for Continue watching, with how far through and what is left. [onLongClick]
+ * (holding OK) offers more, such as hiding it.
+ */
+@Composable
+fun WideCard(card: Card, imageUrl: String?, onClick: () -> Unit, onFocus: () -> Unit = {}, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
+    Focusable(onClick, modifier.width(216.dp), onFocus, onLongClick) { focused ->
         Column {
             Box(Modifier.muncherFocus(focused, corner = 8.dp)) {
-                Artwork(imageUrl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), title = card.showTitle ?: card.title)
+                Artwork(imageUrl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), title = card.showTitle ?: card.title, blurred = card.spoiler)
+                if (card.nextUp) NextUpLabel(Modifier.align(Alignment.TopStart))
                 ProgressBar(Format.progress(card), Modifier.align(Alignment.BottomStart).clip(RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
             }
             Spacer(Modifier.height(8.dp))
@@ -184,6 +261,31 @@ fun WideCard(card: Card, imageUrl: String?, onClick: () -> Unit, onFocus: () -> 
         }
     }
 }
+
+/** A person's round photo (or initials) with their name and a line under it, such as their part. */
+@Composable
+fun PersonFace(name: String, imageUrl: String?, line: String, onClick: () -> Unit, modifier: Modifier = Modifier, onFocus: () -> Unit = {}) {
+    Focusable(onClick = onClick, modifier = modifier.width(92.dp), onFocus = onFocus) { focused ->
+        Column(
+            Modifier.muncherFocus(focused, corner = 11.dp, scale = 1.05f, bite = false).clip(RoundedCornerShape(11.dp))
+                .background(if (focused) M.Surface else Color.Transparent).padding(vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(70.dp).clip(CircleShape).background(M.Raised), contentAlignment = Alignment.Center) {
+                if (imageUrl != null) {
+                    AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text(initials(name), style = Type.rowHeading.copy(fontSize = 22.sp, color = M.Quiet))
+                }
+            }
+            Spacer(Modifier.height(7.dp))
+            Text(name, style = Type.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (focused) M.Paper else M.PaperSoft), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+            if (line.isNotEmpty()) Text(line, style = Type.caption.copy(fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+        }
+    }
+}
+
+fun initials(name: String) = name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1) }
 
 /** A dark wash over artwork so text on it stays readable. */
 val heroScrim = Brush.horizontalGradient(0f to M.Ground, 0.3f to M.Ground.copy(alpha = 0.92f), 0.6f to M.Ground.copy(alpha = 0.35f), 0.85f to Color.Transparent)
