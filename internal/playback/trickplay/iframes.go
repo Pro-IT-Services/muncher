@@ -45,9 +45,26 @@ type IFrameSet struct {
 }
 
 var (
-	iframeMu    sync.Mutex
+	iframeMu    sync.Mutex // guards the maps below
 	iframeCache = map[string]*iframeEntry{}
+	iframeLocks = map[string]*sync.Mutex{} // one per file: making one never holds up another
+	iframeFails = map[string]time.Time{}   // when making a file last failed
 )
+
+// iframeRetry is how long a failure to make a file is remembered, so a
+// version FFmpeg cannot handle does not run it again on every request.
+const iframeRetry = 10 * time.Minute
+
+func iframeLock(path string) *sync.Mutex {
+	iframeMu.Lock()
+	defer iframeMu.Unlock()
+	l := iframeLocks[path]
+	if l == nil {
+		l = &sync.Mutex{}
+		iframeLocks[path] = l
+	}
+	return l
+}
 
 type iframeEntry struct {
 	set     *IFrameSet
@@ -67,15 +84,30 @@ func (g *Generator) IFrames(ctx context.Context, t *domain.Trickplay) (*IFrameSe
 	dir := g.Dir(t.VersionID, t.Width)
 	path := filepath.Join(dir, iframeFile)
 
-	iframeMu.Lock()
-	defer iframeMu.Unlock()
+	l := iframeLock(path)
+	l.Lock()
+	defer l.Unlock()
 	st, err := os.Stat(path)
 	if err == nil {
-		if e := iframeCache[path]; e != nil && e.modTime.Equal(st.ModTime()) && e.size == st.Size() {
+		iframeMu.Lock()
+		e := iframeCache[path]
+		iframeMu.Unlock()
+		if e != nil && e.modTime.Equal(st.ModTime()) && e.size == st.Size() {
 			return e.set, nil
 		}
 	} else {
+		iframeMu.Lock()
+		failed, ok := iframeFails[path]
+		iframeMu.Unlock()
+		if ok && time.Since(failed) < iframeRetry {
+			return nil, ErrNoVideo
+		}
 		if err := g.makeIFrames(ctx, dir, path, t); err != nil {
+			if !errors.Is(err, ErrNoVideo) && ctx.Err() == nil { // not when the viewer left
+				iframeMu.Lock()
+				iframeFails[path] = time.Now()
+				iframeMu.Unlock()
+			}
 			return nil, err
 		}
 		if st, err = os.Stat(path); err != nil {
@@ -88,7 +120,10 @@ func (g *Generator) IFrames(ctx context.Context, t *domain.Trickplay) (*IFrameSe
 		return nil, err
 	}
 	set.IntervalMs, set.Width, set.Height, set.Size = t.IntervalMs, t.Width, t.Height, st.Size()
+	iframeMu.Lock()
 	iframeCache[path] = &iframeEntry{set: set, modTime: st.ModTime(), size: st.Size()}
+	delete(iframeFails, path)
+	iframeMu.Unlock()
 	return set, nil
 }
 

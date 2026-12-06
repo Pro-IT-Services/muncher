@@ -134,6 +134,8 @@ func Run(ctx context.Context, opts Options) error {
 	if !trust.Empty() {
 		log.Info("trusting reverse proxies", "networks", trust.String())
 	}
+	// Web apps from another origin that may use the API with a token.
+	api.SetAppOrigins(boot.AppOrigins)
 	log.Info("starting Muncher", "version", buildinfo.Version, "data_dir", dataDir)
 
 	var store db.Store

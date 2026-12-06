@@ -68,10 +68,12 @@ desktop browser so far).
 
 ## How it talks to the server
 
-- The app runs from its package, so its requests come from another origin. The server answers
-  such requests without credentials and accepts their writes only with a bearer token (and
-  device-code or password sign-in), see `internal/api/httpx.go`. A browser session (cookie) is
-  never usable from another origin.
+- The app runs from its package, so its requests come from another origin, `file://`. The
+  server answers only app origins (`file://`, plus any listed in `MUNCHER_APP_ORIGINS`), never
+  ordinary websites, without credentials, and accepts their writes only with a bearer token
+  (and device-code or password sign-in), see `internal/api/httpx.go`. A browser session
+  (cookie) is never usable from another origin. When trying the app from a development server
+  in a desktop browser, list that origin (for example `MUNCHER_APP_ORIGINS=http://localhost:5173`).
 - AVPlay cannot send an `Authorization` header, so it sends the token as the session cookie
   (`setStreamingProperty("COOKIE", …)`), which the server accepts for reading streams.
 

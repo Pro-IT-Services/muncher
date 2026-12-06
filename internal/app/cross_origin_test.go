@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"testing"
+
+	"muncher/internal/api"
 )
 
 // TestCrossOriginApps: a TV app that is a web page from another origin (the Samsung app runs
@@ -88,6 +90,28 @@ func TestCrossOriginApps(t *testing.T) {
 	creds["useCookie"] = true
 	if resp, _ := send("POST", "/api/v1/auth/login", "https://evil.example", "", creds); resp.StatusCode != 403 || len(resp.Cookies()) != 0 {
 		t.Fatalf("cookie login from another site: %d %v", resp.StatusCode, resp.Cookies())
+	}
+
+	// A website is not an app: it gets no CORS answer, cannot start or poll a device code
+	// or sign in, and a token does not help it either.
+	const site = "https://evil.example"
+	if resp, _ := send("GET", "/api/v1/system/info", site, "", nil); resp.Header.Get("Access-Control-Allow-Origin") != "" || resp.Header.Get("Vary") == "" {
+		t.Fatalf("read from a website: %v", resp.Header)
+	}
+	if resp, _ := send("POST", "/api/v1/auth/device/start", site, "", map[string]any{"device": device}); resp.StatusCode != 403 {
+		t.Fatalf("device start from a website: %d", resp.StatusCode)
+	}
+	if resp, _ := send("POST", "/api/v1/auth/login", site, "", creds); resp.StatusCode != 403 {
+		t.Fatalf("login from a website: %d", resp.StatusCode)
+	}
+	if resp, _ := send("PUT", "/api/v1/me/prefs", site, token, map[string]any{"subtitleMode": "off"}); resp.StatusCode != 403 {
+		t.Fatalf("write with a token from a website: %d", resp.StatusCode)
+	}
+	// An origin the admin lists (MUNCHER_APP_ORIGINS) is an app.
+	api.SetAppOrigins([]string{"https://tv.example.com, https://other.example"})
+	defer api.SetAppOrigins(nil)
+	if resp, _ := send("GET", "/api/v1/home", "https://tv.example.com", token, nil); resp.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("listed origin: %v", resp.Header)
 	}
 
 	// Without a bearer token, writes from another origin stay refused, and setup is never

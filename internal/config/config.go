@@ -36,6 +36,11 @@ type Bootstrap struct {
 	// networks ("172.16.0.0/12"), "loopback" or "private".
 	// MUNCHER_TRUSTED_PROXIES (comma separated) overrides the list.
 	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
+	// AppOrigins are web origins besides file:// (a packaged TV app) whose
+	// pages may use the API with a sign-in token, exactly as the browser sends
+	// them ("https://tv.example.com"). MUNCHER_APP_ORIGINS (comma separated)
+	// overrides the list.
+	AppOrigins []string `yaml:"app_origins,omitempty"`
 }
 
 // Database selects and configures the database backend.
@@ -232,6 +237,12 @@ func applyEnv(b *Bootstrap) bool {
 		b.TrustedProxies = nil
 		if strings.TrimSpace(v) != "" {
 			b.TrustedProxies = []string{v}
+		}
+	}
+	if v, ok := os.LookupEnv("MUNCHER_APP_ORIGINS"); ok {
+		b.AppOrigins = nil
+		if strings.TrimSpace(v) != "" {
+			b.AppOrigins = []string{v}
 		}
 	}
 	driver := os.Getenv("MUNCHER_DB_DRIVER")

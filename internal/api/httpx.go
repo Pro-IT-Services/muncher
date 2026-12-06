@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"muncher/internal/forwarded"
@@ -149,11 +150,17 @@ func Common(log *slog.Logger, next http.Handler) http.Handler {
 
 		api := strings.HasPrefix(r.URL.Path, "/api/")
 		cross := crossOrigin(r)
+		app := cross && appOrigin(r)
+		if api {
+			h.Add("Vary", "Origin")
+		}
 		// Apps that are web pages from another origin (the Samsung TV app runs
-		// from its own package) may read the API, but never with credentials:
-		// a cookie session is not usable from another origin, only a bearer
-		// token the app holds. Casts answer their own preflights.
-		if api && cross && !strings.HasPrefix(r.URL.Path, "/api/v1/cast/") {
+		// from its own package, file://) may read the API, but never with
+		// credentials: a cookie session is not usable from another origin, only
+		// a bearer token the app holds. Only the app origins are answered, so a
+		// website a person happens to visit cannot use a server on their
+		// network through their browser. Casts answer their own preflights.
+		if api && app && !strings.HasPrefix(r.URL.Path, "/api/v1/cast/") {
 			h.Set("Access-Control-Allow-Origin", "*")
 			h.Set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, Retry-After")
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
@@ -165,9 +172,10 @@ func Common(log *slog.Logger, next http.Handler) http.Handler {
 			}
 		}
 		// Cross-site request protection: a browser always sends Origin on
-		// cross-origin unsafe requests, and it must name this host, unless the
-		// request cannot ride on a browser's session (see crossOriginAllowed).
-		if isUnsafe(r.Method) && api && cross && !crossOriginAllowed(r) {
+		// cross-origin unsafe requests, and it must name this host, unless it is
+		// an app origin and the request cannot ride on a browser's session (see
+		// crossOriginAllowed).
+		if isUnsafe(r.Method) && api && cross && !(app && crossOriginAllowed(r)) {
 			writeError(rec, http.StatusForbidden, "cross_origin", "cross-origin request refused")
 			return
 		}
@@ -184,7 +192,34 @@ func crossOrigin(r *http.Request) bool {
 	return o != "" && !sameOrigin(o, r)
 }
 
-// crossOriginAllowed lists the unsafe requests another origin may make. A
+// appOrigins are the origins of apps that are web pages from elsewhere: file://
+// (a packaged TV app; a website cannot send it) and those the admin lists in
+// MUNCHER_APP_ORIGINS. "null" is never one: sandboxed frames send it.
+var appOrigins atomic.Pointer[map[string]bool]
+
+// SetAppOrigins sets the app origins besides file://, each exactly as a browser
+// sends it ("https://tv.example.com"); entries may hold several, comma separated.
+func SetAppOrigins(list []string) {
+	m := map[string]bool{"file://": true}
+	for _, s := range list {
+		for _, o := range strings.Split(s, ",") {
+			if o = strings.ToLower(strings.TrimSpace(o)); o != "" && o != "null" {
+				m[o] = true
+			}
+		}
+	}
+	appOrigins.Store(&m)
+}
+
+func appOrigin(r *http.Request) bool {
+	o := strings.ToLower(r.Header.Get("Origin"))
+	if m := appOrigins.Load(); m != nil {
+		return (*m)[o]
+	}
+	return o == "file://"
+}
+
+// crossOriginAllowed lists the unsafe requests an app origin may make. A
 // bearer token in a header is something a hostile page cannot attach (only
 // an app that holds the token can), and when it is present the session
 // cookie is ignored (tokenFrom). Starting and polling a device code and
@@ -192,8 +227,10 @@ func crossOrigin(r *http.Request) bool {
 // another origin gets the token in its answer, never a cookie (login).
 // Setup is never allowed from another origin: it needs no sign-in (and no
 // setup token from the server's own computer), so a made-up bearer header
-// proves nothing there. Any new route that skips sign-in must be listed
-// here the same way.
+// proves nothing there. Other routes that skip sign-in (invites, single
+// sign-on, hooks) pass with a made-up bearer header too; that is harmless,
+// since no cookie is ever sent or set across origins, and only app origins
+// get this far.
 func crossOriginAllowed(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, "/api/v1/setup/") {
 		return false
