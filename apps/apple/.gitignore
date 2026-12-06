@@ -1,0 +1,8 @@
+# Made by XcodeGen from project.yml
+*.xcodeproj/
+# Build output
+build/
+DerivedData/
+MuncherKit/.build/
+MuncherKit/.swiftpm/
+xcuserdata/
