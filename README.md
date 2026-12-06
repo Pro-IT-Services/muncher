@@ -69,7 +69,9 @@ the files tidy. FFmpeg is included, so there is nothing else to install.
 - Renaming and organising with a preview and undo, fixing matches, picking artwork, a
   duplicate finder, and reports of what is missing or broken. Muncher never deletes your
   media.
-- SQLite by default or PostgreSQL, and backups that restore on either.
+- **SQLite or PostgreSQL, both native:** SQLite is built in and needs no setup; PostgreSQL
+  15 or newer is fully supported, with every test run on both databases. Backups restore
+  on either, so you can move between them. See [Database](#database-sqlite-or-postgresql).
 
 **Moving in**
 - Import watched titles, resume positions, favourites, thumbs and playlists from Plex,
@@ -106,7 +108,8 @@ services:
 
 Run `docker compose up -d`, open http://localhost:8585 (or http://&lt;server&gt;:8585) and
 follow the setup. GPU settings and more are in
-[packaging/docker/README.md](packaging/docker/README.md).
+[packaging/docker/README.md](packaging/docker/README.md), and a compose file with PostgreSQL
+is [below](#postgresql-in-docker).
 
 ## Install
 
@@ -149,6 +152,116 @@ a program, or an `ffmpeg` folder beside it, that other users could replace.
 
 `muncher service uninstall` removes the service again; the data is kept.
 
+## Database: SQLite or PostgreSQL
+
+Muncher works the same on both. The setup asks which one to use.
+
+- **SQLite** (the default) is built in: the database is one file, `muncher.db`, in the data
+  folder. Nothing to install or look after. Right for most homes.
+- **PostgreSQL 15 or newer** suits a large library, many people at once, or a server that
+  already runs PostgreSQL and its backups.
+
+### Setting up PostgreSQL
+
+1. Create a user and a database it owns (it must be allowed to create tables):
+
+       sudo -u postgres psql -c "CREATE ROLE muncher LOGIN PASSWORD 'choose-a-password'"
+       sudo -u postgres createdb -O muncher muncher
+
+   On the same Linux machine as the `.deb` or `.rpm` package you can skip the password: the
+   service runs as the `muncher` user, so it can sign in over the local socket (peer
+   authentication) with host `/var/run/postgresql`.
+
+2. In Muncher's setup choose **PostgreSQL** and enter the host, port (5432 if empty),
+   database, user, password and SSL mode (`disable`, `require`, `verify-full` and the other
+   PostgreSQL modes). **Test connection** checks the version, that the user may create
+   tables, and that the database is empty or already Muncher's. Muncher creates its tables
+   itself and upgrades them on each new version, after an automatic backup.
+
+The settings are saved in `config.yaml` in the data folder, readable only by Muncher's
+account. To set them without the setup, for example in Docker or in `/etc/default/muncher`,
+use these variables; the setup then only asks for the owner's account:
+
+| Variable | Value |
+|---|---|
+| `MUNCHER_DB_DRIVER` | `postgres` (or `sqlite`) |
+| `MUNCHER_DB_PG_HOST` | host name or address, or a socket folder such as `/var/run/postgresql` |
+| `MUNCHER_DB_PG_PORT` | port, 5432 if empty |
+| `MUNCHER_DB_PG_DATABASE` | database name |
+| `MUNCHER_DB_PG_USER` | user |
+| `MUNCHER_DB_PG_PASSWORD` | password, if the server asks for one |
+| `MUNCHER_DB_PG_SSLMODE` | `disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full` |
+
+The variables take precedence over `config.yaml`.
+
+### PostgreSQL in Docker
+
+```yaml
+# docker-compose.yml
+services:
+  muncher:
+    image: ghcr.io/pro-it-services/muncher:latest
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "8585:8585"
+      - "8096:8096"
+    environment:
+      MUNCHER_DB_DRIVER: postgres
+      MUNCHER_DB_PG_HOST: db
+      MUNCHER_DB_PG_DATABASE: muncher
+      MUNCHER_DB_PG_USER: muncher
+      MUNCHER_DB_PG_PASSWORD: choose-a-password
+      MUNCHER_DB_PG_SSLMODE: disable    # traffic stays on the compose network
+    volumes:
+      - ./config:/config
+      - /path/to/media:/media
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: muncher
+      POSTGRES_USER: muncher
+      POSTGRES_PASSWORD: choose-a-password
+    volumes:
+      - ./postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U muncher -d muncher"]
+      interval: 5s
+      retries: 10
+```
+
+### Moving from SQLite to PostgreSQL (or back)
+
+A backup holds the data in a form either database can load:
+
+1. Stop Muncher (`sudo systemctl stop muncher`, or stop the service or container).
+2. Make a backup: `muncher backup --data-dir <data folder>` writes it to
+   `<data folder>/backups/`.
+3. Create the empty PostgreSQL database (step 1 above) and point Muncher at it: set the
+   `MUNCHER_DB_*` variables, or change the `database:` part of `config.yaml`:
+
+   ```yaml
+   database:
+     driver: postgres
+     postgres:
+       host: /var/run/postgresql
+       database: muncher
+       user: muncher
+   ```
+
+4. Load the backup: `muncher restore --data-dir <data folder> --from <backup file>`. It only
+   loads into an empty database.
+5. Start Muncher again.
+
+Run the commands as Muncher's account (for the Linux packages:
+`sudo -u muncher muncher ... --data-dir /var/lib/muncher`; in Docker:
+`docker compose run --rm --entrypoint muncher muncher ... --data-dir /config`). Keep `secret.key` in the data
+folder: it unlocks two-factor sign-in and the stored secrets.
+
 ## Apps
 
 Muncher's own apps are in [`apps/`](apps/): [Android](apps/android/README.md) (TV, phone and
@@ -179,7 +292,7 @@ two-factor sign-in up again.
 ## Documentation
 
 - [Changes in each release](CHANGELOG.md)
-- [Docker](packaging/docker/README.md) and [reverse proxies](docs/reverse-proxy.md)
+- [Docker](packaging/docker/README.md), [PostgreSQL](#database-sqlite-or-postgresql) and [reverse proxies](docs/reverse-proxy.md)
 - [Jellyfin apps](docs/jellyfin-apps.md)
 - [Intro and credits detection](docs/segments.md)
 - [Developing Muncher](docs/DEVELOPMENT.md) and [making a release](docs/RELEASING.md)
