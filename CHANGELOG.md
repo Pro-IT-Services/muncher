@@ -3,7 +3,7 @@
 What changed in each release. The release workflow publishes a version's section as its
 release notes and stops if the tag has no section here, so add one before tagging.
 
-## Unreleased
+## v0.5.0 (2026-12-06)
 
 ### Project
 
@@ -12,6 +12,27 @@ release notes and stops if the tag has no section here, so add one before taggin
 - New website with installation, privacy policy, terms of use and credits:
   https://pro-it-services.github.io/muncher/
 - Security policy, and private vulnerability reporting on GitHub.
+
+### Apps
+
+- **Muncher's own apps**, talking to Muncher directly, in `apps/`:
+  - **Android:** one app for Android TV, Google TV, Fire TV, phones and tablets, with the
+    remote layout on a TV and touch layouts on phones and tablets.
+  - **Samsung TVs** (Tizen), tried in a desktop browser so far.
+  - **Apple TV, iPhone and iPad** (SwiftUI), tried in the simulators so far.
+- They sign in with a code shown on the screen or with a password (and the two-factor code),
+  and have Home with Next Up and the watchlist, libraries, search, title and person pages,
+  thumbs, spoiler protection, and the server's quality levels with Auto. The player has
+  subtitles in your own style, skip intro and credits, the up-next countdown with *Are you
+  still watching?*, your skip lengths, admin announcements, and pictures while scrubbing.
+- Not in the app stores yet; build them from source (each app's README).
+- The server answers what the apps need: header details for many titles in one call, lists
+  in reverse order, search within one library, and scrubbing pictures for Apple's players.
+- Apps running from another origin may use the API with a sign-in token: the packaged Samsung
+  TV app (`file://`) and any origins listed in the new `MUNCHER_APP_ORIGINS` setting. Ordinary
+  websites get no access, and browser sessions with cookies keep the same-origin rule.
+- The link page warns before approving a code that arrived in a link, since it could come
+  from someone else's device, and removes the code from the address bar.
 
 ### Home and watching
 

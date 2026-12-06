@@ -26,7 +26,7 @@ def notes(changelog: str, tag: str) -> str:
         raise SystemExit(f"CHANGELOG.md has no section for {tag}")
     out: list[str] = []
     for line in lines:
-        starts_block = re.match(r"\s*$|#|- |\* |\d+\. |\(|```", line) is not None
+        starts_block = re.match(r"\s*$|#|\s*(- |\* |\d+\. )|\(|```", line) is not None
         if out and out[-1].strip() and not starts_block:
             out[-1] = out[-1].rstrip() + " " + line.strip()  # a wrapped line
         else:
