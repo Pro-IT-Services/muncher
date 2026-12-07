@@ -300,6 +300,14 @@ def main() -> None:
     (ROOT / "web" / "src" / "assets").mkdir(exist_ok=True)
     shutil.copy(SVG_DIR / "wordmark.svg", ROOT / "web" / "src" / "assets" / "wordmark.svg")
 
+    site = ROOT / "site" / "img"
+    shutil.copy(SVG_DIR / "app-icon-small.svg", site / "favicon.svg")
+    shutil.copy(PNG_DIR / "favicon.ico", site / "favicon.ico")
+    shutil.copy(PNG_DIR / "apple-touch-icon.png", site / "apple-touch-icon.png")
+    shutil.copy(PNG_DIR / "og-image.png", site / "og-image.png")
+    shutil.copy(SVG_DIR / "mark.svg", site / "mark.svg")
+    shutil.copy(SVG_DIR / "wordmark.svg", site / "wordmark.svg")
+
     shutil.copy(PNG_DIR / "muncher.ico", ROOT / "packaging" / "windows" / "muncher.ico")
 
     hicolor = ROOT / "packaging" / "linux" / "icons" / "hicolor"

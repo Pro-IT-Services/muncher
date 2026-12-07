@@ -76,7 +76,6 @@ The APK is `tv/build/outputs/apk/debug/tv-debug.apk`; install it with
 
 In an emulator the development server on the host is `10.0.2.2:<port>`. A phone or tablet image
 shows the touch layouts; an Android TV image shows the remote layout and the TV launcher banner.
-Publishing on Google Play: `docs/google-play.md`.
 
 ## Dependencies
 

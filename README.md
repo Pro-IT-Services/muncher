@@ -22,10 +22,10 @@ the files tidy. FFmpeg is included, so there is nothing else to install.
 [Credits and licences](https://pro-it-services.github.io/muncher/credits.html)
 
 <p>
-  <img src="assets/store/play/screenshots/tablet-1-home.png" alt="Muncher's Home screen with Continue Watching and Next Up" width="49%">
-  <img src="assets/store/play/screenshots/tablet-2-title.png" alt="A film's page with its details and play button" width="49%">
+  <img src="screenshots/android-tablet-home.jpg" alt="Muncher's Home screen with Continue Watching" width="49%">
+  <img src="screenshots/android-tablet-title.jpg" alt="A film's page with its details and play buttons" width="49%">
 </p>
-<sub>Muncher's Android app on a tablet, with Tears of Steel and Elephants Dream (© Blender Foundation, CC BY).</sub>
+<sub>Muncher's Android app on a tablet. <a href="screenshots/">More screenshots</a>. Films: Tears of Steel and Elephants Dream (© Blender Foundation, CC BY).</sub>
 
 ## What it does
 

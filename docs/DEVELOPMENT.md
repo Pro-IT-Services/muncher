@@ -2,9 +2,8 @@
 
 ## Environment
 
-Development happens in a dedicated WSL distro called `muncher` (Debian 13), separate from the
-other `Debian` distro. The repository stays on the Windows side and is reached from WSL at
-`/mnt/c/Users/<you>/path/to/muncher`.
+Muncher is built on Linux (Debian 13 here); on Windows, a WSL distro works, with the repository
+on the Windows side reached at `/mnt/c/...`.
 
 | Tool | Version | Installed from |
 |---|---|---|
@@ -13,36 +12,19 @@ other `Debian` distro. The repository stays on the Windows side and is reached f
 | sqlc | 1.31.1 | `go install` |
 | govulncheck | 1.10.0 | `go install` |
 | PostgreSQL | 17 | Debian package, runs under systemd |
-| FFmpeg | 7.1 | Debian package (NVENC/NVDEC work; see below) |
-
-Open a shell in it:
-
-```powershell
-wsl -d muncher --cd /mnt/c/Users/<you>/path/to/muncher
-```
-
-The Linux user is `alice` with no password set. Run `sudo passwd alice` from a root shell
-(`wsl -d muncher -u root`) if you want `sudo`.
+| FFmpeg | 7.1 | Debian package |
 
 ### GPU
 
-An NVIDIA GPU is visible through WSL's GPU passthrough. Verified on 2026-12-01:
-
-- `h264_nvenc` and `hevc_nvenc` encode.
-- CUDA decode → `scale_cuda` → NVENC works end to end.
-- `av1_nvenc` fails: an Ampere GPU decodes AV1 but has no AV1 encoder. Hardware
-  detection must report this per GPU, not per FFmpeg build.
-- OpenCL tone mapping is not available in WSL (no OpenCL ICD). NVENC transcodes scale on the
-  GPU and tone map on the CPU with zscale.
-- The CPU has no integrated GPU, so Quick Sync cannot be tested on this PC, and
-  VA-API through WSL's D3D12 driver does not initialise. Both are covered by command-line
-  tests only until they run on an Intel or AMD machine.
+NVIDIA GPUs are reachable from WSL through its GPU passthrough (NVENC and NVDEC work; OpenCL
+tone mapping does not, so tone mapping falls back to the CPU with zscale). VA-API through WSL's
+D3D12 driver does not initialise, so Intel and AMD need a Linux or Windows machine.
 
 Hardware tests run whenever the hardware is there and skip otherwise. To make a missing backend
 a failure (on a machine that should have it):
 
 ```
-MUNCHER_EXPECT_HW=nvenc make test          # here
+MUNCHER_EXPECT_HW=nvenc make test          # on an NVIDIA machine
 MUNCHER_EXPECT_HW=qsv,vaapi make test      # on an Intel machine
 ```
 
@@ -66,13 +48,12 @@ go test ./internal/playback/transcode -run ArgsGolden -update
 ```
 
 PostgreSQL tests use `MUNCHER_TEST_PG_DSN` (the Makefile sets it to the local socket). Each test
-creates and drops its own database. The `alice` database role may create databases but is not a
-superuser.
+creates and drops its own database, so the database role needs CREATEDB (not superuser).
 
 ## Running the server
 
 ```
-./bin/muncher --data-dir /home/alice/muncher-dev-data
+./bin/muncher --data-dir ~/muncher-dev-data
 ```
 
 On a fresh data directory the server starts in setup mode and prints a setup token. Open
@@ -107,7 +88,7 @@ media, and generated artwork. It is for development only and is not part of rele
 ```
 go build -o bin/fake-tmdb ./cmd/fake-tmdb && ./bin/fake-tmdb &
 MUNCHER_TMDB_URL=http://127.0.0.1:8999/3 MUNCHER_TMDB_IMAGE_URL=http://127.0.0.1:8999/img \
-  ./bin/muncher --data-dir /home/alice/muncher-dev-data
+  ./bin/muncher --data-dir ~/muncher-dev-data
 ```
 
 Then enter any key under Server → Metadata. With a real key (free at themoviedb.org → Settings →
@@ -160,7 +141,7 @@ with FFmpeg through `internal/testmedia`. They skip without FFmpeg locally and f
 ## Backups and moving between databases
 
 ```
-./bin/muncher backup  --data-dir /home/alice/muncher-dev-data            # into <data dir>/backups
+./bin/muncher backup  --data-dir ~/muncher-dev-data            # into <data dir>/backups
 ./bin/muncher restore --data-dir /path/to/new-data --from backup.zip     # target must be empty
 ```
 

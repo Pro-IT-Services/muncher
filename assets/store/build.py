@@ -11,7 +11,7 @@ Writes to assets/store/play/:
 
 Uses the helpers, palette and Inter outlines of assets/brand/build.py, so it
 needs the same Python packages and the Inter font. Screenshots are not made
-here: they must show the real app (see docs/google-play.md).
+here: they must show the real app.
 """
 
 from __future__ import annotations
