@@ -201,7 +201,7 @@ fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, titl
 @Composable
 fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     if (fraction <= 0f) return
-    Box(modifier.fillMaxWidth().height(4.dp).background(Color(0x33F3EDE2))) {
+    Box(modifier.fillMaxWidth().height(4.dp).background(Color(0x33EEF0F3))) {
         Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(M.Amber))
     }
 }
@@ -300,7 +300,7 @@ fun Badge(text: String, positive: Boolean = false) {
             .background(if (positive) M.Ok.copy(alpha = 0.16f) else Color.Transparent)
             .then(if (positive) Modifier else Modifier.drawWithContent {
                 drawContent()
-                drawRoundRect(Color(0xFF5A4E3C), cornerRadius = CornerRadius(4.dp.toPx()), style = Stroke(1.dp.toPx()))
+                drawRoundRect(Color(0xFF4F5660), cornerRadius = CornerRadius(4.dp.toPx()), style = Stroke(1.dp.toPx()))
             })
             .padding(horizontal = 5.dp, vertical = 2.dp),
     ) {

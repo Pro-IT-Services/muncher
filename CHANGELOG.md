@@ -5,6 +5,8 @@ release notes and stops if the tag has no section here, so add one before taggin
 
 ## Unreleased
 
+- New colours: an indigo accent on neutral dark greys replaces amber on warm black, in the
+  web app, the website, the logo and icons, and the TV apps. Errors stay red.
 - Fixed: *Copy invite link* in Watch Together, and the other copy buttons, did nothing when
   the server was opened at a plain-HTTP address such as `http://192.168.1.5:8585`.
 

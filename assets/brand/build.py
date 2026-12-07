@@ -37,13 +37,13 @@ SVG_DIR = BRAND / "svg"
 PNG_DIR = BRAND / "png"
 
 # The palette, the same as web/src/styles.css.
-AMBER = "#f5b83d"   # --accent: the mark
-INK = "#17120a"     # --accent-ink: the mark on light backgrounds
-TEXT = "#f3ede2"    # --text: the wordmark on dark backgrounds
-MUTED = "#a89c8a"   # --muted
-BG = "#0f0d0a"      # --bg
-SURFACE = "#1a1712" # --surface: the app icon's tile
-BORDER = "#352e24"  # --border
+ACCENT = "#6e7bff"   # --accent: the mark
+INK = "#0a0c26"     # --accent-ink: the mark on light backgrounds
+TEXT = "#eef0f3"    # --text: the wordmark on dark backgrounds
+MUTED = "#9aa1ab"   # --muted
+BG = "#0e0f11"      # --bg
+SURFACE = "#17191c" # --surface: the app icon's tile
+BORDER = "#2e3238"  # --border
 
 # The M on a 64-unit grid. Its outline (with the 3-unit round stroke) spans
 # x 4.5-59.5 and y 8.5-55.5, centred on (32, 32).
@@ -220,20 +220,20 @@ def main() -> None:
 
     # ----- SVG sources -----
     sources: dict[str, str] = {}
-    sources["mark.svg"] = svg(m_glyph("bite", AMBER), "0 0 64 64")
-    sources["mark-small.svg"] = svg(m_glyph("bite", AMBER, small=True), "0 0 64 64")
+    sources["mark.svg"] = svg(m_glyph("bite", ACCENT), "0 0 64 64")
+    sources["mark-small.svg"] = svg(m_glyph("bite", ACCENT, small=True), "0 0 64 64")
     sources["mark-ink.svg"] = svg(m_glyph("bite", INK), "0 0 64 64")
-    sources["app-icon.svg"] = svg(tile(scaled(m_glyph("bite", AMBER), 0.72)), "0 0 64 64")
-    sources["app-icon-small.svg"] = svg(tile(scaled(m_glyph("bite", AMBER, small=True), 0.84)), "0 0 64 64")
+    sources["app-icon.svg"] = svg(tile(scaled(m_glyph("bite", ACCENT), 0.72)), "0 0 64 64")
+    sources["app-icon-small.svg"] = svg(tile(scaled(m_glyph("bite", ACCENT, small=True), 0.84)), "0 0 64 64")
     # Full-bleed squares: Android masks them to a circle or squircle (the
     # M stays inside the central safe circle), iOS rounds the corners.
-    sources["app-icon-maskable.svg"] = svg(tile(scaled(m_glyph("bite", AMBER), 0.6), rounded=False), "0 0 64 64")
-    sources["app-icon-square.svg"] = svg(tile(scaled(m_glyph("bite", AMBER), 0.68), rounded=False), "0 0 64 64")
+    sources["app-icon-maskable.svg"] = svg(tile(scaled(m_glyph("bite", ACCENT), 0.6), rounded=False), "0 0 64 64")
+    sources["app-icon-square.svg"] = svg(tile(scaled(m_glyph("bite", ACCENT), 0.68), rounded=False), "0 0 64 64")
 
-    for name, m_color, t_color in [("wordmark.svg", AMBER, TEXT), ("wordmark-light.svg", INK, INK), ("wordmark-small.svg", AMBER, TEXT)]:
+    for name, m_color, t_color in [("wordmark.svg", ACCENT, TEXT), ("wordmark-light.svg", INK, INK), ("wordmark-small.svg", ACCENT, TEXT)]:
         inner, w, h = wordmark(semibold, "bite", m_color, t_color, small=name == "wordmark-small.svg")
         sources[name] = svg(inner, f"0 0 {fmt(w)} {fmt(h)}", w * 4, h * 4)
-    word_inner, word_w, word_h = wordmark(semibold, "wbite", AMBER, TEXT)
+    word_inner, word_w, word_h = wordmark(semibold, "wbite", ACCENT, TEXT)
 
     def social(width: int, height: int) -> str:
         # Wordmark and tagline on the left, a large cropped M on the right.
@@ -248,11 +248,11 @@ def main() -> None:
         big = height * 1.15 / 47
         return svg(
             f'<defs><radialGradient id="glow" cx="0.82" cy="0.5" r="0.6">'
-            f'<stop offset="0" stop-color="{AMBER}" stop-opacity="0.16"/><stop offset="1" stop-color="{AMBER}" stop-opacity="0"/>'
+            f'<stop offset="0" stop-color="{ACCENT}" stop-opacity="0.16"/><stop offset="1" stop-color="{ACCENT}" stop-opacity="0"/>'
             f"</radialGradient></defs>"
             f'<rect width="{width}" height="{height}" fill="{BG}"/>'
             f'<rect width="{width}" height="{height}" fill="url(#glow)"/>'
-            f'<g transform="translate({fmt(width * 0.76 - 4.5 * big)} {fmt(height * 0.5 - 32 * big)}) scale({fmt(big)})" opacity="0.10">{m_glyph("bigbite", AMBER)}</g>'
+            f'<g transform="translate({fmt(width * 0.76 - 4.5 * big)} {fmt(height * 0.5 - 32 * big)}) scale({fmt(big)})" opacity="0.10">{m_glyph("bigbite", ACCENT)}</g>'
             f'<g transform="translate({fmt(left)} {fmt(top)}) scale({fmt(ws)})">{word_inner}</g>'
             f'<g fill="{MUTED}">'
             f'<path transform="translate({fmt(left)} {fmt(top + wh + gap)}) scale({ts:.5f})" d="{tag1}"/>'

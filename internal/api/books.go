@@ -395,7 +395,7 @@ func (s *server) openRead(w http.ResponseWriter, r *http.Request) {
 // The reader's own stylesheet, added to every EPUB page: the reader picks
 // the theme and the text size.
 var readerThemes = map[string][2]string{
-	"dark": {"#16130f", "#e9e2d6"}, "light": {"#fbfaf7", "#1d1b18"}, "sepia": {"#f4ecd8", "#3b2f22"},
+	"dark": {"#121316", "#e9e2d6"}, "light": {"#fbfaf7", "#1d1b18"}, "sepia": {"#f4ecd8", "#3b2f22"},
 }
 
 func readerCSS(theme string, size int) string {

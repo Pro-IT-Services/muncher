@@ -22,19 +22,19 @@ The same as the web app (`web/src/styles.css`).
 
 | Use | Colour |
 | --- | --- |
-| Amber, the mark | `#f5b83d` |
-| Ink, the mark and text on light backgrounds | `#17120a` |
-| Wordmark text on dark backgrounds | `#f3ede2` |
-| Background | `#0f0d0a` |
-| App icon tile | `#1a1712`, hairline border `#352e24` |
+| Indigo, the mark | `#6e7bff` |
+| Ink, the mark and text on light backgrounds | `#0a0c26` |
+| Wordmark text on dark backgrounds | `#eef0f3` |
+| Background | `#0e0f11` |
+| App icon tile | `#17191c`, hairline border `#2e3238` |
 
 ## Usage
 
-- On dark backgrounds use the amber M with light text (`wordmark.svg`). On
+- On dark backgrounds use the indigo M with light text (`wordmark.svg`). On
   light backgrounds use the one-colour ink version (`wordmark-light.svg`);
-  amber on white is too faint.
-- Where a square icon is needed, use the app icon: the amber M on the dark
-  rounded tile. Do not put the M on an amber tile or recolour it.
+  indigo on white is too faint.
+- Where a square icon is needed, use the app icon: the indigo M on the dark
+  rounded tile. Do not put the M on an indigo tile or recolour it.
 - Below 48 px the bite is a single larger notch (`*-small.svg`), because the
   three small scallops blur together. `build.py` picks the right one per size.
 - Keep clear space around the wordmark of at least a quarter of the M's
@@ -47,7 +47,7 @@ The same as the web app (`web/src/styles.css`).
 
 | File | What |
 | --- | --- |
-| `mark.svg`, `mark-small.svg`, `mark-ink.svg` | The M alone: amber, amber for small sizes, ink |
+| `mark.svg`, `mark-small.svg`, `mark-ink.svg` | The M alone: indigo, indigo for small sizes, ink |
 | `wordmark.svg`, `wordmark-small.svg`, `wordmark-light.svg` | The wordmark for dark backgrounds, for small sizes, for light backgrounds |
 | `app-icon.svg`, `app-icon-small.svg` | The app icon (M on the dark rounded tile), and its version for 16–32 px |
 | `app-icon-maskable.svg` | Full-bleed square for Android's masked icons (M inside the safe circle) |

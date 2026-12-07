@@ -14,19 +14,19 @@ import androidx.tv.material3.darkColorScheme
  * pixels on a 1920 × 1080 screen; Android TV lays out 960 × 540 dp, so they are halved here.
  */
 object M {
-    val Ground = Color(0xFF0F0D0A)
-    val Surface = Color(0xFF1A1712)
-    val Raised = Color(0xFF241F18)
-    val Line = Color(0xFF352E24)
-    val Paper = Color(0xFFF3EDE2)
-    val PaperSoft = Color(0xFFD8CEBE)
-    val Quiet = Color(0xFFA89C8A)
-    val Amber = Color(0xFFF5B83D)
-    val Ink = Color(0xFF17120A)
+    val Ground = Color(0xFF0E0F11)
+    val Surface = Color(0xFF17191C)
+    val Raised = Color(0xFF202328)
+    val Line = Color(0xFF2E3238)
+    val Paper = Color(0xFFEEF0F3)
+    val PaperSoft = Color(0xFFD0D5DB)
+    val Quiet = Color(0xFF9AA1AB)
+    val Amber = Color(0xFF6E7BFF)
+    val Ink = Color(0xFF0A0C26)
     val Ok = Color(0xFF6FCF8F)
     val Error = Color(0xFFFF7A6B)
     /** Unfocused buttons: paper at 12 %. */
-    val Wash = Color(0x1FF3EDE2)
+    val Wash = Color(0x1FEEF0F3)
 }
 
 object Type {

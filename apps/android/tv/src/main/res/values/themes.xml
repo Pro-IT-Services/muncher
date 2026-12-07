@@ -6,6 +6,6 @@
         <item name="android:statusBarColor">@color/ground</item>
         <item name="android:navigationBarColor">@color/ground</item>
     </style>
-    <color name="ground">#0F0D0A</color>
-    <color name="amber">#F5B83D</color>
+    <color name="ground">#0E0F11</color>
+    <color name="amber">#6E7BFF</color>
 </resources>

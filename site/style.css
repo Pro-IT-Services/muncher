@@ -1,14 +1,14 @@
 /* Muncher website. Same palette as the app (web/src/styles.css). No web fonts,
    no third-party requests: Inter is used when installed, else the system font. */
 :root {
-  --bg: #0f0d0a;
-  --surface: #1a1712;
-  --surface-2: #221e17;
-  --border: #352e24;
-  --text: #f3ede2;
-  --muted: #a89c8a;
-  --accent: #f5b83d;
-  --accent-ink: #17120a;
+  --bg: #0e0f11;
+  --surface: #17191c;
+  --surface-2: #1d1f23;
+  --border: #2e3238;
+  --text: #eef0f3;
+  --muted: #9aa1ab;
+  --accent: #6e7bff;
+  --accent-ink: #0a0c26;
   --radius: 14px;
   --wrap: 1120px;
   color-scheme: dark;
@@ -39,7 +39,7 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Consolas, monospace; background
 .skip:focus { left: 16px; top: 12px; background: var(--accent); color: var(--accent-ink); padding: 8px 14px; z-index: 10; }
 
 /* ---------- header ---------- */
-.site-head { border-bottom: 1px solid var(--border); background: rgba(15, 13, 10, 0.85); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 5; }
+.site-head { border-bottom: 1px solid var(--border); background: rgba(14, 15, 17, 0.85); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 5; }
 .site-head .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 16px; }
 .brand img { height: 26px; width: auto; }
 .nav { display: flex; gap: 22px; align-items: center; font-size: 15px; }
@@ -56,7 +56,7 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Consolas, monospace; background
 
 /* ---------- hero ---------- */
 .hero { position: relative; overflow: hidden; padding: 96px 0 88px; }
-.hero::before { content: ""; position: absolute; inset: -20% -10% auto auto; width: 70%; height: 140%; background: radial-gradient(closest-side, rgba(245, 184, 61, 0.16), transparent); pointer-events: none; }
+.hero::before { content: ""; position: absolute; inset: -20% -10% auto auto; width: 70%; height: 140%; background: radial-gradient(closest-side, rgba(110, 123, 255, 0.16), transparent); pointer-events: none; }
 .hero .bigmark { position: absolute; right: -60px; top: 50%; transform: translateY(-50%); width: 520px; opacity: 0.08; pointer-events: none; }
 .hero .wrap { position: relative; }
 .hero h1 { font-size: clamp(40px, 6vw, 68px); max-width: 15ch; margin-bottom: 20px; }
@@ -77,7 +77,7 @@ section { padding: 72px 0; border-top: 1px solid var(--border); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; }
 .card h3 { font-size: 18px; margin-bottom: 6px; }
 .card p { color: var(--muted); font-size: 15.5px; margin: 0; }
-.card .icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: rgba(245, 184, 61, 0.12); color: var(--accent); margin-bottom: 16px; }
+.card .icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: rgba(110, 123, 255, 0.12); color: var(--accent); margin-bottom: 16px; }
 .card .icon svg { width: 22px; height: 22px; }
 
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: start; }
@@ -86,7 +86,7 @@ section { padding: 72px 0; border-top: 1px solid var(--border); }
 .checks { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
 .checks li { padding-left: 34px; position: relative; color: var(--muted); }
 .checks li strong { color: var(--text); font-weight: 600; }
-.checks li::before { content: ""; position: absolute; left: 0; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: rgba(245, 184, 61, 0.14) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6 10.5l2.5 2.5L14 7.5' fill='none' stroke='%23f5b83d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/20px no-repeat; }
+.checks li::before { content: ""; position: absolute; left: 0; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: rgba(110, 123, 255, 0.14) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6 10.5l2.5 2.5L14 7.5' fill='none' stroke='%236e7bff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/20px no-repeat; }
 
 /* ---------- install ---------- */
 .platforms .card { display: flex; flex-direction: column; gap: 10px; }
@@ -102,7 +102,7 @@ section { padding: 72px 0; border-top: 1px solid var(--border); }
 .doc .updated { color: var(--muted); font-size: 15px; margin-bottom: 36px; }
 .doc h2 { font-size: 22px; margin-top: 44px; padding-top: 8px; }
 .doc h3 { font-size: 18px; margin-top: 28px; }
-.doc p, .doc li { color: #ddd5c8; }
+.doc p, .doc li { color: #d6dade; }
 .doc ul { padding-left: 22px; }
 .doc li { margin-bottom: 6px; }
 .doc .summary { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 10px; padding: 18px 22px; margin-bottom: 32px; }

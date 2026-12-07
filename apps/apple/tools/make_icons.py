@@ -3,7 +3,7 @@
     python apps/apple/tools/make_icons.py
 
 Writes App/Assets.xcassets:
-- AppIcon: the iPhone and iPad icon, the amber M on the dark tile (iOS rounds the corners).
+- AppIcon: the iPhone and iPad icon, the indigo M on the dark tile (iOS rounds the corners).
 - "App Icon & Top Shelf Image": Apple TV's layered icon (a dark back layer and the M in front,
   which the TV moves apart when the icon is focused) and the Top Shelf pictures (the wordmark).
 
@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "assets" / "brand"))
 import build  # noqa: E402  (the brand's own definitions)
 
-AMBER, BG, SURFACE = build.AMBER, build.BG, build.SURFACE
+ACCENT, BG, SURFACE = build.ACCENT, build.BG, build.SURFACE
 OUT = ROOT / "apps" / "apple" / "App" / "Assets.xcassets"
 INFO = {"author": "xcode", "version": 1}
 
@@ -36,8 +36,8 @@ def write_json(path: Path, data: dict) -> None:
 def glow(w: float, h: float, opacity: float) -> str:
     return (
         f'<defs><radialGradient id="glow" cx="0.5" cy="0.5" r="0.6">'
-        f'<stop offset="0" stop-color="{AMBER}" stop-opacity="{opacity}"/>'
-        f'<stop offset="1" stop-color="{AMBER}" stop-opacity="0"/></radialGradient></defs>'
+        f'<stop offset="0" stop-color="{ACCENT}" stop-opacity="{opacity}"/>'
+        f'<stop offset="1" stop-color="{ACCENT}" stop-opacity="0"/></radialGradient></defs>'
         f'<rect width="{w}" height="{h}" fill="url(#glow)"/>'
     )
 
@@ -53,7 +53,7 @@ def front_layer(w: int, h: int) -> str:
     s = h * 0.5 / build.M_BOX[3]
     cx, cy = build.M_BOX[0] + build.M_BOX[2] / 2, build.M_BOX[1] + build.M_BOX[3] / 2
     return build.svg(
-        f'<g transform="translate({w / 2 - cx * s:.3f} {h / 2 - cy * s:.3f}) scale({s:.5f})">{build.m_glyph("bite", AMBER)}</g>',
+        f'<g transform="translate({w / 2 - cx * s:.3f} {h / 2 - cy * s:.3f}) scale({s:.5f})">{build.m_glyph("bite", ACCENT)}</g>',
         f"0 0 {w} {h}",
     )
 
@@ -108,7 +108,7 @@ def main() -> None:
     write_json(OUT, {"info": INFO})
 
     ios = OUT / "AppIcon.appiconset"
-    name = save(build.svg(build.tile(build.scaled(build.m_glyph("bite", AMBER), 0.68), rounded=False), "0 0 64 64"),
+    name = save(build.svg(build.tile(build.scaled(build.m_glyph("bite", ACCENT), 0.68), rounded=False), "0 0 64 64"),
                 (1024, 1024), ios / "app-icon-1024.png", opaque=True)
     write_json(ios, {"images": [{"filename": name, "idiom": "universal", "platform": "ios", "size": "1024x1024"}], "info": INFO})
 

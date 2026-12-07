@@ -177,7 +177,7 @@ export function PlayIcon() {
 export function Monogram() {
   return (
     <svg viewBox="0 0 64 64" role="img" aria-label="Muncher">
-      <path fill="#f5b83d" d="M6,54V10H18L32,30L46,10H49.2A11,11 0,0 0,57.95 17.8H58V54H47V28L32,48L17,28V54Z" />
+      <path fill="#6e7bff" d="M6,54V10H18L32,30L46,10H49.2A11,11 0,0 0,57.95 17.8H58V54H47V28L32,48L17,28V54Z" />
     </svg>
   );
 }
