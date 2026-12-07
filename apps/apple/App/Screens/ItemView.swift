@@ -130,7 +130,7 @@ private struct Header: View {
         let ends = Details.endsAt(item)
         Flow(spacing: Theme.isTV ? 24 : 12) {
             ForEach(Details.meta(item), id: \.self) { Text($0).foregroundStyle(Theme.paperSoft) }
-            if let ends, item.kind != "show", item.kind != "season" { Text(ends).foregroundStyle(Theme.amber) }
+            if let ends, item.kind != "show", item.kind != "season" { Text(ends).foregroundStyle(Theme.accent) }
         }
         .font(Theme.isTV ? .system(size: 25, weight: .medium) : .system(size: 14, weight: .medium))
         let scores = Details.scores(item)
@@ -257,8 +257,8 @@ struct IconButton: View {
             var body: some View {
                 configuration.label
                     .padding(Theme.isTV ? 16 : 11)
-                    .foregroundStyle(focused ? Theme.ink : on ? Theme.amber : Theme.paper)
-                    .background(focused ? Theme.amber : Theme.paper.opacity(0.12), in: Circle())
+                    .foregroundStyle(focused ? Theme.ink : on ? Theme.accent : Theme.paper)
+                    .background(focused ? Theme.accent : Theme.paper.opacity(0.12), in: Circle())
                     .scaleEffect(Theme.isTV && focused ? 1.08 : 1)
                     .opacity(configuration.isPressed ? 0.7 : 1)
                     .animation(.easeOut(duration: 0.14), value: focused)
@@ -403,7 +403,7 @@ private struct ChoiceSheet: View {
             HStack {
                 Text(label)
                 Spacer()
-                if chosen { Image(systemName: "checkmark").foregroundStyle(Theme.amber) }
+                if chosen { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
             }
         }
     }
@@ -636,7 +636,7 @@ private struct EpisodeRow: View {
             var body: some View {
                 configuration.label
                     .background(focused ? Theme.surface : .clear, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay { if focused { RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.amber, lineWidth: 4) } }
+                    .overlay { if focused { RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.accent, lineWidth: 4) } }
                     .scaleEffect(focused ? 1.015 : 1)
                     .opacity(configuration.isPressed ? 0.6 : 1)
                     .animation(.easeOut(duration: 0.14), value: focused)

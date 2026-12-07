@@ -10,7 +10,7 @@ enum Theme {
     static let paper = Color(hex: 0xEEF0F3)
     static let paperSoft = Color(hex: 0xD0D5DB)
     static let quiet = Color(hex: 0x9AA1AB)
-    static let amber = Color(hex: 0x6E7BFF)
+    static let accent = Color(hex: 0x6E7BFF)
     static let ink = Color(hex: 0x0A0C26)
     static let ok = Color(hex: 0x6FCF8F)
     static let error = Color(hex: 0xFF7A6B)

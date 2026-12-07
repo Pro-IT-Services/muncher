@@ -137,7 +137,7 @@ struct AnnouncementBanner: View {
         HStack(alignment: .top, spacing: Theme.isTV ? 24 : 12) {
             Image(systemName: "megaphone.fill")
                 .font(Theme.isTV ? .system(size: 28) : .system(size: 16))
-                .foregroundStyle(Theme.amber)
+                .foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: Theme.isTV ? 6 : 3) {
                 if !announcement.title.isEmpty {
                     Text(announcement.title).font(Theme.isTV ? .system(size: 28, weight: .bold) : .system(size: 15, weight: .bold))
@@ -571,7 +571,7 @@ private struct TouchPlayer: View {
                     scrub = nil
                 }
             }
-            .tint(Theme.amber)
+            .tint(Theme.accent)
             .overlay(alignment: .topLeading) {
                 // While the slider is dragged: the picture at that place, above it.
                 if let s = scrub, let tp = model.start?.trickplay {
@@ -676,7 +676,7 @@ private struct RoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
         v.tintColor = UIColor(Theme.paper)
-        v.activeTintColor = UIColor(Theme.amber)
+        v.activeTintColor = UIColor(Theme.accent)
         v.prioritizesVideoDevices = true
         return v
     }

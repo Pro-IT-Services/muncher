@@ -9,7 +9,7 @@
   --paper: #eef0f3;
   --paper-soft: #d0d5db;
   --quiet: #9aa1ab;
-  --amber: #6e7bff;
+  --accent: #6e7bff;
   --ink: #0a0c26;
   --ok: #6fcf8f;
   --error: #ff7a6b;
@@ -42,7 +42,7 @@ h1, h2, p { margin: 0; }
 .caption { font-size: 22px; color: var(--quiet); }
 .error { color: var(--error); }
 
-/* Buttons: amber when focused, a light wash when not. */
+/* Buttons: the accent colour when focused, a light wash when not. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -59,9 +59,9 @@ h1, h2, p { margin: 0; }
 }
 .btn.large { height: 84px; padding: 0 40px; font-size: 30px; }
 .btn svg { width: 30px; height: 30px; margin-right: 14px; fill: currentColor; }
-.btn:focus { background: var(--amber); color: var(--ink); transform: scale(1.05); }
+.btn:focus { background: var(--accent); color: var(--ink); transform: scale(1.05); }
 
-/* The focus style for artwork: lift, amber ring, and a bite out of the top right corner. */
+/* The focus style for artwork: lift, accent ring, and a bite out of the top right corner. */
 .card { position: relative; flex: none; margin-right: 32px; transition: transform 150ms ease-out; }
 .card .art {
   position: relative;
@@ -75,7 +75,7 @@ h1, h2, p { margin: 0; }
   font-size: 28px; font-weight: 700; color: var(--quiet); line-height: 1.15;
 }
 .card:focus { transform: scale(1.07); z-index: 2; }
-.card:focus .art { box-shadow: 0 0 0 5px var(--amber), 0 26px 60px rgba(0, 0, 0, 0.65); overflow: visible; }
+.card:focus .art { box-shadow: 0 0 0 5px var(--accent), 0 26px 60px rgba(0, 0, 0, 0.65); overflow: visible; }
 .card:focus .art img { border-radius: 14px; }
 .card:focus .art::after {
   content: "";
@@ -98,10 +98,10 @@ h1, h2, p { margin: 0; }
 .card:focus .name { color: var(--paper); }
 .card .line { font-size: 22px; color: var(--quiet); white-space: nowrap; }
 .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(238, 240, 243, 0.2); border-radius: 0 0 14px 14px; overflow: hidden; }
-.progress div { height: 8px; background: var(--amber); }
-.card .note { font-size: 22px; color: var(--amber); white-space: nowrap; }
+.progress div { height: 8px; background: var(--accent); }
+.card .note { font-size: 22px; color: var(--accent); white-space: nowrap; }
 /* Home: the next episode of a show being watched (top left, clear of the focus bite). */
-.next-up { position: absolute; left: 14px; top: 14px; padding: 4px 14px; border-radius: 99px; background: var(--amber); color: var(--ink); font-size: 20px; font-weight: 800; z-index: 1; }
+.next-up { position: absolute; left: 14px; top: 14px; padding: 4px 14px; border-radius: 99px; background: var(--accent); color: var(--ink); font-size: 20px; font-weight: 800; z-index: 1; }
 /* A held-back episode's picture: strongly blurred, kept inside its rounded box. */
 .blurred { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; border-radius: 14px; }
 .blurred img { filter: blur(28px); transform: scale(1.2); }
@@ -130,8 +130,8 @@ h1, h2, p { margin: 0; }
   border-radius: 18px; color: var(--quiet); font-size: 27px; font-weight: 600; white-space: nowrap; overflow: hidden;
 }
 .rail .entry svg { width: 30px; height: 30px; flex: none; margin-right: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.rail .entry.current { color: var(--amber); background: rgba(110, 123, 255, 0.14); }
-.rail .entry:focus { color: var(--ink); background: var(--amber); }
+.rail .entry.current { color: var(--accent); background: rgba(110, 123, 255, 0.14); }
+.rail .entry:focus { color: var(--ink); background: var(--accent); }
 .rail .bottom { position: absolute; bottom: 56px; left: 28px; right: 28px; }
 .rail-dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(14, 15, 17, 0.6); z-index: 9; }
 .screen { position: absolute; left: 120px; top: 0; right: 0; bottom: 0; }
@@ -163,8 +163,8 @@ h1, h2, p { margin: 0; }
 .library .heading .caption { margin-left: 24px; font-size: 26px; }
 .sorts { margin: 28px 0 20px; }
 .sorts .btn { height: 60px; font-size: 24px; padding: 0 26px; }
-.sorts .btn.on { color: var(--amber); background: rgba(110, 123, 255, 0.14); }
-.sorts .btn.on:focus { color: var(--ink); background: var(--amber); }
+.sorts .btn.on { color: var(--accent); background: rgba(110, 123, 255, 0.14); }
+.sorts .btn.on:focus { color: var(--ink); background: var(--accent); }
 .sorts .arrow { margin-right: 10px; font-weight: 800; }
 /* Room around the cards for a focused one's lift and ring, so the grid's edge doesn't cut it. */
 .grid { display: flex; flex-wrap: wrap; align-content: flex-start; height: 900px; overflow: hidden; padding: 28px 0 0 26px; margin-left: -26px; }
@@ -188,7 +188,7 @@ h1, h2, p { margin: 0; }
 .page-title { max-width: 1180px; }
 .orig { font-size: 26px; color: var(--quiet); margin-top: -12px; }
 .tagline { font-size: 32px; font-style: italic; color: var(--paper); max-width: 1080px; }
-.meta .ends { color: var(--amber); }
+.meta .ends { color: var(--accent); }
 .facts { display: flex; flex-wrap: wrap; align-items: center; }
 .score { margin-right: 30px; font-size: 25px; font-weight: 700; color: var(--paper); }
 .score b { margin-right: 10px; font-weight: 600; color: var(--quiet); }
@@ -198,8 +198,8 @@ h1, h2, p { margin: 0; }
 .icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 84px; height: 84px; margin-right: 18px; border-radius: 42px; background: var(--wash); color: var(--paper); transition: transform 150ms ease-out, background-color 150ms; }
 .icon-btn svg { width: 36px; height: 36px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon-btn svg.fill { fill: currentColor; }
-.icon-btn.on { color: var(--amber); }
-.icon-btn:focus { background: var(--amber); color: var(--ink); transform: scale(1.08); }
+.icon-btn.on { color: var(--accent); }
+.icon-btn:focus { background: var(--accent); color: var(--ink); transform: scale(1.08); }
 .icon-btn .hint { position: absolute; top: 104px; left: 50%; width: 400px; margin-left: -200px; text-align: center; font-size: 22px; font-weight: 600; color: var(--paper); white-space: nowrap; opacity: 0; transition: opacity 150ms; }
 .icon-btn:focus .hint { opacity: 1; }
 .choice { margin-top: 44px; font-size: 24px; color: var(--quiet); }
@@ -216,15 +216,15 @@ h1, h2, p { margin: 0; }
 .person .n, .person .c { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person .n { font-size: 22px; font-weight: 600; color: var(--paper-soft); }
 .person .c { font-size: 20px; color: var(--quiet); }
-.person:focus { background: var(--surface); box-shadow: 0 0 0 4px var(--amber); transform: scale(1.05); }
+.person:focus { background: var(--surface); box-shadow: 0 0 0 4px var(--accent); transform: scale(1.05); }
 .person:focus .n { color: var(--paper); }
 
 /* A show's seasons and episodes */
 .tabs { display: flex; overflow: hidden; padding: 8px 0 26px 8px; margin-left: -8px; }
 .tab { display: flex; align-items: center; flex: none; height: 64px; padding: 0 30px; margin-right: 14px; border-radius: 32px; background: var(--wash); font-size: 26px; font-weight: 600; color: var(--paper-soft); white-space: nowrap; transition: transform 150ms ease-out; }
 .tab .tick { margin-left: 12px; color: var(--ok); }
-.tab.current { color: var(--amber); background: rgba(110, 123, 255, 0.14); }
-.tab:focus { background: var(--amber); color: var(--ink); transform: scale(1.05); }
+.tab.current { color: var(--accent); background: rgba(110, 123, 255, 0.14); }
+.tab:focus { background: var(--accent); color: var(--ink); transform: scale(1.05); }
 .tab:focus .tick { color: var(--ink); }
 .eplist { width: 1480px; }
 .episode { position: relative; display: flex; align-items: center; padding: 18px; margin-bottom: 14px; border-radius: 24px; transition: transform 150ms; }
@@ -233,7 +233,7 @@ h1, h2, p { margin: 0; }
 .episode .text { flex: 1; min-width: 0; padding-right: 60px; }
 .episode .name { margin: 4px 0 8px; font-size: 30px; font-weight: 700; color: var(--paper-soft); }
 .episode .over { font-size: 23px; line-height: 1.4; color: var(--quiet); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.episode:focus { background: var(--surface); box-shadow: 0 0 0 5px var(--amber), 0 24px 60px rgba(0, 0, 0, 0.55); transform: scale(1.015); }
+.episode:focus { background: var(--surface); box-shadow: 0 0 0 5px var(--accent), 0 24px 60px rgba(0, 0, 0, 0.55); transform: scale(1.015); }
 .episode:focus .name { color: var(--paper); }
 .episode:focus .over { color: var(--paper-soft); }
 .episode .watched { position: absolute; right: 30px; top: 26px; color: var(--ok); font-size: 26px; }
@@ -252,13 +252,13 @@ h1, h2, p { margin: 0; }
   width: 920px; height: 84px; padding: 0 28px; border-radius: 18px; border: 2px solid var(--line);
   background: var(--raised); color: var(--paper); font: inherit; font-size: 34px; outline: none;
 }
-.signin input:focus { border: 4px solid var(--amber); }
+.signin input:focus { border: 4px solid var(--accent); }
 .code { display: flex; align-items: center; }
-.code span { display: inline-flex; align-items: center; justify-content: center; width: 96px; height: 120px; margin-right: 14px; border-radius: 18px; background: var(--surface); border: 2px solid var(--line); font-size: 68px; font-weight: 800; color: var(--amber); }
+.code span { display: inline-flex; align-items: center; justify-content: center; width: 96px; height: 120px; margin-right: 14px; border-radius: 18px; background: var(--surface); border: 2px solid var(--line); font-size: 68px; font-weight: 800; color: var(--accent); }
 .code i { width: 24px; }
 .logo svg { width: 96px; height: 96px; }
 .signin .btn.link { height: 56px; padding: 0 22px; background: transparent; color: var(--paper-soft); font-size: 24px; font-weight: 600; }
-.signin .btn.link:focus { background: var(--amber); color: var(--ink); }
+.signin .btn.link:focus { background: var(--accent); color: var(--ink); }
 
 /* Player */
 .player { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #000; }
@@ -269,7 +269,7 @@ h1, h2, p { margin: 0; }
 .player .bottom { position: absolute; left: 136px; right: 136px; bottom: 40px; }
 .seek { position: relative; height: 44px; display: flex; align-items: center; }
 .seek .track { position: relative; width: 100%; height: 10px; border-radius: 5px; background: rgba(238, 240, 243, 0.25); }
-.seek .done { position: absolute; left: 0; top: 0; height: 10px; border-radius: 5px; background: var(--amber); }
+.seek .done { position: absolute; left: 0; top: 0; height: 10px; border-radius: 5px; background: var(--accent); }
 .seek .knob { position: absolute; top: -9px; width: 28px; height: 28px; margin-left: -14px; border-radius: 50%; background: var(--paper); }
 .seek:focus .knob { top: -13px; width: 36px; height: 36px; margin-left: -18px; box-shadow: 0 0 0 6px rgba(238, 240, 243, 0.25); }
 .seek .intro { position: absolute; top: -6px; height: 22px; border: 2px solid rgba(238, 240, 243, 0.6); border-radius: 4px; }
@@ -282,7 +282,7 @@ h1, h2, p { margin: 0; }
 .player .notice { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); padding: 14px 30px; border-radius: 40px; background: rgba(23, 25, 28, 0.92); font-size: 24px; color: var(--paper); white-space: nowrap; }
 .player .notice.below { top: 240px; }
 /* An admin's announcement: title in bold, the text under it, and Close. */
-.announcement { position: absolute; top: 40px; left: 360px; right: 360px; display: flex; align-items: center; padding: 24px 28px 24px 36px; border-radius: 24px; background: rgba(23, 25, 28, 0.96); border: 2px solid var(--amber); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6); z-index: 5; }
+.announcement { position: absolute; top: 40px; left: 360px; right: 360px; display: flex; align-items: center; padding: 24px 28px 24px 36px; border-radius: 24px; background: rgba(23, 25, 28, 0.96); border: 2px solid var(--accent); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6); z-index: 5; }
 .announcement .text { flex: 1; min-width: 0; margin-right: 24px; }
 .announcement b { display: block; font-size: 30px; color: var(--paper); }
 .announcement p { margin-top: 6px; font-size: 24px; line-height: 1.35; color: var(--paper-soft); white-space: pre-line; }
@@ -298,8 +298,8 @@ h1, h2, p { margin: 0; }
 .tracks .col { flex: 1; margin-right: 32px; }
 .tracks h2 { font-size: 26px; color: var(--quiet); margin-bottom: 18px; }
 .tracks .opt { display: flex; justify-content: space-between; padding: 16px 20px; margin-bottom: 6px; border-radius: 16px; font-size: 25px; font-weight: 600; color: var(--paper-soft); }
-.tracks .opt.chosen { color: var(--amber); background: rgba(110, 123, 255, 0.14); }
-.tracks .opt:focus { background: var(--amber); color: var(--ink); }
+.tracks .opt.chosen { color: var(--accent); background: rgba(110, 123, 255, 0.14); }
+.tracks .opt:focus { background: var(--accent); color: var(--ink); }
 .center-msg { position: absolute; left: 0; right: 0; top: 440px; text-align: center; }
 .center-msg .btn { margin-top: 28px; }
 
@@ -317,7 +317,7 @@ h1, h2, p { margin: 0; }
 }
 .search-box input::-webkit-search-cancel-button { -webkit-appearance: none; }
 .search-box input::placeholder { color: var(--quiet); }
-.search-box input:focus { border: 4px solid var(--amber); }
+.search-box input:focus { border: 4px solid var(--accent); }
 .search-box.small svg { left: 20px; width: 26px; height: 26px; }
 .search-box.small input { width: 440px; height: 60px; padding-left: 60px; font-size: 24px; border-radius: 20px; }
 .search { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }

@@ -28,7 +28,7 @@ struct SignInView: View {
             VStack(alignment: .leading, spacing: Theme.isTV ? 36 : 18) {
                 Text("Muncher")
                     .font(Theme.isTV ? .system(size: 76, weight: .heavy) : .system(size: 40, weight: .heavy))
-                    .foregroundStyle(Theme.amber)
+                    .foregroundStyle(Theme.accent)
                 switch step {
                 case .server: serverStep
                 case .code(let server, let code): codeStep(server, code)
@@ -133,7 +133,7 @@ struct SignInView: View {
                         .buttonStyle(PillStyle())
                 }
                 #if os(iOS)
-                Link("Open the sign-in page here", destination: link).foregroundStyle(Theme.amber)
+                Link("Open the sign-in page here", destination: link).foregroundStyle(Theme.accent)
                 #endif
             }
             .foregroundStyle(Theme.paperSoft)

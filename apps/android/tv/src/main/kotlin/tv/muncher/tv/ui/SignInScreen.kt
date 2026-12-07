@@ -274,7 +274,7 @@ private fun CodeStep(
                         Box(
                             Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(9.dp)).background(M.Surface).border(1.dp, M.Line, RoundedCornerShape(9.dp)),
                             contentAlignment = Alignment.Center,
-                        ) { Text(ch.toString(), style = Type.title.copy(fontSize = 30.sp, lineHeight = 32.sp, color = M.Amber)) }
+                        ) { Text(ch.toString(), style = Type.title.copy(fontSize = 30.sp, lineHeight = 32.sp, color = M.Accent)) }
                     }
                 }
             }
@@ -346,7 +346,7 @@ private fun Field(
         onValueChange = onChange,
         singleLine = true,
         textStyle = Type.body.copy(color = M.Paper, fontSize = 17.sp, fontWeight = FontWeight.Medium),
-        cursorBrush = SolidColor(M.Amber),
+        cursorBrush = SolidColor(M.Accent),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
@@ -354,7 +354,7 @@ private fun Field(
         decorationBox = { inner ->
             Box(
                 Modifier.widthIn(max = 460.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(M.Raised)
-                    .border(if (focused) 2.dp else 1.dp, if (focused) M.Amber else M.Line, RoundedCornerShape(10.dp))
+                    .border(if (focused) 2.dp else 1.dp, if (focused) M.Accent else M.Line, RoundedCornerShape(10.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = M.Quiet, fontSize = 17.sp))

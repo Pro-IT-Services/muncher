@@ -320,7 +320,7 @@ private fun Header(item: ItemDetail, api: MuncherClient, version: Version?, ends
     if (item.tagline.isNotEmpty()) Text(item.tagline, style = Type.body.copy(fontSize = 16.sp, fontStyle = FontStyle.Italic, color = M.Paper), modifier = Modifier.widthIn(max = 540.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Details.meta(item).forEach { Text(it, style = Type.meta) }
-        if (ends != null) Text(ends, style = Type.meta.copy(color = M.Amber))
+        if (ends != null) Text(ends, style = Type.meta.copy(color = M.Accent))
     }
     val scores = Details.scores(item)
     val badges = Details.badges(version)
@@ -347,10 +347,10 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, h
         val scale by animateFloatAsState(if (focused) 1.08f else 1f, tween(150), label = "scale")
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(42.dp).clip(CircleShape).background(if (focused) M.Amber else M.Wash),
+                Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(42.dp).clip(CircleShape).background(if (focused) M.Accent else M.Wash),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = hint, tint = if (focused) M.Ink else if (on) M.Amber else M.Paper, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = hint, tint = if (focused) M.Ink else if (on) M.Accent else M.Paper, modifier = Modifier.size(18.dp))
             }
             Box(Modifier.width(42.dp).height(22.dp), contentAlignment = Alignment.BottomCenter) {
                 Text(
@@ -525,12 +525,12 @@ private fun ChoiceRow(label: String, chosen: Boolean, modifier: Modifier = Modif
     Focusable(onClick, modifier) { focused ->
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .background(if (focused) M.Amber else if (chosen) M.Amber.copy(alpha = 0.14f) else Color.Transparent)
+                .background(if (focused) M.Accent else if (chosen) M.Accent.copy(alpha = 0.14f) else Color.Transparent)
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val color = if (focused) M.Ink else if (chosen) M.Amber else M.PaperSoft
+            val color = if (focused) M.Ink else if (chosen) M.Accent else M.PaperSoft
             Text(label, style = Type.cardTitle.copy(color = color, fontSize = 14.sp), modifier = Modifier.weight(1f, fill = false))
             if (chosen) Icon(Icons.Check, null, tint = color, modifier = Modifier.size(14.dp))
         }
@@ -543,12 +543,12 @@ private fun SeasonTab(s: Card, current: Boolean, modifier: Modifier = Modifier, 
         val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(150), label = "scale")
         Row(
             Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.clip(RoundedCornerShape(16.dp))
-                .background(if (focused) M.Amber else if (current) M.Amber.copy(alpha = 0.14f) else M.Wash)
+                .background(if (focused) M.Accent else if (current) M.Accent.copy(alpha = 0.14f) else M.Wash)
                 .height(32.dp).padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val color = if (focused) M.Ink else if (current) M.Amber else M.PaperSoft
+            val color = if (focused) M.Ink else if (current) M.Accent else M.PaperSoft
             Text(s.title.ifEmpty { "Season ${s.indexNumber}" }, style = Type.cardTitle.copy(color = color, fontSize = 13.sp))
             if (s.played) Icon(Icons.Check, "Watched", tint = if (focused) M.Ink else M.Ok, modifier = Modifier.size(12.dp))
         }

@@ -137,7 +137,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
         },
         singleLine = true,
         textStyle = Type.body.copy(color = M.Paper, fontSize = if (small) 14.sp else 17.sp, fontWeight = FontWeight.Medium),
-        cursorBrush = SolidColor(M.Amber),
+        cursorBrush = SolidColor(M.Accent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = {
             keyboard?.hide()
@@ -157,7 +157,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
         decorationBox = { inner ->
             val shape = RoundedCornerShape(10.dp)
             Row(
-                Modifier.clip(shape).background(M.Raised).border(if (focused) 2.dp else 1.dp, if (focused) M.Amber else M.Line, shape)
+                Modifier.clip(shape).background(M.Raised).border(if (focused) 2.dp else 1.dp, if (focused) M.Accent else M.Line, shape)
                     .height(if (small) 36.dp else 46.dp).padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

@@ -13,7 +13,7 @@ struct MuncherApp: App {
             RootView()
                 .environment(app)
                 .preferredColorScheme(.dark)
-                .tint(Theme.amber)
+                .tint(Theme.accent)
                 .onOpenURL { app.open($0) }
         }
     }

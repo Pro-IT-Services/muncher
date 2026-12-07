@@ -43,7 +43,7 @@ def glow(w: float, h: float, opacity: float) -> str:
 
 
 def back_layer(w: int, h: int) -> str:
-    """The tile colour with a faint amber glow behind where the M sits."""
+    """The tile colour with a faint accent glow behind where the M sits."""
     return build.svg(f'<rect width="{w}" height="{h}" fill="{SURFACE}"/>' + glow(w, h, 0.13), f"0 0 {w} {h}")
 
 

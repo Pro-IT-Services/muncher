@@ -1,11 +1,11 @@
 import SwiftUI
 import MuncherKit
 
-// The building blocks every screen uses. On a TV, focus lifts a card and rings it in amber, and
-// buttons turn amber (the same look as the Android TV and Samsung apps); on a touch screen they
-// are plain and react to a press.
+// The building blocks every screen uses. On a TV, focus lifts a card and rings it in the accent
+// colour, and buttons take that colour (the same look as the Android TV and Samsung apps); on a
+// touch screen they are plain and react to a press.
 
-/// Artwork that lifts and gets an amber ring when focused (TV), or dims while pressed (touch).
+/// Artwork that lifts and gets an accent ring when focused (TV), or dims while pressed (touch).
 struct TileStyle: ButtonStyle {
     var corner: CGFloat = 10
     var circle = false
@@ -33,7 +33,7 @@ struct TileStyle: ButtonStyle {
     }
 }
 
-/// The amber ring a focused tile's artwork gets (TV only).
+/// The accent ring a focused tile's artwork gets (TV only).
 private struct FocusRing: ViewModifier {
     var corner: CGFloat
     var circle: Bool
@@ -43,7 +43,7 @@ private struct FocusRing: ViewModifier {
         #if os(tvOS)
         content.overlay {
             if focused {
-                if circle { Circle().strokeBorder(Theme.amber, lineWidth: 5) } else { RoundedRectangle(cornerRadius: corner).strokeBorder(Theme.amber, lineWidth: 5) }
+                if circle { Circle().strokeBorder(Theme.accent, lineWidth: 5) } else { RoundedRectangle(cornerRadius: corner).strokeBorder(Theme.accent, lineWidth: 5) }
             }
         }
         #else
@@ -56,7 +56,7 @@ extension View {
     func focusRing(corner: CGFloat = 10, circle: Bool = false) -> some View { modifier(FocusRing(corner: corner, circle: circle)) }
 }
 
-/// Amber when focused (TV) or for the main action, a light wash otherwise.
+/// The accent colour when focused (TV) or for the main action, a light wash otherwise.
 struct PillStyle: ButtonStyle {
     var prominent = false
 
@@ -75,9 +75,9 @@ struct PillStyle: ButtonStyle {
                 .font(Theme.isTV ? .system(size: 28, weight: .bold) : .system(size: 16, weight: .semibold))
                 .padding(.horizontal, Theme.isTV ? 34 : 18)
                 .padding(.vertical, Theme.isTV ? 16 : 11)
-                // On a TV the chosen one (a sort, say) keeps amber text while focus is elsewhere.
-                .foregroundStyle(on ? Theme.ink : prominent ? Theme.amber : Theme.paper)
-                .background(on ? Theme.amber : Theme.paper.opacity(prominent ? 0.2 : 0.12), in: Capsule())
+                // On a TV the chosen one (a sort, say) keeps accent text while focus is elsewhere.
+                .foregroundStyle(on ? Theme.ink : prominent ? Theme.accent : Theme.paper)
+                .background(on ? Theme.accent : Theme.paper.opacity(prominent ? 0.2 : 0.12), in: Capsule())
                 .scaleEffect(Theme.isTV && focused ? 1.05 : 1)
                 .opacity(configuration.isPressed ? 0.7 : 1)
                 .animation(.easeOut(duration: 0.14), value: focused)
@@ -85,7 +85,7 @@ struct PillStyle: ButtonStyle {
     }
 }
 
-/// A thin amber bar showing how far through a title is.
+/// A thin accent bar showing how far through a title is.
 struct ProgressLine: View {
     var value: Double
 
@@ -94,7 +94,7 @@ struct ProgressLine: View {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Rectangle().fill(.black.opacity(0.55))
-                    Rectangle().fill(Theme.amber).frame(width: g.size.width * min(1, value))
+                    Rectangle().fill(Theme.accent).frame(width: g.size.width * min(1, value))
                 }
             }
             .frame(height: Theme.isTV ? 6 : 4)
@@ -185,7 +185,7 @@ struct NextUpBadge: View {
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, Theme.isTV ? 12 : 7)
             .padding(.vertical, Theme.isTV ? 5 : 3)
-            .background(Theme.amber, in: Capsule())
+            .background(Theme.accent, in: Capsule())
             .padding(Theme.isTV ? 12 : 6)
     }
 }
@@ -251,7 +251,7 @@ private struct Corner: View {
                 .font(.system(size: size * 0.5, weight: .heavy))
                 .foregroundStyle(Theme.ink)
                 .frame(width: size, height: size)
-                .background(Theme.amber, in: Circle())
+                .background(Theme.accent, in: Circle())
                 .padding(6)
         } else if let n = card.unplayedCount, n > 0, card.kind == "show" || card.kind == "season" {
             Text("\(n)")
@@ -259,7 +259,7 @@ private struct Corner: View {
                 .foregroundStyle(Theme.ink)
                 .frame(minWidth: size, minHeight: size)
                 .padding(.horizontal, 4)
-                .background(Theme.amber, in: Capsule())
+                .background(Theme.accent, in: Capsule())
                 .padding(6)
         }
     }

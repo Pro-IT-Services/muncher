@@ -758,7 +758,7 @@ private fun SeekBar(
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40EEF0F3))) {
-            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(M.Amber))
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(M.Accent))
         }
         if (duration > 0) intro.forEach { (s, e) ->
             Row(Modifier.fillMaxWidth()) {
@@ -837,7 +837,7 @@ private fun TracksPanel(
 private fun AnnouncementBanner(a: Announcement, onClose: () -> Unit, modifier: Modifier) {
     Row(
         modifier.widthIn(max = 720.dp).clip(RoundedCornerShape(12.dp)).background(M.Surface.copy(alpha = 0.95f))
-            .border(1.dp, M.Amber.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .border(1.dp, M.Accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -873,12 +873,12 @@ private fun TrackRow(label: String, selected: Boolean, modifier: Modifier = Modi
     Focusable(onClick, modifier) { focused ->
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .background(if (focused) M.Amber else if (selected) M.Amber.copy(alpha = 0.14f) else Color.Transparent)
+                .background(if (focused) M.Accent else if (selected) M.Accent.copy(alpha = 0.14f) else Color.Transparent)
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val color = if (focused) M.Ink else if (selected) M.Amber else M.PaperSoft
+            val color = if (focused) M.Ink else if (selected) M.Accent else M.PaperSoft
             Text(label, style = Type.cardTitle.copy(color = color, fontSize = 14.sp))
             if (selected) Icon(Icons.Check, null, tint = color, modifier = Modifier.size(14.dp))
         }

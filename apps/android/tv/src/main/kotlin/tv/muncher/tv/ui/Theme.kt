@@ -21,7 +21,7 @@ object M {
     val Paper = Color(0xFFEEF0F3)
     val PaperSoft = Color(0xFFD0D5DB)
     val Quiet = Color(0xFF9AA1AB)
-    val Amber = Color(0xFF6E7BFF)
+    val Accent = Color(0xFF6E7BFF)
     val Ink = Color(0xFF0A0C26)
     val Ok = Color(0xFF6FCF8F)
     val Error = Color(0xFFFF7A6B)
@@ -44,7 +44,7 @@ object Type {
 fun MuncherTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = M.Amber,
+            primary = M.Accent,
             onPrimary = M.Ink,
             background = M.Ground,
             onBackground = M.Paper,

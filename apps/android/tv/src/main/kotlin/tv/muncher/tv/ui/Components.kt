@@ -57,7 +57,7 @@ import tv.muncher.core.api.Card
 import tv.muncher.tv.graph
 
 /**
- * Muncher's focus style: the focused thing lifts, gets an amber ring and a bite out of its top
+ * Muncher's focus style: the focused thing lifts, gets an accent ring and a bite out of its top
  * right corner, like the logo. [bite] is off for things that are not artwork (buttons, rows).
  */
 @Composable
@@ -72,7 +72,7 @@ fun Modifier.muncherFocus(focused: Boolean, corner: Dp = 8.dp, scale: Float = 1.
             val ring = 2.5.dp.toPx()
             val r = corner.toPx() + ring / 2
             drawRoundRect(
-                color = M.Amber,
+                color = M.Accent,
                 topLeft = Offset(-ring / 2, -ring / 2),
                 size = Size(size.width + ring, size.height + ring),
                 cornerRadius = CornerRadius(r, r),
@@ -129,7 +129,7 @@ fun rememberSummary(id: String?): tv.muncher.core.api.ItemDetail? {
     return cache[id]
 }
 
-/** Buttons: amber when focused, a light wash when not. */
+/** Buttons: the accent colour when focused, a light wash when not. */
 @Composable
 fun MButton(
     text: String,
@@ -137,7 +137,7 @@ fun MButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     large: Boolean = false,
-    /** The current choice among several, such as the sort in use: amber text on the wash. */
+    /** The current choice among several, such as the sort in use: accent text on the wash. */
     selected: Boolean = false,
 ) {
     Focusable(onClick, modifier) { focused ->
@@ -146,13 +146,13 @@ fun MButton(
             Modifier
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (focused) M.Amber else if (selected) M.Amber.copy(alpha = 0.14f) else M.Wash)
+                .background(if (focused) M.Accent else if (selected) M.Accent.copy(alpha = 0.14f) else M.Wash)
                 .height(if (large) 42.dp else 36.dp)
                 .padding(horizontal = if (large) 20.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val color = if (focused) M.Ink else if (selected) M.Amber else M.Paper
+            val color = if (focused) M.Ink else if (selected) M.Accent else M.Paper
             if (icon != null) Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(if (large) 16.dp else 14.dp))
             Text(text, style = Type.button.copy(color = color, fontSize = if (large) 15.sp else 13.sp))
         }
@@ -197,12 +197,12 @@ fun Artwork(url: String?, modifier: Modifier = Modifier, corner: Dp = 8.dp, titl
     }
 }
 
-/** A thin amber bar along the bottom of a card that was started. */
+/** A thin accent bar along the bottom of a card that was started. */
 @Composable
 fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     if (fraction <= 0f) return
     Box(modifier.fillMaxWidth().height(4.dp).background(Color(0x33EEF0F3))) {
-        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(M.Amber))
+        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(M.Accent))
     }
 }
 
@@ -227,7 +227,7 @@ fun PosterCard(
             Spacer(Modifier.height(8.dp))
             Text(card.title, style = Type.cardTitle.copy(color = if (focused) M.Paper else M.PaperSoft), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Format.cardLine(card).takeIf { it.isNotEmpty() }?.let { Text(it, style = Type.caption, maxLines = 1) }
-            if (note != null) Text(note, style = Type.caption.copy(color = M.Amber), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (note != null) Text(note, style = Type.caption.copy(color = M.Accent), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -238,7 +238,7 @@ fun NextUpLabel(modifier: Modifier = Modifier) {
     Text(
         "Next up",
         style = Type.caption.copy(color = M.Ink, fontWeight = FontWeight.Bold, fontSize = 11.sp),
-        modifier = modifier.padding(7.dp).clip(RoundedCornerShape(4.dp)).background(M.Amber).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier = modifier.padding(7.dp).clip(RoundedCornerShape(4.dp)).background(M.Accent).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 

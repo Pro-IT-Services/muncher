@@ -169,11 +169,11 @@ private fun railColors() = NavigationDrawerItemDefaults.colors(
     containerColor = Color.Transparent,
     contentColor = M.Quiet,
     inactiveContentColor = M.Quiet,
-    focusedContainerColor = M.Amber,
+    focusedContainerColor = M.Accent,
     focusedContentColor = M.Ink,
-    selectedContainerColor = M.Amber.copy(alpha = 0.14f),
-    selectedContentColor = M.Amber,
-    focusedSelectedContainerColor = M.Amber,
+    selectedContainerColor = M.Accent.copy(alpha = 0.14f),
+    selectedContentColor = M.Accent,
+    focusedSelectedContainerColor = M.Accent,
     focusedSelectedContentColor = M.Ink,
 )
 
@@ -218,15 +218,15 @@ private fun NavButton(e: NavEntry, selected: Boolean, modifier: Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            val tint = if (focused) M.Ink else if (selected) M.Amber else M.Quiet
+            val tint = if (focused) M.Ink else if (selected) M.Accent else M.Quiet
             Box(
                 Modifier.clip(RoundedCornerShape(14.dp))
-                    .background(if (focused) M.Amber else if (selected) M.Amber.copy(alpha = 0.16f) else Color.Transparent)
+                    .background(if (focused) M.Accent else if (selected) M.Accent.copy(alpha = 0.16f) else Color.Transparent)
                     .padding(horizontal = 16.dp, vertical = 4.dp),
             ) { Icon(e.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp)) }
             Text(
                 e.label,
-                style = Type.caption.copy(fontSize = 11.sp, color = if (selected) M.Amber else M.PaperSoft, textAlign = TextAlign.Center),
+                style = Type.caption.copy(fontSize = 11.sp, color = if (selected) M.Accent else M.PaperSoft, textAlign = TextAlign.Center),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
