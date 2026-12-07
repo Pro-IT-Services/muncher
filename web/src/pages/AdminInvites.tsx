@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Library } from "../api";
+import { copyText, selectText } from "../clipboard";
 import { Alert, Backdrop, Field, ask } from "../components";
 import { when } from "../format";
 import { N_, t } from "../i18n";
@@ -83,8 +84,12 @@ export function InvitesPanel({ libraries, me }: { libraries: Library[]; me: { ro
         <div className="stack">
           <Alert kind="ok">{t("Send this link to the person you invite. It is shown only now.")}</Alert>
           <div className="inline-form">
-            <input readOnly value={made} onFocus={(e) => e.target.select()} aria-label={t("Invite link")} />
-            <button type="button" className="small" onClick={() => void navigator.clipboard?.writeText(made)}>
+            <input id="invite-made" readOnly value={made} onFocus={(e) => e.target.select()} aria-label={t("Invite link")} />
+            <button
+              type="button"
+              className="small"
+              onClick={() => void copyText(made).then((ok) => ok || selectText(document.getElementById("invite-made")))}
+            >
               {t("Copy")}
             </button>
             <button type="button" className="small" onClick={() => setMade("")}>

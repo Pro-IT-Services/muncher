@@ -701,7 +701,9 @@ export function Player({ itemId, isAdmin = false }: { itemId: string; isAdmin?: 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const v = videoRef.current;
-      if (!v || (e.target as HTMLElement)?.tagName === "SELECT") return;
+      const el = e.target as HTMLElement | null;
+      // Menus and text fields (the Together link) keep their own keys, Ctrl+C included.
+      if (!v || el?.tagName === "SELECT" || el?.tagName === "TEXTAREA" || (el instanceof HTMLInputElement && el.type === "text")) return;
       wake();
       switch (e.key) {
         case " ":

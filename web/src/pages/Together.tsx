@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../api";
+import { copyText } from "../clipboard";
 import { useLiveEvent } from "../events";
 import { t } from "../i18n";
 
@@ -187,6 +188,7 @@ export function useTogether(o: {
 /** Who is watching, the link to invite others, and a way out. */
 export function TogetherBar({ group, memberId, onLeave }: { group: TogetherState; memberId: string; onLeave: () => void }) {
   const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState(false); // copying failed: the link is shown to copy by hand
   const link = `${window.location.origin}/play/${group.itemId}?together=${group.id}`;
   const loading = group.members.filter((m) => m.buffering && m.id !== memberId).map((m) => m.name);
   return (
@@ -197,15 +199,26 @@ export function TogetherBar({ group, memberId, onLeave }: { group: TogetherState
         })}
       </span>
       {group.waiting && loading.length > 0 && <span className="muted small">{t("Waiting for {names}…", { names: loading.join(", ") })}</span>}
-      <button
-        className="small"
-        onClick={() => {
-          void navigator.clipboard?.writeText(link).then(() => setCopied(true));
-        }}
-        title={link}
-      >
-        {copied ? t("Link copied") : t("Copy invite link")}
-      </button>
+      {manual ? (
+        <input
+          className="together-link"
+          readOnly
+          value={link}
+          aria-label={t("Invite link")}
+          autoFocus
+          onFocus={(e) => e.target.select()}
+        />
+      ) : (
+        <button
+          className="small"
+          onClick={() => {
+            void copyText(link).then((ok) => (ok ? setCopied(true) : setManual(true)));
+          }}
+          title={link}
+        >
+          {copied ? t("Link copied") : t("Copy invite link")}
+        </button>
+      )}
       <button className="small" onClick={onLeave}>
         {t("Leave")}
       </button>

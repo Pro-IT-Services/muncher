@@ -3,6 +3,11 @@
 What changed in each release. The release workflow publishes a version's section as its
 release notes and stops if the tag has no section here, so add one before tagging.
 
+## Unreleased
+
+- Fixed: *Copy invite link* in Watch Together, and the other copy buttons, did nothing when
+  the server was opened at a plain-HTTP address such as `http://192.168.1.5:8585`.
+
 ## v0.5.1 (2026-12-06)
 
 ### Project

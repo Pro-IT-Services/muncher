@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type RequestSettings, type RequestSettingsView, type Target, type TargetInfo, type TargetOptions } from "../api";
+import { copyText } from "../clipboard";
 import { Alert, Backdrop, Field, Needs, needs, ask } from "../components";
 import { N_, t } from "../i18n";
 
@@ -171,7 +172,7 @@ export function RequestsPanel() {
           <button type="button" className="link small" onClick={() => setShowPass(!showPass)}>
             {showPass ? t("Hide password") : t("Show password")}
           </button>{" "}
-          <button type="button" className="link small" onClick={() => void navigator.clipboard?.writeText(view.hook.password)}>
+          <button type="button" className="link small" onClick={() => void copyText(view.hook.password).then((ok) => ok || setShowPass(true))}>
             {t("Copy")}
           </button>{" "}
           <button type="button" className="link small" onClick={() => void newPassword()}>

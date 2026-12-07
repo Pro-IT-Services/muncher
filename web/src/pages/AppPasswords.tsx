@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
+import { copyText, selectText } from "../clipboard";
 import { Alert, Field, ask } from "../components";
 import { when } from "../format";
 import { t } from "../i18n";
@@ -87,8 +88,12 @@ export function AppPasswordsPanel() {
         <div className="alert alert-ok" role="status">
           <p>{t("App password for \"{name}\". Copy it now: it is not shown again.", { name: made.name })}</p>
           <p className="path">
-            <strong>{made.password}</strong>{" "}
-            <button type="button" className="link small" onClick={() => void navigator.clipboard?.writeText(made.password)}>
+            <strong id="app-password-made">{made.password}</strong>{" "}
+            <button
+              type="button"
+              className="link small"
+              onClick={() => void copyText(made.password).then((ok) => ok || selectText(document.getElementById("app-password-made")))}
+            >
               {t("Copy")}
             </button>{" "}
             <button type="button" className="link small" onClick={() => setMade(null)}>
