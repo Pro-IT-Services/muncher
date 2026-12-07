@@ -3,15 +3,15 @@ import SwiftUI
 /// Muncher's colours (the design canvas's foundations board, the same as the other apps) and
 /// the sizes that differ between a TV across the room and a phone in the hand.
 enum Theme {
-    static let ground = Color(hex: 0x0F0D0A)
-    static let surface = Color(hex: 0x1A1712)
-    static let raised = Color(hex: 0x241F18)
-    static let line = Color(hex: 0x352E24)
-    static let paper = Color(hex: 0xF3EDE2)
-    static let paperSoft = Color(hex: 0xD8CEBE)
-    static let quiet = Color(hex: 0xA89C8A)
-    static let amber = Color(hex: 0xF5B83D)
-    static let ink = Color(hex: 0x17120A)
+    static let ground = Color(hex: 0x0E0F11)
+    static let surface = Color(hex: 0x17191C)
+    static let raised = Color(hex: 0x202328)
+    static let line = Color(hex: 0x2E3238)
+    static let paper = Color(hex: 0xEEF0F3)
+    static let paperSoft = Color(hex: 0xD0D5DB)
+    static let quiet = Color(hex: 0x9AA1AB)
+    static let amber = Color(hex: 0x6E7BFF)
+    static let ink = Color(hex: 0x0A0C26)
     static let ok = Color(hex: 0x6FCF8F)
     static let error = Color(hex: 0xFF7A6B)
 

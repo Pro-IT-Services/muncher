@@ -26,7 +26,7 @@ brand = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(brand)
 
 OUT = HERE / "play"
-AMBER, TEXT, MUTED, BG, SURFACE = brand.AMBER, brand.TEXT, brand.MUTED, brand.BG, brand.SURFACE
+ACCENT, TEXT, MUTED, BG, SURFACE = brand.ACCENT, brand.TEXT, brand.MUTED, brand.BG, brand.SURFACE
 fmt = brand.fmt
 
 
@@ -37,7 +37,7 @@ def main() -> None:
     semibold_path = brand.find_inter(args.inter)
     semibold = brand.Font(semibold_path)
     regular = brand.Font(semibold_path.with_name(semibold_path.name.replace("SemiBold", "Regular")))
-    word_inner, word_w, word_h = brand.wordmark(semibold, "wbite", AMBER, TEXT)
+    word_inner, word_w, word_h = brand.wordmark(semibold, "wbite", ACCENT, TEXT)
 
     def text_line(font: brand.Font, text: str, x: float, baseline: float, cap: float, color: str, anchor: str = "start") -> str:
         s = cap / font.cap
@@ -50,12 +50,12 @@ def main() -> None:
     def glow(cx: float, cy: float, r: float, opacity: float) -> str:
         return (
             f'<radialGradient id="glow" cx="{cx}" cy="{cy}" r="{r}">'
-            f'<stop offset="0" stop-color="{AMBER}" stop-opacity="{opacity}"/>'
-            f'<stop offset="1" stop-color="{AMBER}" stop-opacity="0"/></radialGradient>'
+            f'<stop offset="0" stop-color="{ACCENT}" stop-opacity="{opacity}"/>'
+            f'<stop offset="1" stop-color="{ACCENT}" stop-opacity="0"/></radialGradient>'
         )
 
     # ----- icon: a full-bleed square; Play rounds the corners itself -----
-    icon = brand.svg(brand.tile(brand.scaled(brand.m_glyph("bite", AMBER), 0.68), rounded=False), "0 0 64 64")
+    icon = brand.svg(brand.tile(brand.scaled(brand.m_glyph("bite", ACCENT), 0.68), rounded=False), "0 0 64 64")
 
     # ----- feature graphic, 1024 x 500 -----
     # Wordmark and two lines on the left, a large faint M on the right. Play may
@@ -70,7 +70,7 @@ def main() -> None:
     feature = brand.svg(
         f"<defs>{glow(0.78, 0.5, 0.62, 0.20)}</defs>"
         f'<rect width="{W}" height="{H}" fill="{BG}"/><rect width="{W}" height="{H}" fill="url(#glow)"/>'
-        f'<g transform="translate({fmt(760 - 4.5 * big)} {fmt(H * 0.5 - 32 * big)}) scale({fmt(big)})" opacity="0.12">{brand.m_glyph("bigbite", AMBER)}</g>'
+        f'<g transform="translate({fmt(760 - 4.5 * big)} {fmt(H * 0.5 - 32 * big)}) scale({fmt(big)})" opacity="0.12">{brand.m_glyph("bigbite", ACCENT)}</g>'
         f'<g transform="translate({left} {top}) scale({fmt(ws)})">{word_inner}</g>'
         + text_line(regular, "Your movies, shows and music,", left, top + wh + 70, 25, TEXT)
         + text_line(regular, "from your own server, on phone and TV.", left, top + wh + 112, 25, TEXT),

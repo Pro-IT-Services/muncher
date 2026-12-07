@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The 320 x 180 banner Android TV shows in its app row: the M and the name on the ground colour. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><color android:color="#0F0D0A" /></item>
+    <item><color android:color="#0E0F11" /></item>
     <item android:drawable="@drawable/banner_art" />
 </layer-list>

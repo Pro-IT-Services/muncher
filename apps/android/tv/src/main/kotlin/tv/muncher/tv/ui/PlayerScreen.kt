@@ -757,7 +757,7 @@ private fun SeekBar(
             .focusable(),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40F3EDE2))) {
+        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40EEF0F3))) {
             Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(M.Amber))
         }
         if (duration > 0) intro.forEach { (s, e) ->

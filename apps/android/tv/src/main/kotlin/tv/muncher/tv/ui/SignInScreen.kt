@@ -366,6 +366,6 @@ private fun Field(
 
 private fun qrBitmap(text: String, size: Int = 360): Bitmap {
     val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 0))
-    val pixels = IntArray(size * size) { i -> if (matrix[i % size, i / size]) 0xFF17120A.toInt() else 0xFFF3EDE2.toInt() }
+    val pixels = IntArray(size * size) { i -> if (matrix[i % size, i / size]) 0xFF0A0C26.toInt() else 0xFFEEF0F3.toInt() }
     return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
 }
