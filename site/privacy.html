@@ -34,7 +34,7 @@
 <article class="doc">
   <div class="wrap">
     <h1>Privacy policy</h1>
-    <p class="updated">Last updated 6 December 2026</p>
+    <p class="updated">Last updated 18 December 2026</p>
 
     <div class="summary">
       <p><strong>In short:</strong> Muncher is software you run yourself. We, Pro IT Services, do not run a service for it, have no accounts, and receive no data from your server or apps. This website sets no cookies and loads nothing from other sites.</p>
@@ -54,14 +54,14 @@
     </ol>
 
     <h2 id="who">1. Who we are</h2>
-    <p>Muncher is made by Pro IT Services ("we"). This policy covers this website, the Muncher server software, the Muncher web app it serves, and the Muncher apps for TVs, phones and tablets. You can reach us through the <a href="https://github.com/Pro-IT-Services/muncher/issues">issue tracker</a>, or privately through <a href="https://github.com/Pro-IT-Services/muncher/security/advisories/new">a private report</a> for anything sensitive.</p>
+    <p>Muncher is made by Pro IT Services ("we"). This policy covers this website, the Muncher server software, the Muncher web app it serves, and the Muncher apps for TVs, phones and tablets. You can reach us by e-mail at <a href="mailto:develop@pro-it.sk">develop@pro-it.sk</a>, through the <a href="https://github.com/Pro-IT-Services/muncher/issues">issue tracker</a>, or privately through <a href="https://github.com/Pro-IT-Services/muncher/security/advisories/new">a private report</a> for anything sensitive.</p>
 
     <h2 id="website">2. This website</h2>
     <p>This website is hosted by GitHub Pages. We do not use cookies, analytics, advertising, tracking pixels, web fonts or scripts from other sites. We do not receive any information about your visit.</p>
     <p>GitHub, as the host, processes technical data such as your IP address to deliver the pages and keep them secure. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub General Privacy Statement</a>.</p>
 
     <h2 id="server">3. The Muncher server</h2>
-    <p>The Muncher server runs on a computer chosen by its owner: at home, in an office or on a rented server. Everything it stores stays on that computer: accounts, passwords (stored only as secure hashes), watch history, ratings, thumbs, watchlists, reading positions, requests, the e-mail addresses people confirm for notifications, settings and the artwork cache. Two-factor keys and the secrets of notification channels and sign-in providers are encrypted with a key kept on the server.</p>
+    <p>The Muncher server runs on a computer chosen by its owner: at home, in an office or on a rented server. Everything it stores stays on that computer: accounts, passwords (stored only as secure hashes), watch history, ratings, thumbs, watchlists, reading positions, requests, the e-mail addresses people confirm for notifications, the devices people signed in on with the network address each was last used from, settings and the artwork cache. Two-factor keys and the secrets of notification channels and sign-in providers are encrypted with a key kept on the server.</p>
     <ul>
       <li><strong>Nothing is sent to us.</strong> No telemetry, usage statistics, crash reports or update checks. Muncher works without an internet connection once a library is matched.</li>
       <li><strong>The server's owner is responsible</strong> for the data of the people they invite, and decides who may use the server and what it keeps. If you use someone else's Muncher server, ask its owner about your data.</li>
@@ -102,7 +102,8 @@
         <tr><td>A sign-in token</td><td>To stay signed in</td><td>Stored on the device (on Apple devices in the Keychain); removed when you sign out</td></tr>
         <tr><td>What you watch and how far you got</td><td>Continue watching, watched marks</td><td>Sent only to your server</td></tr>
         <tr><td>Your watchlist, favourites and thumbs</td><td>When you change them in the app</td><td>Sent only to your server</td></tr>
-        <tr><td>The device's name and what it can play</td><td>So the server sends a stream the device can play</td><td>Sent only to your server</td></tr>
+        <tr><td>The device's name or model, what it can play and the app's version</td><td>So the server sends a stream the device can play, and you recognise the device in your list</td><td>Sent only to your server</td></tr>
+        <tr><td>A device ID: a random one the app makes up when it is first used, not the device's serial number or advertising ID</td><td>So the server can tell your signed-in devices apart</td><td>Stored on the device and sent only to your server</td></tr>
       </tbody>
     </table>
     <p>Use HTTPS when you connect from outside your home network. Signing out removes the sign-in from the device, and uninstalling removes everything else the app stored. On Apple devices the system may keep a Keychain entry after the app is removed, so sign out first if you want it gone.</p>
