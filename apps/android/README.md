@@ -1,5 +1,8 @@
 # Muncher for Android
 
+On Google Play: [Muncher](https://play.google.com/store/apps/details?id=tv.muncher.app) (`tv.muncher.app`). It needs a Muncher server 0.5 or
+newer.
+
 Muncher's own Android apps, written in Kotlin with
 Jetpack Compose and Media3. They talk to Muncher's own API (`/api/v1`), not the
 Jellyfin-compatible one.
@@ -30,6 +33,8 @@ long touch for holding OK.
   pages have Add to watchlist. With "hide spoilers" on (Account on the web), unwatched episodes
   show only their number and a blurred picture. With "show missing episodes" on, a show's
   seasons also list the aired episodes the library lacks, greyed.
+- Search across the libraries (titles, episodes and people) and person pages with their films
+  and shows.
 - Playback: the app sends what this TV can play (decoders, HDR, audio passthrough), the server
   decides; files play as they are when possible, otherwise as HLS the server converts. Subtitles
   are drawn by the app in the person's subtitle look (Account → Subtitles on the web), audio and
@@ -54,7 +59,7 @@ long touch for holding OK.
 - Back returns focus to where it was; leaving Home leaves the app; sign-out asks first.
 
 Not yet: Auto quality tried on a really slow connection (its rule has tests, and the fixed
-levels were tried), subtitle timing in the app, styled ASS subtitles (libass), search, profiles with
+levels were tried), subtitle timing in the app, styled ASS subtitles (libass), profiles with
 PINs, frame-rate matching, Continue watching on the Google TV home screen, the whole watchlist
 (only Home's row; removing from it is on the title's page), requesting titles from Discover,
 skip back and forward buttons on screen (the keys and a double tap do it), the Inter font (the

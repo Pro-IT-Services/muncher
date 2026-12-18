@@ -5,6 +5,8 @@ release notes and stops if the tag has no section here, so add one before taggin
 
 ## Unreleased
 
+- The Android app is on Google Play: https://play.google.com/store/apps/details?id=tv.muncher.app
+
 ## v0.5.2 (2026-12-07)
 
 - New colours: an indigo accent on neutral dark greys replaces amber on warm black, in the

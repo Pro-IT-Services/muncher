@@ -17,6 +17,7 @@ the files tidy. FFmpeg is included, so there is nothing else to install.
 
 [Website](https://pro-it-services.github.io/muncher/) ·
 [Download](https://github.com/Pro-IT-Services/muncher/releases/latest) ·
+[Android app on Google Play](https://play.google.com/store/apps/details?id=tv.muncher.app) ·
 [What's new](CHANGELOG.md) ·
 [Privacy policy](https://pro-it-services.github.io/muncher/privacy.html) ·
 [Credits and licences](https://pro-it-services.github.io/muncher/credits.html)
@@ -264,11 +265,13 @@ folder: it unlocks two-factor sign-in and the stored secrets.
 
 ## Apps
 
-Muncher's own apps are in [`apps/`](apps/): [Android](apps/android/README.md) (TV, phone and
-tablet in one app), [Samsung TVs](apps/tizen) and [Apple TV, iPhone and iPad](apps/apple).
-They are not in the app stores yet. Until then, use the web app, the Jellyfin apps (switch
-them on under *Server → Apps*, see [docs/jellyfin-apps.md](docs/jellyfin-apps.md)) or
-Chromecast.
+- **Android TV, Google TV, phones and tablets:** [Muncher on Google Play](https://play.google.com/store/apps/details?id=tv.muncher.app).
+  One app for all of them; it needs a Muncher server 0.5 or newer. Source:
+  [`apps/android`](apps/android/README.md).
+- **Samsung TVs** ([`apps/tizen`](apps/tizen)) and **Apple TV, iPhone and iPad**
+  ([`apps/apple`](apps/apple)): not in their stores yet. Until then, use the web app, the
+  Jellyfin apps (switch them on under *Server → Apps*, see
+  [docs/jellyfin-apps.md](docs/jellyfin-apps.md)) or Chromecast.
 
 ## Signing in
 
