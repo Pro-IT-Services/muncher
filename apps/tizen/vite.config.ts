@@ -39,6 +39,8 @@ export default defineConfig(({ command }) => ({
   // Muncher server (MUNCHER_URL, http://localhost:8585 by default).
   server: {
     port: 5174,
+    // The privacy policy is read from the website's folder (src/screens/Privacy.tsx).
+    fs: { allow: [".", "../../site"] },
     // Run from WSL on files that live on Windows, file changes are only seen by polling.
     watch: process.env.MUNCHER_POLL ? { usePolling: true, interval: 300 } : undefined,
     proxy: { "/api": process.env.MUNCHER_URL ?? "http://localhost:8585" },

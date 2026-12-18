@@ -2,7 +2,7 @@
 <!-- The Tizen package description. The package id (10 letters and digits) is fixed once the app is
      published; the application id is the package id and a name. -->
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="https://muncher.tv/tizen" version="0.1.0" viewmodes="maximized">
+        id="https://muncher.tv/tizen" version="0.1.2" viewmodes="maximized">
     <tizen:application id="MunchrTV01.Muncher" package="MunchrTV01" required_version="5.0"/>
     <tizen:profile name="tv-samsung"/>
     <content src="index.html"/>

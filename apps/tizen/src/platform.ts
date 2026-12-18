@@ -162,6 +162,6 @@ export function deviceInfo(): DeviceInfo {
     localStorage.setItem(DEVICE, id);
   }
   const model = onTv ? productInfo(() => String(window.webapis.productinfo.getRealModel()), "Samsung TV") : "Browser";
-  const version = productInfo(() => String(window.tizen.application.getAppInfo().version), "0.1.0");
+  const version = productInfo(() => String(window.tizen.application.getAppInfo().version), "0.1.2");
   return { id, name: onTv ? `Samsung ${model}` : "Muncher TV (browser)", client: "Muncher for Samsung TV", version, platform: "tizen" };
 }

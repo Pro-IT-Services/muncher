@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Keys } from "./platform";
 
 // Moving focus with a TV remote. Everything that can take focus has a data-focus attribute
@@ -161,6 +161,21 @@ export function useKeys(handler: Handler, active = true) {
       if (i >= 0) handlers.splice(i, 1);
     };
   }, [handler, active]);
+}
+
+/** Back closes what is open (a dialog, a sign-in step) instead of leaving the screen. */
+export function useBack(onBack: () => void, active = true) {
+  const latest = useRef(onBack);
+  latest.current = onBack;
+  useKeys(
+    useCallback((code: number) => {
+      const typing = (document.activeElement as HTMLElement | null)?.tagName === "INPUT";
+      if (code !== Keys.back && code !== Keys.escape && (code !== Keys.backspace || typing)) return false;
+      latest.current();
+      return true;
+    }, []),
+    active,
+  );
 }
 
 const upHandlers: Handler[] = [];

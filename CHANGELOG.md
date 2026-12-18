@@ -6,6 +6,14 @@ release notes and stops if the tag has no section here, so add one before taggin
 ## Unreleased
 
 - The Android app is on Google Play: https://play.google.com/store/apps/details?id=tv.muncher.app
+- **Samsung TV app 0.1.2:** the privacy policy can be read on the TV, and the sign-in screen
+  says what is sent to your server. An internet address typed without `https://` is tried with
+  HTTPS first, with a warning when the server only answers without it. Fixed: a button's name
+  covered the line under it on a film's page; Back closed the whole app from the sign-out
+  question and from the later sign-in steps; a film is now stopped, with its place saved,
+  when switching to another app or a TV channel.
+- Privacy policy: names the random device ID the apps use and the network address the server
+  keeps for signed-in devices, and has an e-mail address.
 
 ## v0.5.2 (2026-12-07)
 

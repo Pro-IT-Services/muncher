@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Card, ItemDetail, PlaybackStart, Prefs, Stream, Trickplay } from "../api";
 import { PlayIcon, useApp } from "../app";
 import { clock, defaultTracks, duration, subtitleCss, trackLabel } from "../format";
@@ -60,6 +61,8 @@ export function PlayerScreen(props: { id: string; startMs: number; versionId?: s
   const [playing, setPlaying] = useState(false);
   const [text, setText] = useState("");
   const lastInput = useRef(Date.now());
+  /** The player was left; what is still loading must not start. */
+  const closed = useRef(false);
   /** The next episode at the end: counting down to it, or asking "Are you still watching?". */
   const [next, setNext] = useState<{ card: Card; ask: boolean } | null>(null);
   const [countdown, setCountdown] = useState(10);
@@ -97,6 +100,11 @@ export function PlayerScreen(props: { id: string; startMs: number; versionId?: s
         setError(`Muncher can't play this: ${(err as Error).message}`);
         return;
       }
+      if (closed.current) {
+        // The player was left while the server was still answering.
+        void api.stopPlayback(s.playId, s.sessionId, atMs).catch(() => {});
+        return;
+      }
       started.current = s;
       setStart(s);
       // Auto shows the level the stream really started at, and steps down from there.
@@ -113,6 +121,7 @@ export function PlayerScreen(props: { id: string; startMs: number; versionId?: s
         await e.start(api.resolve(s.url), !!s.hls, atMs);
       } catch (err) {
         // A file the TV turned down after all: ask the server to convert it, once.
+        if (closed.current) return;
         if (!triedConverting.current && s.method !== "transcode") {
           triedConverting.current = true;
           return begin(detail, atMs, tracks, true);
@@ -164,6 +173,7 @@ export function PlayerScreen(props: { id: string; startMs: number; versionId?: s
   useEffect(() => {
     const e: Engine = usesAvPlay ? new AvPlayEngine(session!.token) : new Html5Engine(videoRef.current!, session!.token);
     engine.current = e;
+    closed.current = false;
     // Unless the countdown started this episode, the episodes-in-a-row count starts again.
     arrived(id);
     e.onEnded = () => void finishRef.current();
@@ -196,13 +206,15 @@ export function PlayerScreen(props: { id: string; startMs: number; versionId?: s
     })();
     return () => {
       live = false;
+      closed.current = true;
       const s = started.current;
       const at = e.time();
       e.stop();
       if (s) {
         // Leaving the player: save where we are (unless it was reported finished) and end the
         // server's stream.
-        if (!finished.current) void api.reportProgress(id, at, s.durationMs || undefined).catch(() => {});
+        // Left before the first picture, there is no place yet: the saved one stays.
+        if (!finished.current && at > 0) void api.reportProgress(id, at, s.durationMs || undefined).catch(() => {});
         void api.stopPlayback(s.playId, s.sessionId, finished.current ? endOf() : at).catch(() => {});
       }
     };
@@ -234,6 +246,16 @@ export function PlayerScreen(props: { id: string; startMs: number; versionId?: s
     }, 250);
     return () => clearInterval(timer);
   }, [api, id]);
+
+  // The person switched to another app or a TV channel, or turned the TV off: the same as Back.
+  // At once (flushSync), because the TV stops the app's code as soon as it is hidden.
+  useEffect(() => {
+    const hidden = () => {
+      if (document.hidden) flushSync(back);
+    };
+    document.addEventListener("visibilitychange", hidden);
+    return () => document.removeEventListener("visibilitychange", hidden);
+  }, [back]);
 
   // Announcements from the admins, while the player is open.
   useEffect(

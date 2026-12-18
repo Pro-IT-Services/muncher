@@ -1,22 +1,28 @@
 import { useEffect, useRef, useState } from "react";
+import { addressesToTry, isExposed } from "../address";
 import { ApiError, Muncher, parseServer, TWO_FACTOR_SETUP_MESSAGE, type DeviceCode, type SignedIn } from "../api";
 import { Monogram, useApp } from "../app";
-import { focusEl, restoreFocus } from "../nav";
+import { focusEl, restoreFocus, useBack } from "../nav";
 import { builtInServer, deviceInfo, lastServer, onTv, Keys } from "../platform";
+import { PrivacyPolicy } from "./Privacy";
 
-/** needCode: the account has two-factor sign-in, so the password step asks for a code too. */
-type Step = { name: "server" } | { name: "code"; server: string; code: DeviceCode } | { name: "password"; server: string; needCode?: boolean };
+/**
+ * exposed: the server was only found over plain HTTP on the internet, which the person has to
+ * accept. needCode: the account has two-factor sign-in, so the password step asks for a code too.
+ */
+type Step = { name: "server" } | { name: "exposed"; server: string } | { name: "code"; server: string; code: DeviceCode } | { name: "password"; server: string; needCode?: boolean };
 
 /**
  * Sign in: type the server's address, then approve the code shown here on a phone or computer
  * (`/link` on the server), or use a user name and password (and a code from an authenticator
- * app when the account has two-factor sign-in). message: why the person was signed out.
+ * app when the account has two-factor sign-in). The first step says what the app sends and
+ * where, before anything is sent. message: why the person was signed out.
  */
 export function SignInScreen({ message }: { message?: string }) {
   const { signedIn } = useApp();
   // The last server used; else, on a TV, the address a test build was made with; in a browser
   // during development the app is served next to the API, so that address is offered.
-  const [address, setAddress] = useState(() => lastServer().replace(/^https?:\/\//, "") || (onTv ? builtInServer : window.location.host));
+  const [address, setAddress] = useState(() => lastServer().replace(/^http:\/\//, "") || (onTv ? builtInServer : window.location.host));
   const [step, setStep] = useState<Step>({ name: "server" });
   const [error, setError] = useState(message ?? "");
   const [busy, setBusy] = useState(false);
@@ -49,10 +55,10 @@ export function SignInScreen({ message }: { message?: string }) {
     setBusy(true);
     setError("");
     try {
-      const c = new Muncher(server);
-      const info = await c.systemInfo();
+      const { found, info } = await findServer(addressesToTry(address, server));
       if (info.mode === "setup") setError("This Muncher is not set up yet. Finish the setup in a browser first.");
-      else setStep({ name: "code", server, code: await c.startDeviceSignIn(deviceInfo()) });
+      else if (isExposed(found)) setStep({ name: "exposed", server: found });
+      else setStep({ name: "code", server: found, code: await new Muncher(found).startDeviceSignIn(deviceInfo()) });
     } catch {
       setError(`Can't reach Muncher at ${server.replace(/^https?:\/\//, "")}. Check the address and that this TV is on the same network.`);
     } finally {
@@ -60,9 +66,18 @@ export function SignInScreen({ message }: { message?: string }) {
     }
   }
 
+  // Back from a later step goes to the first one; only from there does it leave the app.
+  useBack(() => {
+    setError("");
+    setStep({ name: "server" });
+  }, step.name !== "server");
+
   return (
     <div className="screen full" data-main="">
       {step.name === "server" && <ServerStep address={address} setAddress={setAddress} busy={busy} error={error} onConnect={connect} />}
+      {step.name === "exposed" && (
+        <ExposedStep server={step.server} onBack={() => setStep({ name: "server" })} onContinue={() => void startCode(step.server)} />
+      )}
       {step.name === "code" && (
         <CodeStep
           server={step.server}
@@ -128,6 +143,20 @@ export function SignInScreen({ message }: { message?: string }) {
   );
 }
 
+/** The first of these addresses where a Muncher answers; an address that hangs gets 8 seconds. */
+async function findServer(addresses: string[]) {
+  for (let i = 0; ; i++) {
+    const last = i === addresses.length - 1;
+    try {
+      const asked = new Muncher(addresses[i]).systemInfo();
+      const info = last ? await asked : await Promise.race([asked, new Promise<never>((_, no) => setTimeout(() => no(new Error("timeout")), 8000))]);
+      return { found: addresses[i], info };
+    } catch (e) {
+      if (last) throw e;
+    }
+  }
+}
+
 /** A text field: Enter opens the TV's keyboard, and Enter on the keyboard submits. */
 function Field(props: { value: string; onChange: (v: string) => void; placeholder: string; secret?: boolean; first?: boolean; onDone?: () => void }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -152,6 +181,7 @@ function Field(props: { value: string; onChange: (v: string) => void; placeholde
 }
 
 function ServerStep(props: { address: string; setAddress: (v: string) => void; busy: boolean; error: string; onConnect: () => void }) {
+  const [policy, setPolicy] = useState(false);
   return (
     <div className="signin">
       <div className="logo"><Monogram /></div>
@@ -159,9 +189,43 @@ function ServerStep(props: { address: string; setAddress: (v: string) => void; b
       <p className="body">Type the address you open Muncher with in a browser.</p>
       <Field value={props.address} onChange={props.setAddress} placeholder="192.168.1.20:8080" first onDone={props.onConnect} />
       {props.error && <p className="body error">{props.error}</p>}
+      <p className="notice">
+        To sign you in and keep your place, this app sends that server your user name and password or sign-in code, this TV's model and a random device ID, and what you
+        watch. The app sends it to no one else, and Muncher's makers receive nothing. The server's owner decides how long it is kept. By continuing you agree to this;
+        without it the app can't sign in.
+      </p>
       <div>
-        <div className="btn large" data-focus="" tabIndex={-1} onClick={props.onConnect}>
+        <div className="btn large" data-focus="" data-default="" tabIndex={-1} onClick={props.onConnect}>
           {props.busy ? "Connecting…" : "Continue"}
+        </div>
+        <div className="btn large" data-focus="" tabIndex={-1} onClick={() => setPolicy(true)}>
+          Privacy policy
+        </div>
+      </div>
+      {policy && <PrivacyPolicy onClose={() => setPolicy(false)} />}
+    </div>
+  );
+}
+
+/** The server is on the internet and answers only over plain HTTP: warn before signing in. */
+function ExposedStep(props: { server: string; onBack: () => void; onContinue: () => void }) {
+  useEffect(() => {
+    requestAnimationFrame(() => restoreFocus(undefined, document.querySelector("[data-main]") ?? document));
+  }, []);
+  return (
+    <div className="signin">
+      <div className="logo"><Monogram /></div>
+      <h1 className="title">This connection is not encrypted</h1>
+      <p className="body">
+        {props.server.replace(/^http:\/\//, "")} is on the internet and only answers without HTTPS. Others on the way there could read your password and what you watch. Ask
+        the server's owner to turn on HTTPS.
+      </p>
+      <div>
+        <div className="btn large" data-focus="" data-default="" tabIndex={-1} onClick={props.onBack}>
+          Go back
+        </div>
+        <div className="btn large" data-focus="" tabIndex={-1} onClick={props.onContinue}>
+          Connect anyway
         </div>
       </div>
     </div>

@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Muncher, TWO_FACTOR_SETUP_MESSAGE, twoFactor, type Card, type Library } from "./api";
 import { cardLine, progress } from "./format";
-import { focusedKey, restoreFocus, setBackHandler } from "./nav";
+import { focusedKey, focusEl, restoreFocus, setBackHandler, useBack } from "./nav";
 import { clearImages, useImage } from "./images";
 import { clearSearches } from "./search";
 import { clearSummaries } from "./summaries";
+import { PrivacyPolicy } from "./screens/Privacy";
 import { clearSession, exitApp, loadSession, saveSession, type Session } from "./platform";
 
 // The app's frame: which screen shows (a history Back walks through), the signed-in server,
@@ -155,6 +156,7 @@ export const icons = {
   movie: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4",
   show: "M5 6h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM8 3l4 3 4-3",
   star: "M12 3l2.6 5.6L20 9.5l-4 4 1 5.8-5-2.8-5 2.8 1-5.8-4-4 5.4-.9z",
+  privacy: "M12 3l8 3v6c0 4.6-3.2 7.8-8 9-4.8-1.2-8-4.4-8-9V6zM9 12l2 2 4-4",
   settings: "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",
 };
 
@@ -257,12 +259,13 @@ export function CardView(props: {
 
 const videoKinds = ["movie", "show", "anime", "documentary"];
 
-/** The left rail: Home, Search and the person's video libraries, Sign out at the bottom. */
+/** The left rail: Home, Search and the person's video libraries, the privacy policy and Sign out at the bottom. */
 export function Rail({ current }: { current: string }) {
   const { api, go, session, signOut } = useApp();
   const { data: libraries } = useData<Library[]>("libraries", () => api.libraries());
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [policy, setPolicy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const update = () => setTimeout(() => setOpen(!!ref.current && ref.current.contains(document.activeElement)), 0);
   const entry = (key: string, label: string, icon: string, onClick: () => void) => (
@@ -293,17 +296,27 @@ export function Rail({ current }: { current: string }) {
               current !== l.id && go({ name: "library", id: l.id, title: l.name }, current !== "home"),
             ),
           )}
-        <div className="bottom">{entry("signout", "Sign out", icons.settings, () => setConfirm(true))}</div>
+        <div className="bottom">
+          {entry("privacy", "Privacy policy", icons.privacy, () => setPolicy(true))}
+          {entry("signout", "Sign out", icons.settings, () => setConfirm(true))}
+        </div>
       </nav>
       {confirm && <SignOutDialog onKeep={() => setConfirm(false)} onSignOut={signOut} />}
+      {policy && <PrivacyPolicy onClose={() => setPolicy(false)} />}
     </>
   );
 }
 
 function SignOutDialog({ onKeep, onSignOut }: { onKeep: () => void; onSignOut: () => void }) {
+  const opener = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => {
     requestAnimationFrame(() => restoreFocus(undefined, document.querySelector("[data-trap]") ?? document));
   }, []);
+  const keep = () => {
+    onKeep();
+    requestAnimationFrame(() => focusEl(opener.current));
+  };
+  useBack(keep);
   return (
     <>
       <div className="dialog-dim" />
@@ -311,7 +324,7 @@ function SignOutDialog({ onKeep, onSignOut }: { onKeep: () => void; onSignOut: (
         <h1 className="page-heading" style={{ fontSize: 44 }}>Sign out of Muncher on this TV?</h1>
         <p className="body">You will need a new code or your password to sign in again.</p>
         <div>
-          <div className="btn" data-focus="" data-default="" tabIndex={-1} onClick={onKeep}>
+          <div className="btn" data-focus="" data-default="" tabIndex={-1} onClick={keep}>
             Stay signed in
           </div>
           <div className="btn" data-focus="" tabIndex={-1} onClick={onSignOut}>

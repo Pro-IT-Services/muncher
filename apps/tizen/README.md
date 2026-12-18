@@ -16,6 +16,12 @@ Chrome 63, `src/polyfills.ts` adds the few newer built-ins, and no newer CSS (fl
   account with two-factor sign-in gets a field for the code from its authenticator app (or a
   recovery code) after the password; an account that must turn two-factor sign-in on first is
   sent back to the sign-in screen with what to do, instead of a Home that can't load.
+- An address typed without `http://` or `https://` is tried with HTTPS first when it is on the
+  internet, and with HTTP on the home network (`src/address.ts`). A server on the internet that
+  only answers over plain HTTP gets a warning before signing in.
+- Privacy: the first sign-in step says what is sent and where, before anything is. The privacy
+  policy opens from there and from the left rail; its text is `site/privacy.html`, built into
+  the app (`src/screens/Privacy.tsx`), so it needs no network.
 - Home: Continue watching (with Next up: the next episode of a show being watched, marked as
   such), then Your watchlist (up to 20; titles still waiting for the library show their poster
   and "Waiting for the library" and don't open), then what was added to each video library.
@@ -57,7 +63,7 @@ Chrome 63, `src/polyfills.ts` adds the few newer built-ins, and no newer CSS (fl
   AVPlay reports buffering and its measured bandwidth.
 - The remote: arrows move focus (`src/nav.ts`: rows, the rail, panels that keep focus), OK
   opens (held for 0.6 seconds on an element that offers more, it does that instead), Back goes
-  back and leaves the app from the first screen, media keys play, pause, skip.
+  back (closing an open dialog or sign-in step first) and leaves the app from the first screen, media keys play, pause, skip.
 
 Not yet: Auto quality tried on a really slow connection (its rule has tests, and the fixed
 levels were tried), a QR code on the sign-in screen, subtitle timing, styled ASS subtitles,

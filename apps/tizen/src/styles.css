@@ -202,7 +202,7 @@ h1, h2, p { margin: 0; }
 .icon-btn:focus { background: var(--accent); color: var(--ink); transform: scale(1.08); }
 .icon-btn .hint { position: absolute; top: 104px; left: 50%; width: 400px; margin-left: -200px; text-align: center; font-size: 22px; font-weight: 600; color: var(--paper); white-space: nowrap; opacity: 0; transition: opacity 150ms; }
 .icon-btn:focus .hint { opacity: 1; }
-.choice { margin-top: 44px; font-size: 24px; color: var(--quiet); }
+.choice { margin-top: 72px; font-size: 24px; color: var(--quiet); }
 .section-heading { font-size: 32px; font-weight: 700; margin: 0 0 18px; }
 .lower-part { margin-top: 64px; }
 .more { margin-top: 64px; }
@@ -245,7 +245,7 @@ h1, h2, p { margin: 0; }
 .missing-note { margin: 8px 0 0 18px; }
 
 /* Sign-in */
-.signin { position: absolute; left: 176px; top: 150px; width: 1100px; }
+.signin { position: absolute; left: 176px; top: 120px; width: 1100px; }
 .signin > * { margin-bottom: 28px; }
 .signin .title { font-size: 72px; letter-spacing: -2.4px; }
 .signin input {
@@ -253,6 +253,7 @@ h1, h2, p { margin: 0; }
   background: var(--raised); color: var(--paper); font: inherit; font-size: 34px; outline: none;
 }
 .signin input:focus { border: 4px solid var(--accent); }
+.notice { width: 1100px; font-size: 24px; line-height: 1.42; color: var(--quiet); }
 .code { display: flex; align-items: center; }
 .code span { display: inline-flex; align-items: center; justify-content: center; width: 96px; height: 120px; margin-right: 14px; border-radius: 18px; background: var(--surface); border: 2px solid var(--line); font-size: 68px; font-weight: 800; color: var(--accent); }
 .code i { width: 24px; }
@@ -307,6 +308,19 @@ h1, h2, p { margin: 0; }
 .dialog-dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); z-index: 20; }
 .dialog { position: absolute; left: 560px; top: 330px; width: 800px; padding: 56px; border-radius: 32px; background: var(--surface); z-index: 21; }
 .dialog > * { margin-bottom: 28px; }
+
+/* The privacy policy, over the whole screen it is opened from. */
+.policy { position: fixed; left: 0; top: 0; width: 1920px; height: 1080px; background: var(--ground); z-index: 30; }
+.policy > *, .signin .policy > * { margin-bottom: 0; }
+.policy-head { display: flex; align-items: center; justify-content: space-between; height: 190px; padding: 0 158px 0 176px; border-bottom: 2px solid var(--line); }
+.policy-head .caption { margin-top: 10px; }
+.policy-text { height: 890px; padding: 12px 176px 80px; overflow: hidden; }
+.policy-text h2 { margin: 44px 0 14px; font-size: 34px; font-weight: 700; }
+.policy-text p { max-width: 1480px; margin: 16px 0; font-size: 27px; line-height: 1.48; color: var(--paper-soft); }
+.policy-text .item { padding-left: 32px; }
+.policy-text table { width: 100%; margin: 20px 0; border-collapse: collapse; font-size: 24px; line-height: 1.4; color: var(--paper-soft); }
+.policy-text th, .policy-text td { width: 33%; padding: 14px 24px 14px 0; border-bottom: 2px solid var(--line); text-align: left; vertical-align: top; }
+.policy-text th { color: var(--paper); }
 
 /* Search: a field with a magnifier, then rows of what was found. */
 .search-box { display: inline-flex; align-items: center; position: relative; vertical-align: top; margin-right: 18px; }
