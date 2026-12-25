@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { addressesToTry, isExposed } from "../address";
+import { addressesToTry, isExposed, isLocal } from "../address";
 import { ApiError, Muncher, parseServer, TWO_FACTOR_SETUP_MESSAGE, type DeviceCode, type SignedIn } from "../api";
 import { Monogram, useApp } from "../app";
 import { focusEl, restoreFocus, useBack } from "../nav";
@@ -49,7 +49,7 @@ export function SignInScreen({ message }: { message?: string }) {
   async function connect() {
     const server = parseServer(address);
     if (!server) {
-      setError("That doesn't look like an address. Type it the way you open Muncher in a browser, for example 192.168.1.20:8080.");
+      setError("That doesn't look like an address. Type it the way you open Muncher in a browser, for example muncher.example.com or 192.168.1.20:8585.");
       return;
     }
     setBusy(true);
@@ -60,7 +60,12 @@ export function SignInScreen({ message }: { message?: string }) {
       else if (isExposed(found)) setStep({ name: "exposed", server: found });
       else setStep({ name: "code", server: found, code: await new Muncher(found).startDeviceSignIn(deviceInfo()) });
     } catch {
-      setError(`Can't reach Muncher at ${server.replace(/^https?:\/\//, "")}. Check the address and that this TV is on the same network.`);
+      const where = server.replace(/^https?:\/\//, "");
+      setError(
+        isLocal(server)
+          ? `Can't reach Muncher at ${where}. Check the address, and that this TV is on the same network as the server.`
+          : `Can't reach Muncher at ${where}. Check the address and this TV's internet connection.`,
+      );
     } finally {
       setBusy(false);
     }
@@ -186,8 +191,8 @@ function ServerStep(props: { address: string; setAddress: (v: string) => void; b
     <div className="signin">
       <div className="logo"><Monogram /></div>
       <h1 className="title">Sign in to Muncher</h1>
-      <p className="body">Type the address you open Muncher with in a browser.</p>
-      <Field value={props.address} onChange={props.setAddress} placeholder="192.168.1.20:8080" first onDone={props.onConnect} />
+      <p className="body">Type the address of your Muncher server: a web address or an IP address, the way you open Muncher in a browser.</p>
+      <Field value={props.address} onChange={props.setAddress} placeholder="muncher.example.com or 192.168.1.20:8585" first onDone={props.onConnect} />
       {props.error && <p className="body error">{props.error}</p>}
       <p className="notice">
         To sign you in and keep your place, this app sends that server your user name and password or sign-in code, this TV's model and a random device ID, and what you

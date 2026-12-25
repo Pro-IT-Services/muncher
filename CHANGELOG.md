@@ -12,6 +12,9 @@ release notes and stops if the tag has no section here, so add one before taggin
   covered the line under it on a film's page; Back closed the whole app from the sign-out
   question and from the later sign-in steps; a film is now stopped, with its place saved,
   when switching to another app or a TV channel.
+- **Samsung TV app 0.1.3:** the first sign-in screen asks clearly for the server's address,
+  with a web address as its example instead of only an IP address, and when the server can't be
+  reached it says what to check for a server at home and for one on the internet.
 - Privacy policy: names the random device ID the apps use and the network address the server
   keeps for signed-in devices, and has an e-mail address.
 
